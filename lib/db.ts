@@ -93,6 +93,32 @@ const SCHEMA: Stmt[] = [
       OR e.next_position < COALESCE(
            (SELECT MAX(position) FROM codes WHERE world = e.id), 0)`,
 
+  // ── invite slots ───────────────────────────────────────────────────────
+  // Which of its issuer's invitations this code is: 1..INVITES_PER_GUEST.
+  // A seed has no issuer and no slot. A declined code KEEPS its slot, and its
+  // replacement is minted into the same one — that is what makes "the inviter
+  // can reissue that one slot only" true rather than a convention.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS slot INT`,
+  // Codes issued before slots existed were the single child of their issuer,
+  // so they are slot 1. Numbered per issuer rather than hard-coded to 1: if
+  // an issuer somehow holds more than one unslotted child, they get 1, 2, 3
+  // and the unique index below still builds. Hard-coding 1 would collide and
+  // abort the whole schema on first request. Only ever fills NULLs, so
+  // re-running is a no-op and nobody's live code changes meaning.
+  `WITH numbered AS (
+     SELECT id, ROW_NUMBER() OVER (PARTITION BY issuer_id ORDER BY id) AS rn
+     FROM codes WHERE issuer_id IS NOT NULL AND slot IS NULL
+   )
+   UPDATE codes c SET slot = n.rn FROM numbered n WHERE c.id = n.id`,
+  // The hard cap on live invites, enforced by Postgres rather than by app
+  // logic: one live code per (issuer, slot). A declined or dead row drops out
+  // of the index, which is exactly what frees the slot for a reissue. Two
+  // simultaneous reissues of the same slot cannot both land — the loser gets
+  // a unique violation and is told the slot is already filled.
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_issuer_slot_live
+     ON codes (issuer_id, slot)
+     WHERE status IN ('unused', 'accepted')`,
+
   // Chain colour: the wristband at the door, by palette name (lib/config.ts).
   // A seed gets one when minted; every code inherits its issuer's on accept.
   // Lives only here — never encoded in the code string.
@@ -214,10 +240,15 @@ async function rawQuery(text: string, params: unknown[] = []): Promise<Row[]> {
   }
   if (!g.__hl_pglite) {
     g.__hl_pglite = (async () => {
+      const { PGlite } = await import('@electric-sql/pglite');
+      // The test suite sets PGLITE_DATA_DIR=memory so each run starts on a
+      // clean database and leaves nothing behind in .data/. Unset — which is
+      // every real run, dev included — it is the on-disk database as before.
+      const dir = process.env.PGLITE_DATA_DIR ?? '.data/pglite';
+      if (dir === 'memory') return new PGlite();
       const { mkdirSync } = await import('fs');
       mkdirSync('.data', { recursive: true });
-      const { PGlite } = await import('@electric-sql/pglite');
-      return new PGlite('.data/pglite');
+      return new PGlite(dir);
     })();
   }
   const db = await g.__hl_pglite;

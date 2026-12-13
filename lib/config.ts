@@ -10,6 +10,17 @@
 export const CODE_LENGTH = 6;
 export const CODE_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
+// ── Invitations per guest ────────────────────────────────────────────
+// How many invites an accepted guest is handed. Each one is a separate code
+// in its own numbered slot (1..INVITES_PER_GUEST), so a decline can be
+// replaced in place without ever giving anyone a third live invite.
+//
+// Changing this number changes what NEW guests get. Guests who already
+// accepted keep the slots they were given — nothing is minted retroactively.
+// The slot column and its unique index are in lib/db.ts; the one function
+// that decides how many a guest gets is invitesFor() in lib/invites.ts.
+export const INVITES_PER_GUEST = 2;
+
 // Rate limiting: max attempts per IP per window (guards brute-forcing).
 // A single guest costs ~4 requests, and friends share networks — at 12 the
 // third person on the same wifi would be locked out mid-invite. 40 leaves

@@ -1,7 +1,7 @@
 import { q } from './db';
 import { generateCode } from './codes';
 import { WORLD_DEMO, WORLD_LIVE } from './defaults';
-import { CHAIN_PALETTE, chainColor } from './config';
+import { CHAIN_PALETTE, chainColor, INVITES_PER_GUEST } from './config';
 
 export type CodeStatus = 'unused' | 'accepted' | 'declined' | 'dead';
 export type World = typeof WORLD_LIVE | typeof WORLD_DEMO;
@@ -195,6 +195,59 @@ export async function clearInviteClaim(code: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** One invitation a guest holds: which slot, the code, and where it stands. */
+export type Invite = {
+  slot: number;
+  code: string;
+  status: CodeStatus;
+  /** First name the inviter addressed it to, once they have named someone. */
+  invitedName: string | null;
+  /** True when this slot was declined and nothing live has replaced it. */
+  reissuable: boolean;
+};
+
+// ── the issuance gate ────────────────────────────────────────────────
+/**
+ * THE one decision about how many invitations a guest is handed. Every path
+ * that creates an invitation consults this and nothing else, so a future
+ * paywall is a change to this function alone — not a hunt through the accept
+ * statement, the reissue statement and the UI.
+ *
+ * `seatsLeftAfter` is capacity minus occupancy once their own seat is taken.
+ * At zero the chain ends with them: there is nobody left to invite, so they
+ * get nothing and the closing screen says so. Above zero they get the full
+ * allowance even when it exceeds the seats left — the chain deliberately
+ * over-issues everywhere else (that is what the race for the last spot IS),
+ * and handing out one invite at the end would be a special case guests
+ * would read as a glitch.
+ */
+export function invitesFor(seatsLeftAfter: number): number {
+  if (seatsLeftAfter <= 0) return 0;
+  return INVITES_PER_GUEST;
+}
+
+/**
+ * invitesFor() as a SQL expression over the `cap` CTE below.
+ *
+ * Accept has to decide this inside its single atomic statement, so the rule
+ * has to exist in SQL as well as in TypeScript. `invite-gate` in the test
+ * suite asserts the two agree across every occupancy, so they cannot drift.
+ */
+export const INVITE_COUNT_SQL =
+  `CASE WHEN accepted_count >= capacity THEN 0 ELSE ${INVITES_PER_GUEST} END`;
+
+/** Slot numbers a guest's invitations occupy: 1..INVITES_PER_GUEST. */
+export function isValidSlot(slot: number): boolean {
+  return Number.isInteger(slot) && slot >= 1 && slot <= INVITES_PER_GUEST;
+}
+
+/** Fresh, distinct codes for one guest's invitations. */
+function newInviteCodes(n: number): string[] {
+  const out = new Set<string>();
+  while (out.size < n) out.add(generateCode());
+  return [...out];
+}
+
 export type AcceptResult =
   | {
       ok: true;
@@ -203,7 +256,8 @@ export type AcceptResult =
       /** Live occupancy. Falls when a guest is removed; drives capacity. */
       accepted: number;
       capacity: number;
-      childCode: string | null;
+      /** Their invitations, lowest slot first. Empty on the final seat. */
+      invites: { slot: number; code: string }[];
       spotsRemaining: number;
       world: World;
       /** Palette name of the chain they joined, or null if it has none. */
@@ -219,8 +273,11 @@ export type AcceptResult =
  *     event_state row, and the loser re-evaluates `accepted_count < capacity`
  *     against the winner's committed value, so the room cannot oversell,
  *  3. mark the code accepted and stamp its chain position,
- *  4. mint the child code in the same chain colour, skipped for the final seat.
- * If any gate fails the whole statement is a no-op.
+ *  4. mint their invitations — INVITES_PER_GUEST of them, one per slot, each
+ *     inheriting the chain colour, and none at all on the final seat. How
+ *     many is decided by INVITE_COUNT_SQL, which mirrors invitesFor().
+ * If any gate fails the whole statement is a no-op, so a double tap cannot
+ * spend the code twice or mint a second set of invitations.
  */
 export async function acceptInvite(
   code: string,
@@ -228,7 +285,9 @@ export async function acceptInvite(
   phone: string
 ): Promise<AcceptResult> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const child = generateCode();
+    // Generated up front so the whole mint stays inside one statement. Any
+    // not used (the final seat) are simply never inserted.
+    const minting = newInviteCodes(INVITES_PER_GUEST);
     try {
       const rows = await q(
         `WITH target AS (
@@ -253,11 +312,13 @@ export async function acceptInvite(
            WHERE c.id = t.id AND EXISTS (SELECT 1 FROM cap)
            RETURNING c.id, c.depth, c.world, c.chain_color
          ),
-         child AS (
-           INSERT INTO codes (code, issuer_id, depth, world, chain_color)
-           SELECT $3, a.id, a.depth + 1, a.world, a.chain_color FROM accepted a
-           WHERE (SELECT accepted_count FROM cap) < (SELECT capacity FROM cap)
-           RETURNING code
+         minted AS (
+           INSERT INTO codes (code, issuer_id, depth, world, chain_color, slot)
+           SELECT v.code, a.id, a.depth + 1, a.world, a.chain_color, v.slot::int
+           FROM accepted a
+           CROSS JOIN unnest(string_to_array($3, ',')) WITH ORDINALITY AS v(code, slot)
+           WHERE v.slot <= (SELECT ${INVITE_COUNT_SQL} FROM cap)
+           RETURNING code, slot
          )
          SELECT
            (SELECT next_position FROM cap) AS position,
@@ -265,8 +326,9 @@ export async function acceptInvite(
            (SELECT capacity FROM cap) AS capacity,
            (SELECT world FROM cap) AS world,
            (SELECT chain_color FROM accepted) AS chain_color,
-           (SELECT code FROM child) AS child_code`,
-        [code, name, child, phone]
+           (SELECT string_agg(code || ':' || slot, ',' ORDER BY slot)
+              FROM minted) AS invites`,
+        [code, name, minting.join(','), phone]
       );
 
       const position = rows[0]?.position == null ? null : Number(rows[0].position);
@@ -283,7 +345,7 @@ export async function acceptInvite(
           accepted,
           capacity,
           world,
-          childCode: (rows[0].child_code as string) ?? null,
+          invites: parseMinted(rows[0].invites as string | null),
           spotsRemaining: Math.max(0, capacity - accepted),
           chainColor: (rows[0].chain_color as string) ?? null,
         };
@@ -300,25 +362,305 @@ export async function acceptInvite(
       }
       return { ok: false, reason: 'dead' };
     } catch (e: unknown) {
-      // 23505 = unique_violation: freak collision on the child code — retry.
+      // 23505 = unique_violation: freak collision on a minted code — retry
+      // with a fresh set.
       if ((e as { code?: string })?.code === '23505' && attempt < 2) continue;
       throw e;
     }
   }
-  throw new Error('could not generate a unique child code');
+  throw new Error('could not generate unique invite codes');
 }
 
-export type DeclineResult = { ok: true } | { ok: false; reason: 'invalid' | 'dead' };
+/** "ABC123:1,XYZ789:2" as returned by the accept statement. */
+function parseMinted(agg: string | null): { slot: number; code: string }[] {
+  if (!agg) return [];
+  return agg
+    .split(',')
+    .map((pair) => {
+      const [code, slot] = pair.split(':');
+      return { code, slot: Number(slot) };
+    })
+    .sort((a, b) => a.slot - b.slot);
+}
 
+export type DeclineResult =
+  | {
+      ok: true;
+      /** Who now has a slot to refill — absent when a seed code was declined. */
+      inviter: {
+        code: string;
+        name: string;
+        chainColor: string | null;
+        slot: number;
+        /** First name the slot had been addressed to, if any. */
+        invitedName: string | null;
+      } | null;
+      world: World;
+    }
+  | { ok: false; reason: 'invalid' | 'dead' };
+
+/**
+ * Decline an invitation. The code is spent for good — status 'declined' is
+ * terminal and nothing re-opens it. What the decline DOES do is free its
+ * slot: the partial unique index in db.ts only counts 'unused' and
+ * 'accepted' rows, so the inviter can mint one replacement into that slot
+ * and no other. See reissueInvite().
+ *
+ * Conditional on the code still being unused, so a double tap declines once.
+ * Returns who to nudge, which the route hands to notifyDecline().
+ */
 export async function declineInvite(code: string): Promise<DeclineResult> {
   const rows = await q(
-    `UPDATE codes SET status = 'declined', decided_at = now()
-     WHERE code = $1 AND status = 'unused' RETURNING id`,
+    `WITH target AS (
+       SELECT id FROM codes
+       WHERE code = $1 AND status = 'unused'
+       FOR UPDATE
+     ),
+     declined AS (
+       UPDATE codes c SET status = 'declined', decided_at = now()
+       FROM target t WHERE c.id = t.id
+       RETURNING c.issuer_id, c.slot, c.invited_name, c.world
+     )
+     SELECT d.slot, d.invited_name, d.world,
+            p.code AS inviter_code, p.guest_name AS inviter_name,
+            p.chain_color AS inviter_chain
+     FROM declined d
+     LEFT JOIN codes p ON p.id = d.issuer_id`,
     [code]
   );
-  if (rows.length > 0) return { ok: true };
-  const info = await codeInfo(code);
-  return { ok: false, reason: info === null ? 'invalid' : 'dead' };
+
+  if (rows.length === 0) {
+    const info = await codeInfo(code);
+    return { ok: false, reason: info === null ? 'invalid' : 'dead' };
+  }
+
+  const r = rows[0];
+  const inviterCode = (r.inviter_code as string) ?? null;
+  return {
+    ok: true,
+    world: Number(r.world) as World,
+    // A seed code has no issuer, so there is nobody holding a freed slot.
+    inviter: inviterCode
+      ? {
+          code: inviterCode,
+          name: (r.inviter_name as string) ?? '(unnamed)',
+          chainColor: (r.inviter_chain as string) ?? null,
+          slot: Number(r.slot),
+          invitedName: (r.invited_name as string) ?? null,
+        }
+      : null,
+  };
+}
+
+/**
+ * The invitations a guest holds, by slot.
+ *
+ * Read from the server rather than from the browser, so a returning guest
+ * sees the same two invitations after clearing their storage or switching
+ * phones — and sees which of them have since been accepted or declined.
+ *
+ * A slot can hold more than one row over its life: a declined code plus the
+ * replacement minted after it. The live row (unused or accepted) is the
+ * current occupant; a slot with no live row and a declined one is waiting to
+ * be refilled. Only slots that exist are returned, so a guest who accepted
+ * under a one-invite build keeps one.
+ */
+export async function inviteSlots(parentCode: string): Promise<Invite[]> {
+  const rows = await q(
+    `SELECT c.slot, c.code, c.status, c.invited_name
+     FROM codes c
+     JOIN codes p ON p.id = c.issuer_id
+     WHERE p.code = $1 AND p.status = 'accepted' AND c.slot IS NOT NULL
+     ORDER BY c.slot, c.id`,
+    [parentCode]
+  );
+
+  const bySlot = new Map<number, typeof rows>();
+  for (const r of rows) {
+    const slot = Number(r.slot);
+    if (!bySlot.has(slot)) bySlot.set(slot, []);
+    bySlot.get(slot)!.push(r);
+  }
+
+  const out: Invite[] = [];
+  for (const [slot, group] of [...bySlot.entries()].sort((a, b) => a[0] - b[0])) {
+    const live = group.find(
+      (r) => r.status === 'unused' || r.status === 'accepted'
+    );
+    // No live row: show the most recent decision so the guest sees what
+    // happened, and mark it refillable when that decision was a decline.
+    const shown = live ?? group[group.length - 1];
+    out.push({
+      slot,
+      code: String(shown.code),
+      status: shown.status as CodeStatus,
+      invitedName: (shown.invited_name as string) ?? null,
+      reissuable: !live && group.some((r) => r.status === 'declined'),
+    });
+  }
+  return out;
+}
+
+export type ReissueResult =
+  | { ok: true; code: string; slot: number; alreadyLive: false }
+  // A second tap finds the replacement already minted and returns that same
+  // code, rather than a second one or an error.
+  | { ok: true; code: string; slot: number; alreadyLive: true }
+  | {
+      ok: false;
+      reason: 'notfound' | 'badslot' | 'notdeclined' | 'full';
+    };
+
+/**
+ * Mint the replacement for one declined slot — the only way a guest ever
+ * gets a new code after their accept.
+ *
+ * One statement, and every rule is a gate inside it:
+ *  - the caller must be an accepted guest (their own code proves it),
+ *  - that slot must hold a declined code,
+ *  - that slot must hold no live code, so nobody ever has three live invites,
+ *  - the room must still have space.
+ * The unique index on (issuer_id, slot) is the backstop: two taps landing at
+ * once cannot both insert, and the loser is reported as alreadyLive after
+ * re-reading what won.
+ *
+ * How many invitations a guest is owed is still invitesFor()'s call — this
+ * refills a slot that already exists, it never creates a new one.
+ */
+export async function reissueInvite(
+  parentCode: string,
+  slot: number
+): Promise<ReissueResult> {
+  if (!isValidSlot(slot)) return { ok: false, reason: 'badslot' };
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const fresh = generateCode();
+    try {
+      const rows = await q(
+        `WITH parent AS (
+           SELECT id, depth, world, chain_color FROM codes
+           WHERE code = $1 AND status = 'accepted'
+         ),
+         room AS (
+           SELECT e.id FROM event_state e
+           JOIN parent p ON e.id = p.world
+           WHERE e.accepted_count < e.capacity
+         ),
+         slot_state AS (
+           SELECT
+             EXISTS (
+               SELECT 1 FROM codes d
+               WHERE d.issuer_id = p.id AND d.slot = $3
+                 AND d.status = 'declined'
+             ) AS had_decline,
+             EXISTS (
+               SELECT 1 FROM codes l
+               WHERE l.issuer_id = p.id AND l.slot = $3
+                 AND l.status IN ('unused', 'accepted')
+             ) AS has_live
+           FROM parent p
+         ),
+         freed AS (
+           SELECT 1 FROM slot_state WHERE had_decline AND NOT has_live
+         ),
+         minted AS (
+           INSERT INTO codes (code, issuer_id, depth, world, chain_color, slot)
+           SELECT $2, p.id, p.depth + 1, p.world, p.chain_color, $3
+           FROM parent p
+           WHERE EXISTS (SELECT 1 FROM room) AND EXISTS (SELECT 1 FROM freed)
+           RETURNING code
+         )
+         SELECT (SELECT code FROM minted) AS code,
+                EXISTS (SELECT 1 FROM parent) AS has_parent,
+                EXISTS (SELECT 1 FROM room) AS has_room,
+                (SELECT had_decline FROM slot_state) AS had_decline,
+                (SELECT has_live FROM slot_state) AS has_live`,
+        [parentCode, fresh, slot]
+      );
+
+      const r = rows[0] ?? {};
+      if (r.code) return { ok: true, code: String(r.code), slot, alreadyLive: false };
+
+      // No-op: say which gate closed, most specific first.
+      if (!r.has_parent) return { ok: false, reason: 'notfound' };
+      if (!r.has_room) return { ok: false, reason: 'full' };
+
+      // The slot holds a live code. Only a slot that was ALSO declined at
+      // some point counts as "already refilled" — that is the double tap,
+      // where the other call minted the replacement a moment earlier, and
+      // the honest answer is to hand back the code it minted. A slot with no
+      // decline in its history was never freed, so there is nothing to
+      // replace and asking was a mistake.
+      //
+      // And only an UNUSED code can be handed back. A slot whose invitee has
+      // since accepted has nothing to replace either: returning that code
+      // would show the guest a live invitation to send on when the person
+      // holding it is already in the room.
+      if (r.had_decline && r.has_live) {
+        const slots = await inviteSlots(parentCode);
+        const held = slots.find((i) => i.slot === slot);
+        if (held?.status === 'unused') {
+          return { ok: true, code: held.code, slot, alreadyLive: true };
+        }
+      }
+      return { ok: false, reason: 'notdeclined' };
+    } catch (e: unknown) {
+      const pg = (e as { code?: string })?.code;
+      // 23505 on (issuer_id, slot): another tap filled this slot first.
+      if (pg === '23505') {
+        const slots = await inviteSlots(parentCode);
+        const held = slots.find((i) => i.slot === slot);
+        if (held?.status === 'unused') {
+          return { ok: true, code: held.code, slot, alreadyLive: true };
+        }
+        if (attempt < 2) continue; // collision on the code string itself
+      }
+      throw e;
+    }
+  }
+  throw new Error('could not generate a unique replacement code');
+}
+
+export type FreeSlot = {
+  /** The guest who can refill it. */
+  inviterCode: string;
+  inviterName: string;
+  chainColor: string | null;
+  position: number | null;
+  slot: number;
+  /** Who turned it down, if the inviter had named them. */
+  declinedBy: string | null;
+  declinedAt: string | null;
+};
+
+/**
+ * Slots that were declined and never refilled — the organiser's worklist.
+ * Each one is a guest who is owed an invitation and does not know it yet.
+ */
+export async function freeSlots(world: World = WORLD_LIVE): Promise<FreeSlot[]> {
+  const rows = await q(
+    `SELECT p.code AS inviter_code, p.guest_name, p.chain_color, p.position,
+            d.slot, d.invited_name, d.decided_at::text
+     FROM codes d
+     JOIN codes p ON p.id = d.issuer_id
+     WHERE d.world = $1 AND d.status = 'declined' AND p.status = 'accepted'
+       AND NOT EXISTS (
+         SELECT 1 FROM codes l
+         WHERE l.issuer_id = d.issuer_id AND l.slot = d.slot
+           AND l.status IN ('unused', 'accepted')
+       )
+     ORDER BY d.decided_at DESC NULLS LAST`,
+    [world]
+  );
+  return rows.map((r) => ({
+    inviterCode: String(r.inviter_code),
+    inviterName: (r.guest_name as string) ?? '(unnamed)',
+    chainColor: (r.chain_color as string) ?? null,
+    position: r.position == null ? null : Number(r.position),
+    slot: Number(r.slot),
+    declinedBy: (r.invited_name as string) ?? null,
+    declinedAt: (r.decided_at as string) ?? null,
+  }));
 }
 
 /**
@@ -498,7 +840,7 @@ export async function killCode(code: string): Promise<boolean> {
 }
 
 export type RevokeResult =
-  | { ok: true; name: string; freedChild: string | null; remaining: number }
+  | { ok: true; name: string; freedChildren: string[]; remaining: number }
   | { ok: false; reason: 'notfound' | 'notaccepted' };
 
 /**
@@ -509,7 +851,8 @@ export type RevokeResult =
  * (set NULL) but never reissued — next_position keeps climbing, so nobody
  * inherits their number.
  *
- * Their unused invitation dies with them. Anyone they already brought in
+ * Every unused invitation they still held dies with them. Anyone they
+ * already brought in
  * stays: that guest accepted in good faith, and cascading would let one
  * removal collapse an arbitrary share of the party.
  */
@@ -542,7 +885,11 @@ export async function revokeGuest(code: string): Promise<RevokeResult> {
      )
      SELECT (SELECT id FROM revoked) AS id,
             (SELECT guest_name FROM target) AS name,
-            (SELECT code FROM orphan) AS freed_child,
+            -- Aggregated, not a scalar subquery: a guest holds more than one
+            -- invitation now, so a bare SELECT code FROM orphan would abort
+            -- the whole revoke with "more than one row returned by a
+            -- subquery used as an expression".
+            (SELECT string_agg(code, ',' ORDER BY code) FROM orphan) AS freed_children,
             (SELECT accepted_count FROM dec) AS accepted,
             (SELECT capacity FROM dec) AS capacity`,
     [code]
@@ -555,7 +902,9 @@ export async function revokeGuest(code: string): Promise<RevokeResult> {
   return {
     ok: true,
     name: (rows[0].name as string) ?? '(unnamed)',
-    freedChild: (rows[0].freed_child as string) ?? null,
+    freedChildren: rows[0].freed_children
+      ? String(rows[0].freed_children).split(',')
+      : [],
     remaining: Math.max(0, Number(rows[0].capacity) - Number(rows[0].accepted)),
   };
 }
@@ -628,6 +977,7 @@ export type CodeRow = {
   passphrase: string | null;
   sms_status: string | null;
   chain_color: string | null;
+  slot: number | null;
   created_at: string;
   decided_at: string | null;
 };
@@ -636,7 +986,7 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
   const sql = `SELECT id, code, status, issuer_id, guest_name, guest_phone,
                       invited_name, depth, position, world,
                       invitee_phone, passphrase, sms_status, chain_color,
-                      created_at::text, decided_at::text
+                      slot, created_at::text, decided_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
 }

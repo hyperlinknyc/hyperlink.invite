@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isAuthed } from '@/lib/adminAuth';
-import { allCodes, takenChainColors, worldState } from '@/lib/invites';
+import { allCodes, freeSlots, takenChainColors, worldState } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
 import { WORLD_DEMO, WORLD_LIVE } from '@/lib/defaults';
 import { CHAIN_PALETTE } from '@/lib/config';
@@ -10,14 +10,17 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   if (!isAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
 
-  const [codes, live, demo, settings, liveTaken, demoTaken] = await Promise.all([
-    allCodes(),
-    worldState(WORLD_LIVE),
-    worldState(WORLD_DEMO),
-    getSettings(),
-    takenChainColors(WORLD_LIVE),
-    takenChainColors(WORLD_DEMO),
-  ]);
+  const [codes, live, demo, settings, liveTaken, demoTaken, open] =
+    await Promise.all([
+      allCodes(),
+      worldState(WORLD_LIVE),
+      worldState(WORLD_DEMO),
+      getSettings(),
+      takenChainColors(WORLD_LIVE),
+      takenChainColors(WORLD_DEMO),
+      // Declined invitations nobody has refilled — the nudge worklist.
+      freeSlots(WORLD_LIVE),
+    ]);
 
   const liveCodes = codes.filter((c) => c.world === WORLD_LIVE);
   const demoCodes = codes.filter((c) => c.world === WORLD_DEMO);
@@ -64,6 +67,8 @@ export async function GET(req: Request) {
     guests,
     // Served here, behind the login, so the palette never ships in a bundle.
     palette: CHAIN_PALETTE,
+    // Guests who are owed a replacement invitation and do not know it.
+    freeSlots: open,
     taken: { live: liveTaken, demo: demoTaken },
   });
 }

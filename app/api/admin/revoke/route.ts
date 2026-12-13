@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     ok: true,
     name: res.name,
-    freedChild: res.freedChild,
+    freedChildren: res.freedChildren,
     remaining: res.remaining,
   });
 }

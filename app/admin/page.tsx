@@ -19,6 +19,8 @@ type CodeRow = {
   passphrase: string | null;
   sms_status: string | null;
   chain_color: string | null;
+  /** Which of its issuer's invitations this is (1..n). Null for a seed. */
+  slot: number | null;
   created_at: string;
   decided_at: string | null;
 };
@@ -64,6 +66,16 @@ type State = {
   palette: ChainColor[];
   /** Colours on a chain someone is still in, per world. */
   taken: { live: string[]; demo: string[] };
+  /** Declined invitations nobody has refilled — guests owed a replacement. */
+  freeSlots: {
+    inviterCode: string;
+    inviterName: string;
+    chainColor: string | null;
+    position: number | null;
+    slot: number;
+    declinedBy: string | null;
+    declinedAt: string | null;
+  }[];
 };
 
 /**
@@ -303,6 +315,37 @@ export default function Admin() {
     refresh();
   }
 
+  /**
+   * The DM to send from the Instagram account when someone's invitation is
+   * turned down.
+   *
+   * Written to be pasted as-is and to read like a person, not a system: the
+   * guest never asked for a notification, and a message that sounds automated
+   * from a private account reads as a hack. It names no codes — the guest
+   * refills the slot on their own screen, which is the only place that can
+   * mint the replacement.
+   */
+  function nudgeText(f: State['freeSlots'][number]): string {
+    const first = f.inviterName.split(/\s+/)[0];
+    const who = f.declinedBy ? f.declinedBy : 'someone you invited';
+    return (
+      `hey ${first} — ${who} passed on their invite, ` +
+      `so you've got a spot free. open your invite link again and ` +
+      `you can send it to someone else.`
+    );
+  }
+
+  /** Copy the nudge for one free slot. */
+  async function copyNudge(f: State['freeSlots'][number]) {
+    const text = nudgeText(f);
+    try {
+      await navigator.clipboard.writeText(text);
+      setMsg(`COPIED NUDGE FOR ${f.inviterName.toUpperCase()}`);
+    } catch {
+      setMsg(`CLIPBOARD REFUSED — ${text}`);
+    }
+  }
+
   /** Copy a code (or its link) straight from the tree. */
   async function copyCode(code: string, asLink: boolean) {
     const text = asLink ? `${window.location.origin}/?c=${code}` : code;
@@ -410,7 +453,11 @@ export default function Admin() {
     }
     setMsg(
       `REMOVED ${res.name}. ${res.remaining} SEATS OPEN.` +
-        (res.freedChild ? ` THEIR INVITE ${res.freedChild} WAS KILLED.` : '')
+        (res.freedChildren?.length
+          ? ` THEIR ${res.freedChildren.length > 1 ? 'INVITES' : 'INVITE'} ` +
+            `${res.freedChildren.join(', ')} ` +
+            `${res.freedChildren.length > 1 ? 'WERE' : 'WAS'} KILLED.`
+          : '')
     );
     refresh();
   }
@@ -539,6 +586,10 @@ export default function Admin() {
               {statusGlyph(node)}
             </span>{' '}
             {node.code}
+            {/* Which of its issuer's invitations this is. A declined slot and
+                the code that replaced it share a number, which is how the
+                tree shows a refill rather than an extra invitation. */}
+            {node.slot != null && <span className="dim">{`·${node.slot}`}</span>}
           </span>
           <span className={node.status === 'accepted' ? '' : 'dim'}>
             {' '}
@@ -859,6 +910,50 @@ export default function Admin() {
               [REVERT]
             </span>
           </div>
+        </div>
+
+        {/* ── FREE SLOTS ─────────────────────────────────────────── */}
+        {/* Declined invitations nobody has refilled. Each row is a guest who
+            is owed a replacement and almost certainly does not know it — the
+            site cannot reach them, so the nudge goes out by DM from the
+            account they already had to follow. */}
+        <div className="admin-block">
+          <div className="line dim">
+            ── FREE SLOTS ({state?.freeSlots?.length ?? 0}) ──────────────
+          </div>
+          {!state?.freeSlots?.length ? (
+            <div className="line dim">  NOBODY IS WAITING ON A REPLACEMENT.</div>
+          ) : (
+            <>
+              <div className="line dim">
+                {'  '}DM EACH ONE FROM {state.settings.igHandle} — THEY REFILL
+              </div>
+              <div className="line dim">{'  '}THE SLOT ON THEIR OWN SCREEN.</div>
+              <div className="line">&nbsp;</div>
+              {state.freeSlots.map((f) => {
+                const hex =
+                  state.palette.find((p) => p.name === f.chainColor)?.hex ??
+                  undefined;
+                return (
+                  <div className="line" key={`${f.inviterCode}-${f.slot}`}>
+                    {'  '}
+                    <span style={hex ? { color: hex } : undefined}>
+                      {f.chainColor ?? '—'}
+                    </span>{' '}
+                    {f.position != null ? `#${String(f.position).padStart(2, '0')} ` : ''}
+                    {f.inviterName.toUpperCase()}
+                    {' // INVITE '}
+                    {f.slot}
+                    {f.declinedBy ? ` TURNED DOWN BY ${f.declinedBy.toUpperCase()}` : ' DECLINED'}
+                    {'  '}
+                    <span className="act" onClick={() => copyNudge(f)}>
+                      [COPY DM]
+                    </span>
+                  </div>
+                );
+              })}
+            </>
+          )}
         </div>
 
         {/* ── INVITE CHAIN ───────────────────────────────────────── */}

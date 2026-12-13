@@ -1,17 +1,31 @@
 # hyperlink.nyc
 
 Invite-only event site for HYPERLINK — a terminal-styled, viral-invite-chain
-RSVP system. Every accepted guest mints exactly one new invite code.
+RSVP system. Every accepted guest mints two new invite codes, one per slot.
 Capacity is enforced atomically in Postgres.
 
 ## How it works
 
 - Guests open a share link (`hyperlink.nyc/?c=CODE`) or type a code.
 - Valid code → invitation reveal → ACCEPT or DECLINE (declining burns the code).
-- Accepting requires an email + following the Instagram account, then mints
-  one fresh code to pass on.
-- At capacity (40), all unused codes are killed and the site shows a
-  sealed/full state.
+- Accepting puts their name on the door and mints **two** fresh codes to pass
+  on, shown together on one board with a share button each. Seeds included.
+- Each invitation lives in a numbered **slot** (1 or 2) and has its own
+  status. A decline burns that code and frees its slot; the inviter can mint
+  **one** replacement into that slot and no more. A unique index on
+  `(issuer_id, slot)` over live rows is what guarantees nobody ever holds a
+  third live invitation.
+- The guest who takes the final seat mints nothing — the chain ends there.
+- At capacity, all unused codes are killed and the site shows a sealed state.
+
+### Where the rules live
+
+| Rule | Where |
+|---|---|
+| How many invitations a guest gets | `invitesFor()` in `lib/invites.ts` — the single gate. Put a purchase check here. |
+| How many, in SQL (accept is one atomic statement) | `INVITE_COUNT_SQL`, same file. A test asserts the two agree. |
+| Never more than 2 live per guest | `codes_issuer_slot_live` unique index, `lib/db.ts` |
+| Capacity | `event_state.capacity`, edited at `/admin` |
 
 ## Stack
 
@@ -66,10 +80,42 @@ rm .env.production.local                 # don't leave creds lying around
 `reset` wipes every code and captured email; it refuses unless you pass
 `--yes-wipe-everything`.
 
+## Tests
+
+```bash
+npm test
+```
+
+Runs against an in-memory PGlite, so no Docker, no Neon, nothing to set up.
+Covers accept, decline, reissue, double taps, reused codes and the last-spot
+race.
+
+A caveat worth knowing: PGlite runs in-process and serialises queries, so the
+race tests prove the conditional-update guard holds against committed state —
+they do not exercise true multi-connection concurrency. The guard itself is
+one SQL statement, which is what makes that sound. To confirm the tests have
+teeth, delete `AND e.accepted_count < e.capacity` from the accept statement
+and watch both race tests fail.
+
 ## Configuration
 
-All event knobs are in [lib/config.ts](lib/config.ts): capacity, date/time
-strings, neighborhood, Instagram handle, code format, rate limits.
+Event copy, capacity and the demo room's size are edited at `/admin` and live
+in the database — `lib/defaults.ts` only seeds them on first run.
+
+[lib/config.ts](lib/config.ts) holds what changes only if the mechanics do:
+`INVITES_PER_GUEST`, code format, rate limits and the chain palette.
+
+### Optional: getting told when someone declines
+
+A decline frees a slot the inviter does not know about. Set either of these
+and the server pushes you a note (never the guest — see `lib/notify.ts`):
+
+| Var | Meaning |
+|---|---|
+| `NTFY_TOPIC` | Push to your phone via ntfy.sh. No account. The topic name is the only secret, so make it long and random. |
+| `RESEND_API_KEY` + `NOTIFY_EMAIL` | Email instead, for a paper trail. |
+
+With neither set, nothing is sent and `/admin` → FREE SLOTS is the worklist.
 
 ## Seeding codes
 

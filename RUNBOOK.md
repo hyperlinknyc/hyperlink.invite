@@ -14,6 +14,7 @@ The password is in your password manager — it is not in this repo.
 2. Tap `[+ MINT SEED CODE]` 5–7 times. These are your root invites.
 3. Send each seed code (or the link `hyperlink.nyc/?c=CODE`) to one
    person each, by DM. One code per person — that's the whole game.
+   Each of them gets **two** invitations once they accept.
 
 ## While the chain grows
 
@@ -25,14 +26,33 @@ The password is in your password manager — it is not in this repo.
   makes it worthless. Killing can't be undone.
 - Chain stalled? Mint another seed code and hand it to a connector.
 - Declines are visible in the tree — you'll know who passed.
+- Codes in the tree are tagged `·1` or `·2` for which of their inviter's two
+  invitations they are. A declined code and its replacement share a number.
+
+## Free slots (someone passed)
+
+When an invitation is declined, that code is dead but the slot is not — the
+inviter can mint **one** replacement, and they do it themselves on their own
+invite screen. They will not know to unless you tell them.
+
+- `/admin` → **FREE SLOTS** lists everyone owed a replacement, with their
+  chain colour and who turned them down. `[COPY DM]` writes the message.
+- Send it from the Instagram account. They already had to follow it, so it
+  lands somewhere they'll see, and it reads as a person rather than a system.
+- They reopen their invite link, tap `[GET A NEW CODE]`, and name someone new.
+- If `NTFY_TOPIC` or `RESEND_API_KEY` is set (see README), you get pushed a
+  note the moment it happens instead of having to check.
 
 ## Capacity
 
-- Capacity is **40**, set in `lib/config.ts` (`CAPACITY`). Change it,
-  commit, push — Vercel redeploys automatically.
-- When guest #40 accepts, every unused code dies automatically and the
-  site shows a sealed "NODE CLOSED" state to everyone else. Nothing for
-  you to do.
+- Capacity is edited at `/admin` → EVENT SETTINGS. No deploy, no code change.
+- When the last seat goes, every unused code dies automatically and the site
+  shows a sealed "NODE CLOSED" state to everyone else. Nothing for you to do.
+- Because every guest hands out two invitations, there are always more codes
+  in the wild than seats. That is the design — the last seats are a race, and
+  whoever loses is told the room sealed, not that their code was bad.
+- A guest who takes the final seat mints nothing and is told the chain ends
+  with them.
 
 ## Announcing the address
 
@@ -53,8 +73,9 @@ and who invited them — sort by `position` and that's your door list.
 
 - **Site down / weird:** Vercel dashboard → Deployments → redeploy the
   last good build. Data is safe in Neon; deploys don't touch it.
-- **Wrong person got in:** you can't un-accept via the UI. Their invite
-  (child code) can be `[KILL]`ed to stop their branch.
+- **Wrong person got in:** `[REVOKE]` them in the door list. That frees the
+  seat and kills both of their unused invitations; anyone they already
+  brought in stays, on purpose.
 - **Rate-limit lockout** (someone hammered codes from a shared IP, e.g.
   venue wifi): it clears itself after 10 minutes of quiet.
 - **Start the live party over** (before the party only!) — `/admin` →

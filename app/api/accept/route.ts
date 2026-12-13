@@ -52,7 +52,9 @@ export async function POST(req: Request) {
     accepted: res.accepted,
     capacity: res.capacity,
     spotsRemaining: res.spotsRemaining,
-    childCode: res.childCode,
+    // Their invitations, lowest slot first. Empty when they took the final
+    // seat and the chain ends with them.
+    invites: res.invites,
     demo: res.world === WORLD_DEMO,
     // Stamped into the saved session; a later purge changes it.
     epoch: await worldEpoch(res.world),

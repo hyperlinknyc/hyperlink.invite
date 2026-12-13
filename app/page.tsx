@@ -56,6 +56,20 @@ const FALLBACK: Settings = {
   igUrl: DEFAULTS.igUrl,
 };
 
+/** One of the guest's invitations, as /api/invites and /api/accept return it. */
+type Invite = {
+  slot: number;
+  code: string;
+  status: 'unused' | 'accepted' | 'declined' | 'dead';
+  /** Who the guest addressed it to, once they have named someone. */
+  invitedName?: string | null;
+  /** Declined and not yet replaced, so one new code can be minted for it. */
+  reissuable?: boolean;
+  /** Local only: this browser has handed it to the share sheet. The server
+   *  cannot know whether a message was actually sent. */
+  shared?: boolean;
+};
+
 type Session = {
   code: string;
   name: string;
@@ -63,13 +77,22 @@ type Session = {
   /** How full the room was when they got in — what the guest is shown. */
   seat?: number;
   capacity: number;
-  childCode: string | null;
+  /** Their invitations by slot. Empty when they took the final seat. */
+  invites: Invite[];
+  /** Room sealed as of the last thing the server told us. Stops the screen
+   *  offering a replacement that would be born dead. */
+  full?: boolean;
+  /** Sessions saved by the one-invite build carry this instead of `invites`;
+   *  the restore path trades it for the real list from /api/invites. */
+  childCode?: string | null;
   demo?: boolean;
   /** The world's epoch when they got in; a purge changes it. Absent on sessions saved before epochs. */
   epoch?: string;
   settings?: Settings;
-  // Set once their one invitation has been addressed to someone.
+  /** Set once at least one invitation has been handed to the share sheet —
+   *  the gate on printing the closing screen. */
   inviteSent?: boolean;
+  /** Carried over from one-invite sessions; superseded by `invites`. */
   invitedName?: string;
   /** Their chain's colour, as the accept response returned it. */
   chain?: ChainColor | null;
@@ -188,7 +211,7 @@ function agendaLines(finalSeat: boolean): Line[] {
   const steps = [
     'ACCEPT THE INVITE',
     'PUT YOUR NAME ON THE DOOR',
-    ...(finalSeat ? [] : ['BRING ONE PERSON']),
+    ...(finalSeat ? [] : ['BRING TWO PEOPLE']),
     'FOLLOW US ON INSTAGRAM',
   ];
   return [
@@ -245,7 +268,7 @@ function revealLines(
     BLANK,
     L('THE RULES:'),
     L('1. THIS CODE ADMITS YOU. ONLY YOU.'),
-    L('2. ACCEPT, AND YOU CAN BRING ONE PERSON'),
+    L('2. ACCEPT, AND YOU CAN BRING TWO PEOPLE'),
     L('   NAME THEM, THEN SEND IT'),
     L('   STRAIGHT FROM YOUR PHONE'),
     L('   PICK THE ONE YOU WANT BESIDE YOU.'),
@@ -351,7 +374,7 @@ function namePromptLines(
     ...(finalSeat
       ? [L('(NEXT STEP: FOLLOW US ON INSTAGRAM)', 'dim')]
       : [
-          L('(NEXT STEPS: INVITE SOMEONE, THEN', 'dim'),
+          L('(NEXT STEPS: INVITE TWO PEOPLE, THEN', 'dim'),
           L(' FOLLOW US ON INSTAGRAM)', 'dim'),
         ]),
     BLANK,
@@ -400,6 +423,143 @@ function calendarLink(cfg: Settings): Line[] {
     : [];
 }
 
+/**
+ * Fold a fresh server list into what this browser holds.
+ *
+ * The server is authoritative about everything except `shared`, which only
+ * this device knows — it is whether the share sheet was opened, and no
+ * request carries that. So the server's row wins on status and name, and the
+ * local flag survives, but only while the slot still holds the same code: a
+ * replacement minted for a declined slot is a different invitation and has
+ * not been sent to anyone.
+ */
+function mergeInvites(local: Invite[], fresh: Invite[]): Invite[] {
+  return fresh.map((f) => {
+    const was = local.find((l) => l.slot === f.slot);
+    return { ...f, shared: was?.code === f.code ? was.shared : false };
+  });
+}
+
+const SLOT_WORD = ['NO', 'ONE', 'TWO', 'THREE', 'FOUR'];
+
+/** "TWO" for 2. Falls back to the digit if the allowance ever grows past the
+ *  words — the copy is hand-set for a phone column, not generated. */
+function countWord(n: number): string {
+  return SLOT_WORD[n] ?? String(n);
+}
+
+/**
+ * One invitation, as the guest sees it: where it stands, and the single
+ * action it offers right now. Two lines at most, because this sits on a
+ * phone under everything else that has already printed.
+ *
+ * The action is always exactly one tap. A slot never offers two things to
+ * do — naming and sending are separate states, not a choice.
+ */
+function inviteRow(inv: Invite, full: boolean): Line[] {
+  const tag = `INVITE ${inv.slot}`;
+  const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
+
+  if (inv.status === 'accepted') {
+    return [
+      L(`${tag} // ${who ? `${who} IS IN` : 'CLAIMED'}`),
+      L('  THAT LINK IS SPENT — THEY TOOK THE SEAT', 'dim'),
+    ];
+  }
+
+  if (inv.status === 'declined') {
+    const head = L(`${tag} // ${who ? `${who} PASSED` : 'DECLINED'}`, 'warn');
+    // A sealed room means a replacement would be born dead, so it is not
+    // offered — the screen says why instead of failing on the tap.
+    if (full || !inv.reissuable) {
+      return [head, L('  THE ROOM SEALED — NO REPLACEMENT', 'dim')];
+    }
+    return [
+      head,
+      {
+        spans: [
+          { t: '  ' },
+          { t: '[GET A NEW CODE]', act: `reissue:${inv.slot}` },
+        ],
+      },
+      L('  ONE REPLACEMENT — THEN THIS SLOT IS DONE', 'dim'),
+    ];
+  }
+
+  if (inv.status === 'dead') {
+    return [
+      L(`${tag} // BURNED`, 'dim'),
+      L('  THIS CODE WAS TERMINATED', 'dim'),
+    ];
+  }
+
+  // unused — the three live states
+  if (!who) {
+    return [
+      L(`${tag} // OPEN`),
+      {
+        spans: [
+          { t: '  ' },
+          { t: '[NAME THEM]', act: `name:${inv.slot}` },
+          { t: '  FIRST NAME IS ENOUGH', cls: 'dim' },
+        ],
+      },
+    ];
+  }
+
+  if (inv.shared) {
+    return [
+      L(`${tag} // SENT TO ${who}`),
+      {
+        spans: [
+          { t: '  ' },
+          { t: '[SEND AGAIN]', act: `share:${inv.slot}` },
+          { t: '  IF IT DID NOT LAND', cls: 'dim' },
+        ],
+      },
+    ];
+  }
+
+  return [
+    L(`${tag} // READY FOR ${who}`),
+    {
+      spans: [
+        { t: '  ' },
+        { t: `>> SEND TO ${who} <<`, act: `share:${inv.slot}`, cls: 'cta' },
+        { t: '  (tap)', cls: 'dim' },
+      ],
+    },
+    {
+      spans: [
+        { t: '  OR ', cls: 'dim' },
+        { t: '[COPY IT]', act: `copy:${inv.slot}` },
+        { t: ' AND SEND IT YOURSELF', cls: 'dim' },
+      ],
+    },
+  ];
+}
+
+/**
+ * Both invitations on one screen. Reprinted after every action rather than
+ * patched in place: this is a terminal log, so the newest board at the bottom
+ * is always the current truth, and a guest scrolling up sees their own history.
+ */
+function inviteBoard(invites: Invite[], full = false): Line[] {
+  if (invites.length === 0) return [];
+  const open = invites.filter((i) => i.status === 'unused' && !i.invitedName);
+  return [
+    RULE,
+    L(`YOUR INVITATIONS — ${invites.length} TOTAL`),
+    BLANK,
+    ...invites.flatMap((inv) => inviteRow(inv, full)),
+    BLANK,
+    ...(open.length
+      ? [L(`${countWord(open.length)} STILL TO SEND.`, 'dim')]
+      : []),
+    RULE,
+  ];
+}
+
 function payoffLines(s: Session, restored = false, animateChain = false): Line[] {
   // A restored session carries the latest copy the node gave it.
   const cfg = s.settings ?? FALLBACK;
@@ -426,7 +586,10 @@ function payoffLines(s: Session, restored = false, animateChain = false): Line[]
     BLANK,
   ];
 
-  if (!s.childCode) {
+  // No invitations minted means they took the last seat and the chain ends
+  // with them. Keyed off the slot list, not the old single childCode, which
+  // is absent on every new session and would send everyone down this branch.
+  if (s.invites.length === 0) {
     return [
       ...head,
       ...seat,
@@ -450,30 +613,39 @@ function payoffLines(s: Session, restored = false, animateChain = false): Line[]
     ];
   }
 
-  return [
-    ...head,
-    ...seat,
-    L('YOU ARE NOW A LINK IN THE CHAIN'),
-    L('YOU ARE OWED EXACTLY ONE INVITATION.'),
-    BLANK,
-    L('ONE CODE. ONE PERSON. NAME THEM.'),
-    BLANK,
-    L('WHO ARE YOU BRINGING?'),
-    L('TYPE THEIR FIRST NAME — THAT IS ENOUGH'),
-    L('YOU PICK THEM FROM YOUR OWN CONTACTS', 'dim'),
-    L('ON THE NEXT TAP — THERE IS NO NUMBER', 'dim'),
-    L('TO LOOK UP.', 'dim'),
-    BLANK,
-  ];
+  const n = s.invites.length;
+  // Anything already addressed or decided means this is not a first look, so
+  // the "you are owed two" framing would be wrong — the board is the news.
+  const touched = s.invites.some(
+    (i) => i.status !== 'unused' || i.invitedName
+  );
+  const lead: Line[] = touched
+    ? [L('YOUR INVITATIONS STAND AS FOLLOWS.'), BLANK]
+    : [
+        L('YOU ARE NOW A LINK IN THE CHAIN'),
+        L(`YOU ARE OWED ${countWord(n)} INVITATIONS.`),
+        BLANK,
+        L('ONE CODE EACH. ONE PERSON EACH.'),
+        L('SPEND THEM WELL — THERE ARE NO OTHERS.'),
+        BLANK,
+        L('YOU PICK THEM FROM YOUR OWN CONTACTS', 'dim'),
+        L('WHEN YOU SEND — THERE IS NO NUMBER', 'dim'),
+        L('TO LOOK UP.', 'dim'),
+        BLANK,
+      ];
+  return [...head, ...seat, ...lead, ...inviteBoard(s.invites, s.full)];
 }
 
 // Shown once the invitation has been addressed. Deliberately ends on the
 // send action and nothing else — sending is the only step that grows the
 // chain, and intent is highest the second after they name someone.
-function sentLines(invitedName: string): Line[] {
+function sentLines(invitedName: string, slot?: number): Line[] {
   return [
     BLANK,
-    L(`INVITATION PREPARED FOR ${invitedName.toUpperCase()}.`),
+    L(
+      `INVITE ${slot ?? ''}`.trim() +
+        ` PREPARED FOR ${invitedName.toUpperCase()}.`
+    ),
     L('IT SENDS FROM YOUR OWN PHONE, SO IT', 'dim'),
     L('LANDS FROM A NUMBER THEY ALREADY KNOW', 'dim'),
     L('PICK THEM ON THE NEXT SCREEN.', 'dim'),
@@ -494,8 +666,9 @@ function afterSendLines(
 ): Line[] {
   return [
     BLANK,
-    L('THAT WAS YOUR ONE INVITATION.'),
-    L('THERE ARE NO MORE.'),
+    L('THAT IS ONE LINK MADE.'),
+    L('WHAT YOU HAVE LEFT IS ABOVE — AND THAT'),
+    L('IS ALL THERE IS. NO MORE ARE COMING.'),
     BLANK,
     // Same reminder on the other closing path. A guest reaches exactly one of
     // these two, so it still shows once each.
@@ -584,7 +757,11 @@ export default function Home() {
   const demoRef = useRef(false);
   const pendingPhoneRef = useRef('');
   const handoffRef = useRef('');
-  const messageRef = useRef('');
+  // The invitation text per slot, as /api/invite built it. Not persisted:
+  // it is rebuilt by naming, and a returning guest re-taps [SEND AGAIN].
+  const messagesRef = useRef<Map<number, string>>(new Map());
+  // Which invitation the 'invitee' prompt is currently naming.
+  const pendingSlotRef = useRef(0);
   const claimNameRef = useRef('');
   const revealedRef = useRef(false);
   const invitedNameRef = useRef<string | null>(null);
@@ -664,12 +841,11 @@ export default function Home() {
       // the new code is actually accepted (which overwrites it), so a guest
       // who just peeks at a friend's link doesn't lose their own seat.
       // Their own child code is the exception — that is still them.
-      if (
-        saved?.code &&
-        linkCode &&
-        linkCode !== saved.code &&
-        linkCode !== saved.childCode
-      ) {
+      const ownCode = (c: string) =>
+        c === saved?.code ||
+        c === saved?.childCode ||
+        !!saved?.invites?.some((i) => i.code === c);
+      if (saved?.code && linkCode && !ownCode(linkCode)) {
         saved = null;
       }
 
@@ -695,27 +871,53 @@ export default function Home() {
         // neighbourhood are edited from admin after people accept. The copy
         // saved at accept time only stands in when the node did not answer.
         if (status?.settings) saved.settings = status.settings;
-        sessionRef.current = saved;
-        saveSession();
-        if (saved.inviteSent) {
-          // Already spent their invitation — replay the closing screen.
-          const animate = claimChainReveal();
-          await typeLines([
-            ...(saved.demo ? DEMO_BANNER : []),
-            L('SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
-            BLANK,
-            L(`YOU ARE ALREADY IN THE CHAIN, ${saved.name}.`),
-            ...sentLines(saved.invitedName ?? 'YOUR GUEST'),
-            ...afterSendLines(saved.settings ?? FALLBACK, saved.chain, animate),
-          ]);
-          setPhase('end');
-          return;
+
+        // A session saved by the one-invite build carries a single childCode
+        // and no slot list. Seed slot 1 from it so there is something to draw
+        // if the node cannot be reached; the fetch below replaces it with the
+        // truth, including the second invitation they are now owed.
+        if (!Array.isArray(saved.invites)) {
+          saved.invites = saved.childCode
+            ? [
+                {
+                  slot: 1,
+                  code: saved.childCode,
+                  status: 'unused',
+                  invitedName: saved.invitedName ?? null,
+                  shared: !!saved.inviteSent,
+                },
+              ]
+            : [];
         }
-        // Accepted but never named anyone — send them back to that prompt.
-        // The final seat has nobody to name; their screen is the sign-off.
-        const animate = saved.childCode ? false : claimChainReveal();
-        await typeLines(payoffLines(saved, true, animate));
-        setPhase(saved.childCode ? 'invitee' : 'end');
+        sessionRef.current = saved;
+
+        // The browser cannot know what happened to those codes while this
+        // guest was away — accepted, declined, killed, or the room sealing.
+        // Ask, so the board they come back to is true. A node that does not
+        // answer leaves the saved copy in place rather than showing nothing.
+        const fresh = await api('/api/invites', { code: saved.code });
+        if (fresh?.result === 'ok' && Array.isArray(fresh.invites)) {
+          saved.invites = mergeInvites(saved.invites, fresh.invites as Invite[]);
+          saved.full = !!fresh.full;
+        }
+        saveSession();
+
+        // The final seat mints nothing, so its sign-off is the whole screen.
+        const closed = saved.invites.length === 0;
+        const animate = closed || saved.inviteSent ? claimChainReveal() : false;
+        await typeLines(payoffLines(saved, true, closed ? animate : false));
+
+        // Someone who already sent one has seen the closing screen. Print it
+        // again so a returning guest still has the date, the Instagram link
+        // and their chain in front of them — under the current board, not
+        // instead of it.
+        if (!closed && saved.inviteSent) {
+          revealedRef.current = true;
+          await typeLines(
+            afterSendLines(saved.settings ?? FALLBACK, saved.chain, animate)
+          );
+        }
+        setPhase('end');
         return;
       }
 
@@ -1005,13 +1207,17 @@ export default function Home() {
     return animate;
   }
 
-  // ── naming the one person you get to bring ─────────────────────
+  // ── naming the people you get to bring ─────────────────────────
   /**
    * No phone number is asked for here on purpose. Nothing on the web can read
    * an iPhone's contacts, so demanding a number sends the inviter out to the
    * Contacts app — the same leak that loses people at the Instagram link.
    * They give a first name instead, and the OS share sheet acts as the contact
    * picker on the next tap.
+   *
+   * Each invitation is named separately, when they choose to spend it. Asking
+   * for both names up front would make the second one a chore to get past
+   * rather than a thing they wanted.
    */
   async function submitInvitee(value: string) {
     const who = value.trim().replace(/\s+/g, ' ');
@@ -1021,28 +1227,31 @@ export default function Home() {
       return;
     }
     const sess = sessionRef.current;
-    if (!sess?.childCode) return;
+    const slot = pendingSlotRef.current;
+    const inv = sess?.invites.find((i) => i.slot === slot);
+    if (!sess || !inv) return;
 
     await typeLines([L('PREPARING THE INVITATION ...', 'dim')]);
-    const res = await api('/api/invite', { code: sess.childCode, name: who });
+    const res = await api('/api/invite', { code: inv.code, name: who });
 
     if (res?.result === 'error' || res?.result === 'ratelimited') {
       await typeLines(FAULT_LINES);
+      setPhase('end');
       return;
     }
     if (res?.result !== 'named') {
-      setProgress(null);
-      await typeLines(DEAD_LINES);
+      // That code died under them — a kill, or the room sealing. Re-read the
+      // whole set rather than guessing which.
+      await typeLines([L('THAT CODE IS NO LONGER LIVE.', 'warn')]);
+      await refreshInvites();
       setPhase('end');
       return;
     }
 
     const named = String(res.invitedName ?? who);
-    sess.inviteSent = true;
-    sess.invitedName = named;
-    sessionRef.current = sess;
+    inv.invitedName = named;
+    messagesRef.current.set(slot, res.message ?? '');
     saveSession();
-    messageRef.current = res.message ?? '';
 
     if (res.alreadyNamed) {
       await typeLines([
@@ -1050,23 +1259,103 @@ export default function Home() {
       ]);
     }
 
-    await typeLines(sentLines(named));
-    print([
-      {
-        spans: [
-          { t: `>> SEND IT TO ${named.toUpperCase()} <<`, act: 'share', cls: 'cta' },
-          { t: '   (tap)', cls: 'dim' },
-        ],
-      },
-      {
-        spans: [
-          { t: 'OR ', cls: 'dim' },
-          { t: '[COPY THE INVITATION]', act: 'copy-message' },
-          { t: ' AND SEND IT HOWEVER YOU LIKE', cls: 'dim' },
-        ],
-      },
+    await typeLines([
+      ...sentLines(named, slot),
+      ...inviteBoard(sess.invites, sess.full),
     ]);
     setPhase('end');
+  }
+
+  /**
+   * Re-read the invitations from the server and reprint the board.
+   *
+   * The server is the only thing that knows an invitee has accepted or
+   * declined since this screen was drawn, so every action that could have
+   * raced one ends here.
+   */
+  async function refreshInvites(opts: { print?: boolean } = {}): Promise<void> {
+    const sess = sessionRef.current;
+    if (!sess) return;
+    const res = await api('/api/invites', { code: sess.code });
+    if (res?.result !== 'ok' || !Array.isArray(res.invites)) return;
+    sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
+    sess.full = !!res.full;
+    saveSession();
+    if (opts.print !== false) {
+      await typeLines(inviteBoard(sess.invites, sess.full));
+    }
+  }
+
+  /** Hand one invitation to the OS share sheet. Must run inside the tap. */
+  async function shareInvite(slot: number) {
+    const sess = sessionRef.current;
+    const inv = sess?.invites.find((i) => i.slot === slot);
+    const text = messagesRef.current.get(slot);
+    if (!sess || !inv || !text) return;
+
+    const nav = navigator as Navigator & {
+      share?: (d: { text?: string }) => Promise<void>;
+    };
+    if (typeof nav.share === 'function') {
+      try {
+        // The link already sits inside `text`; passing `url` as well makes
+        // some targets append it a second time.
+        await nav.share({ text });
+        inv.shared = true;
+        sess.inviteSent = true;
+        saveSession();
+        print([L(`INVITE ${slot} SENT.`, 'dim')]);
+      } catch {
+        // Dismissing the sheet lands here too, so stay neutral.
+        print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
+      }
+    } else {
+      // No share sheet (desktop, some in-app browsers) — fall back to copy.
+      await copyInvitation(slot);
+    }
+    await revealAfterSend();
+    await typeLines(inviteBoard(sess.invites, sess.full));
+  }
+
+  /** Mint the one replacement a declined slot is owed. */
+  async function reissueSlot(slot: number) {
+    const sess = sessionRef.current;
+    if (!sess) return;
+    await typeLines([L(`MINTING A REPLACEMENT FOR INVITE ${slot} ...`, 'dim')]);
+    const res = await api('/api/reissue', { code: sess.code, slot });
+
+    if (res?.result === 'reissued') {
+      sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
+      saveSession();
+      await typeLines([
+        L(
+          res.alreadyLive
+            ? `INVITE ${slot} WAS ALREADY REPLACED.`
+            : `INVITE ${slot} REPLACED. NAME SOMEONE NEW.`
+        ),
+        ...inviteBoard(sess.invites, sess.full),
+      ]);
+      return;
+    }
+    if (res?.result === 'full') {
+      sess.full = true;
+      saveSession();
+      await typeLines([
+        L('THE ROOM SEALED BEFORE YOU COULD REFILL IT.', 'warn'),
+        ...inviteBoard(sess.invites, true),
+      ]);
+      return;
+    }
+    if (res?.result === 'notdeclined') {
+      await typeLines([L('THAT SLOT IS NOT WAITING ON ANYTHING.', 'warn')]);
+      await refreshInvites();
+      return;
+    }
+    if (res?.result === 'ratelimited') {
+      await typeLines([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
+      return;
+    }
+    await typeLines(FAULT_LINES);
   }
 
   async function submitName(value: string) {
@@ -1096,13 +1385,22 @@ export default function Home() {
       claimName: claimNameRef.current,
     });
     if (res?.result === 'accepted') {
+      const minted: Invite[] = Array.isArray(res.invites)
+        ? (res.invites as { slot: number; code: string }[]).map((i) => ({
+            slot: i.slot,
+            code: i.code,
+            status: 'unused' as const,
+            invitedName: null,
+          }))
+        : [];
       const session: Session = {
         code: codeRef.current,
         name,
         position: res.position,
         seat: res.accepted ?? res.position,
         capacity: res.capacity,
-        childCode: res.childCode,
+        invites: minted,
+        full: res.spotsRemaining === 0,
         demo: !!res.demo,
         epoch: res.epoch,
         settings: settingsRef.current,
@@ -1110,14 +1408,15 @@ export default function Home() {
       };
       sessionRef.current = session;
       // The final seat reaches the sign-off right here; everyone else gets
-      // it after sending their invitation.
-      const animate = session.childCode ? false : claimChainReveal();
+      // it once they have sent something.
+      const animate = minted.length ? false : claimChainReveal();
       saveSession();
       goStep(3);
       await typeLines(payoffLines(session, false, animate));
-      // The final guest gets no child code — payoffLines already closes them
-      // out, so there is nobody for them to name.
-      setPhase(session.childCode ? 'invitee' : 'end');
+      // The final guest mints nothing — payoffLines already closes them out,
+      // so there is nobody for them to name. Everyone else now acts on the
+      // board by tapping, so the phase waits rather than prompting.
+      setPhase('end');
     } else if (res?.result === 'full') {
       setProgress(null);
       await typeLines([
@@ -1164,37 +1463,55 @@ export default function Home() {
   async function onAct(act: string) {
     if (act === 'accept' && (phase === 'decision' || phase === 'confirmDecline')) {
       submit('ACCEPT');
-    } else if (act === 'decline' && phase === 'decision') {
+      return;
+    }
+    if (act === 'decline' && phase === 'decision') {
       submit('DECLINE');
-    } else if (act === 'share') {
-      // The OS share sheet IS the contact picker. Nothing on the web can read
-      // an iPhone's address book, but the sheet hands the message to Messages
-      // or WhatsApp where the user picks the person from their real contacts.
-      // It requires a user gesture, so it runs directly off this tap.
-      const text = messageRef.current;
-      if (!text) return;
-      const nav = navigator as Navigator & {
-        share?: (d: { text?: string }) => Promise<void>;
-      };
-      if (typeof nav.share === 'function') {
-        try {
-          // The link already sits inside `text`; passing `url` as well makes
-          // some targets append it a second time.
-          await nav.share({ text });
-          print([L('SENT.', 'dim')]);
-        } catch {
-          // Dismissing the sheet lands here too, so stay neutral.
-          print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
-        }
-        await revealAfterSend();
-        return;
+      return;
+    }
+
+    // Everything below is per-invitation: `share:2`, `name:1`, and so on.
+    const [verb, raw] = act.split(':');
+    const slot = Number(raw);
+    if (!slot) return;
+
+    if (verb === 'name') {
+      // Straight to the prompt. The keyboard rises because this runs inside
+      // the tap — the same reason the opening gate exists.
+      pendingSlotRef.current = slot;
+      setPhase('invitee');
+      await typeLines([
+        BLANK,
+        L(`INVITE ${slot} — WHO ARE YOU BRINGING?`),
+        L('TYPE THEIR FIRST NAME — THAT IS ENOUGH', 'dim'),
+        BLANK,
+      ]);
+      return;
+    }
+
+    // The OS share sheet IS the contact picker. Nothing on the web can read
+    // an iPhone's address book, but the sheet hands the message to Messages
+    // or WhatsApp where the user picks the person from their real contacts.
+    // It needs a user gesture, so it runs directly off this tap.
+    if (verb === 'share') {
+      await shareInvite(slot);
+      return;
+    }
+    if (verb === 'copy') {
+      await copyInvitation(slot);
+      const sess = sessionRef.current;
+      if (sess) {
+        const inv = sess.invites.find((i) => i.slot === slot);
+        if (inv) inv.shared = true;
+        sess.inviteSent = true;
+        saveSession();
       }
-      // No share sheet (desktop, some in-app browsers) — fall back to copy.
-      await copyInvitation();
       await revealAfterSend();
-    } else if (act === 'copy-message') {
-      await copyInvitation();
-      await revealAfterSend();
+      if (sess) await typeLines(inviteBoard(sess.invites, sess.full));
+      return;
+    }
+    if (verb === 'reissue') {
+      await reissueSlot(slot);
     }
   }
 
@@ -1214,8 +1531,8 @@ export default function Home() {
   }
 
   /** Clipboard, with the raw text printed on screen if that is refused too. */
-  async function copyInvitation() {
-    const text = messageRef.current;
+  async function copyInvitation(slot: number) {
+    const text = messagesRef.current.get(slot);
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
