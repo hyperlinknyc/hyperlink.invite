@@ -295,12 +295,16 @@ function revealLines(
     L('NOBODY CARES WHAT YOU DO OUT THERE'),
     L('NOBODY CARES WHAT YOU DO IN HERE.'),
     BLANK,
+    // Two taps, no typing. This is a yes or no, and making someone raise a
+    // keyboard to spell ACCEPT was the one place the terminal's conceit cost
+    // the guest something. Stacked rather than side by side so neither is a
+    // mis-tap away from the other on a phone.
+    { spans: [{ t: '[ACCEPT]', act: 'accept', cls: 'cta' }] },
     {
       spans: [
-        { t: '[ACCEPT]', act: 'accept' },
-        { t: '   ' },
+        { t: 'OR ', cls: 'dim' },
         { t: '[DECLINE]', act: 'decline' },
-        { t: '   (TYPE OR TAP)', cls: 'dim' },
+        { t: ' — AND THIS CODE DIES', cls: 'dim' },
       ],
     },
   ];
@@ -311,11 +315,16 @@ const CONFIRM_DECLINE: Line[] = [
   L('FINAL WARNING.', 'warn'),
   L('DECLINING KILLS THIS CODE — PERMANENTLY', 'warn'),
   L('THERE IS NO SECOND INVITATION.'),
+  BLANK,
+  // The way out comes first and keeps the button, so the easy tap is the
+  // recoverable one. Burning the code needs its own deliberate second tap,
+  // and it is not dressed up as the thing to do.
+  { spans: [{ t: '[ACCEPT INSTEAD]', act: 'accept', cls: 'cta' }] },
   {
     spans: [
-      { t: 'TYPE DECLINE AGAIN TO CONFIRM — OR ' },
-      { t: '[ACCEPT]', act: 'accept' },
-      { t: ' TO STEP THROUGH THE DOOR.' },
+      { t: 'OR ', cls: 'dim' },
+      { t: '[BURN IT]', act: 'confirm-decline' },
+      { t: ' — THERE IS NO UNDO', cls: 'dim' },
     ],
   },
 ];
@@ -1527,6 +1536,10 @@ export default function Home() {
       submit('DECLINE');
       return;
     }
+    if (act === 'confirm-decline' && phase === 'confirmDecline') {
+      submit('DECLINE');
+      return;
+    }
 
     // Everything below is per-invitation: `share:2`, `name:1`, and so on.
     const [verb, raw] = act.split(':');
@@ -1590,17 +1603,9 @@ export default function Home() {
 
   const awaiting =
     !busy &&
-    [
-      'code',
-      'decision',
-      'confirmDecline',
-      'name',
-      'invitee',
-      'verify',
-      'claimname',
-    ].includes(
-      phase
-    );
+    // 'decision' and 'confirmDecline' are deliberately absent: they are
+    // tap-only, so no input line and no keyboard for a yes or no.
+    ['code', 'name', 'invitee', 'verify', 'claimname'].includes(phase);
   const prompt =
     phase === 'name'
       ? invitedNameRef.current
