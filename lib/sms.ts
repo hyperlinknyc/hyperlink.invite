@@ -81,7 +81,21 @@ export function buildInviteMessage(opts: {
       ? [`i'm throwing a party. you're on the list.`]
       : // Two sentences, not one. The full stop is the effect: statement,
         // then the reveal. Running them together loses the beat.
-        [`i can bring one person. it's you.`];
+        //
+        // This line has to survive the recipient finding out there was a
+        // second invitation — and they will, because the chain colours are
+        // designed to make people compare notes at the door. "it's you"
+        // was true when a guest had one invite and curdles now: the moment
+        // they meet the other person, the warmest line in the flow becomes
+        // a thing their friend said to two people.
+        //
+        // So the flattery moved off scarcity and onto choice. "spending" is
+        // the word doing the work — it says the invitation cost something
+        // and they were worth it, and it stays true whichever of the two
+        // you are. Avoid anything ordinal ("the first person i thought
+        // of"): only one recipient can hold that, and both will be in the
+        // same room.
+        [`i get two invites to this. i'm spending one on you.`];
 
   return [
     ...lead,

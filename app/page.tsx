@@ -516,13 +516,16 @@ function inviteStep(inv: Invite, total: number): Line[] {
     ];
   }
 
+  // No button here on purpose. Naming is something they type, and a button
+  // that only re-asks the question already on screen reads as a dead tap.
+  // The one button in this step is the send, once there is someone to send
+  // to — which is also the only moment a button is the right shape, because
+  // the OS share sheet has to open inside a tap.
   if (!who) {
     return [
       head,
       L('WHO ARE YOU BRINGING?'),
-      BLANK,
-      { spans: [{ t: '[NAME THEM]', act: `name:${inv.slot}`, cls: 'cta' }] },
-      L('FIRST NAME IS ENOUGH', 'dim'),
+      L('TYPE THEIR FIRST NAME — THAT IS ENOUGH', 'dim'),
       BLANK,
     ];
   }
@@ -544,26 +547,6 @@ function inviteStep(inv: Invite, total: number): Line[] {
     },
     BLANK,
   ];
-}
-
-/**
- * What the invitation part of the screen says right now: where things stand
- * if anything has happened, then the single next thing to do.
- */
-function boardLines(invites: Invite[], full = false): Line[] {
-  if (invites.length === 0) return [];
-  const step = nextInvite(invites, full);
-  const summary = inviteSummary(invites);
-  if (!step) {
-    return [
-      ...summary,
-      ...(full
-        ? [L('THE ROOM SEALED — NOTHING LEFT TO SEND.', 'dim')]
-        : [L('BOTH INVITATIONS ARE OUT. NOTHING LEFT', 'dim'), L('TO SEND.', 'dim')]),
-      BLANK,
-    ];
-  }
-  return [...summary, ...inviteStep(step, invites.length)];
 }
 
 function payoffLines(s: Session, restored = false, animateChain = false): Line[] {
@@ -635,7 +618,7 @@ function payoffLines(s: Session, restored = false, animateChain = false): Line[]
         L('WE WILL DO THEM ONE AT A TIME.'),
         BLANK,
       ];
-  return [...head, ...seat, ...lead, ...boardLines(s.invites, s.full)];
+  return [...head, ...seat, ...lead];
 }
 
 // Shown once the invitation has been addressed. Deliberately ends on the
@@ -907,17 +890,22 @@ export default function Home() {
         const animate = closed || saved.inviteSent ? claimChainReveal() : false;
         await typeLines(payoffLines(saved, true, closed ? animate : false));
 
+        if (closed) {
+          setPhase('end');
+          return;
+        }
+
         // Someone who already sent one has seen the closing screen. Print it
         // again so a returning guest still has the date, the Instagram link
-        // and their chain in front of them — under the current board, not
-        // instead of it.
-        if (!closed && saved.inviteSent) {
+        // and their chain — but above whatever they still have to do, so the
+        // live task is the thing nearest the input line.
+        if (saved.inviteSent) {
           revealedRef.current = true;
           await typeLines(
             afterSendLines(saved.settings ?? FALLBACK, saved.chain, animate)
           );
         }
-        setPhase('end');
+        await presentStep();
         return;
       }
 
@@ -1259,11 +1247,54 @@ export default function Home() {
       ]);
     }
 
+    setPhase('end');
     await typeLines([
       ...sentLines(named, slot),
       ...inviteStep(inv, sess.invites.length),
     ]);
-    setPhase('end');
+  }
+
+  /**
+   * Show the one invitation the guest should deal with now, and put the
+   * terminal into the mode it needs: naming takes the keyboard, sending
+   * takes a tap. Printing and phase live together here because they must
+   * never disagree — a prompt with no input line, or a button with the
+   * keyboard up, are both dead ends.
+   *
+   * With nothing left to do, this is where the closing screen comes from.
+   */
+  async function presentStep(lead: Line[] = []) {
+    const sess = sessionRef.current;
+    if (!sess) return;
+    const step = nextInvite(sess.invites, !!sess.full);
+
+    if (!step) {
+      if (lead.length) await typeLines(lead);
+      if (sess.invites.length) {
+        await typeLines([
+          ...inviteSummary(sess.invites),
+          ...(sess.full
+            ? [L('THE ROOM SEALED — NOTHING LEFT TO SEND.', 'dim'), BLANK]
+            : []),
+        ]);
+      }
+      await revealAfterSend();
+      setPhase('end');
+      return;
+    }
+
+    const naming = step.status === 'unused' && !step.invitedName;
+    if (naming) {
+      pendingSlotRef.current = step.slot;
+      setPhase('invitee');
+    } else {
+      setPhase('end');
+    }
+    await typeLines([
+      ...lead,
+      ...inviteSummary(sess.invites),
+      ...inviteStep(step, sess.invites.length),
+    ]);
   }
 
   /**
@@ -1282,7 +1313,7 @@ export default function Home() {
     sess.full = !!res.full;
     saveSession();
     if (opts.print !== false) {
-      await typeLines(boardLines(sess.invites, sess.full));
+      await presentStep();
     }
   }
 
@@ -1334,17 +1365,16 @@ export default function Home() {
     const sess = sessionRef.current;
     if (!sess) return;
     const more = nextInvite(sess.invites, !!sess.full);
-    if (more) {
-      await typeLines([
-        BLANK,
-        L('ONE DOWN. ONE TO GO —', 'dim'),
-        L('THEN INSTAGRAM, AND YOU ARE DONE.', 'dim'),
-        BLANK,
-        ...inviteStep(more, sess.invites.length),
-      ]);
-      return;
-    }
-    await revealAfterSend();
+    await presentStep(
+      more
+        ? [
+            BLANK,
+            L('ONE DOWN. ONE TO GO —', 'dim'),
+            L('THEN INSTAGRAM, AND YOU ARE DONE.', 'dim'),
+            BLANK,
+          ]
+        : []
+    );
   }
 
   /** Mint the one replacement a declined slot is owed. */
@@ -1357,25 +1387,20 @@ export default function Home() {
     if (res?.result === 'reissued') {
       sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
       saveSession();
-      const fresh = sess.invites.find((i) => i.slot === slot);
-      await typeLines([
+      await presentStep([
         L(
           res.alreadyLive
             ? `INVITE ${slot} WAS ALREADY REPLACED.`
             : `INVITE ${slot} REPLACED.`
         ),
         BLANK,
-        ...(fresh ? inviteStep(fresh, sess.invites.length) : []),
       ]);
       return;
     }
     if (res?.result === 'full') {
       sess.full = true;
       saveSession();
-      await typeLines([
-        L('THE ROOM SEALED BEFORE YOU COULD REFILL IT.', 'warn'),
-        ...boardLines(sess.invites, true),
-      ]);
+      await presentStep([L('THE ROOM SEALED BEFORE YOU COULD REFILL IT.', 'warn')]);
       return;
     }
     if (res?.result === 'notdeclined') {
@@ -1445,10 +1470,11 @@ export default function Home() {
       saveSession();
       goStep(3);
       await typeLines(payoffLines(session, false, animate));
-      // The final guest mints nothing — payoffLines already closes them out,
-      // so there is nobody for them to name. Everyone else now acts on the
-      // board by tapping, so the phase waits rather than prompting.
-      setPhase('end');
+      // The final guest mints nothing — payoffLines already closes them out.
+      // Everyone else is handed their first invitation, and presentStep puts
+      // the terminal into the mode that invitation needs.
+      if (minted.length === 0) setPhase('end');
+      else await presentStep();
     } else if (res?.result === 'full') {
       setProgress(null);
       await typeLines([
@@ -1506,20 +1532,6 @@ export default function Home() {
     const [verb, raw] = act.split(':');
     const slot = Number(raw);
     if (!slot) return;
-
-    if (verb === 'name') {
-      // Straight to the prompt. The keyboard rises because this runs inside
-      // the tap — the same reason the opening gate exists.
-      pendingSlotRef.current = slot;
-      setPhase('invitee');
-      await typeLines([
-        BLANK,
-        L(`INVITE ${slot} — WHO ARE YOU BRINGING?`),
-        L('TYPE THEIR FIRST NAME — THAT IS ENOUGH', 'dim'),
-        BLANK,
-      ]);
-      return;
-    }
 
     // The OS share sheet IS the contact picker. Nothing on the web can read
     // an iPhone's address book, but the sheet hands the message to Messages
