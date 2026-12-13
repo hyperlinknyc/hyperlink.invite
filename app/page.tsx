@@ -1529,6 +1529,11 @@ export default function Home() {
   // ── tappable [ACTIONS] ─────────────────────────────────────────
   async function onAct(act: string) {
     if (act === 'accept' && (phase === 'decision' || phase === 'confirmDecline')) {
+      // Take focus back inside the tap. The step after this one asks them to
+      // type their name, and iOS only raises a keyboard from a real user
+      // gesture — focusing here is silent (inputMode is still 'none') and
+      // the keyboard comes up when that flips to 'text' for the prompt.
+      inputRef.current?.focus();
       submit('ACCEPT');
       return;
     }
@@ -1637,6 +1642,22 @@ export default function Home() {
     const t = setTimeout(() => inputRef.current?.focus(), KEYBOARD_DELAY_MS);
     return () => clearTimeout(t);
   }, [awaiting, phase]);
+
+  /**
+   * Put the keyboard away before a step the guest answers by tapping.
+   *
+   * Setting inputMode to 'none' is enough to keep a keyboard DOWN, which is
+   * how the opening gate works — but on iOS it does not close one that is
+   * already open. Only blurring does. Coming off the code prompt the
+   * keyboard is up, so without this the accept screen arrives with a
+   * keyboard over it and the first tap on [ACCEPT] is spent dismissing it.
+   * That is the double tap.
+   */
+  useEffect(() => {
+    if (phase === 'decision' || phase === 'confirmDecline') {
+      inputRef.current?.blur();
+    }
+  }, [phase]);
 
   // The visual viewport shrinks when a phone keyboard is open.
   useEffect(() => {

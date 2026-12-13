@@ -146,13 +146,6 @@ function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
         className={`act tap ${s.cls ?? ''}`}
         role="button"
         tabIndex={0}
-        // Keep the hidden input focused. The keyboard is raised by switching
-        // that input's inputMode, which only works while it still holds
-        // focus — and a tap on this span would otherwise move focus here,
-        // so the next prompt would print with no keyboard under it.
-        // preventDefault on mousedown stops the focus change without
-        // stopping the click.
-        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
           onAct?.(s.act!);
