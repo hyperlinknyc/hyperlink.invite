@@ -479,7 +479,7 @@ function inviteRow(inv: Invite, full: boolean): Line[] {
       {
         spans: [
           { t: '  ' },
-          { t: '[GET A NEW CODE]', act: `reissue:${inv.slot}` },
+          { t: '[GET A NEW CODE]', act: `reissue:${inv.slot}`, cls: 'cta' },
         ],
       },
       L('  ONE REPLACEMENT — THEN THIS SLOT IS DONE', 'dim'),
@@ -500,7 +500,7 @@ function inviteRow(inv: Invite, full: boolean): Line[] {
       {
         spans: [
           { t: '  ' },
-          { t: '[NAME THEM]', act: `name:${inv.slot}` },
+          { t: '[NAME THEM]', act: `name:${inv.slot}`, cls: 'cta' },
           { t: '  FIRST NAME IS ENOUGH', cls: 'dim' },
         ],
       },
@@ -513,7 +513,7 @@ function inviteRow(inv: Invite, full: boolean): Line[] {
       {
         spans: [
           { t: '  ' },
-          { t: '[SEND AGAIN]', act: `share:${inv.slot}` },
+          { t: '[SEND AGAIN]', act: `share:${inv.slot}`, cls: 'cta' },
           { t: '  IF IT DID NOT LAND', cls: 'dim' },
         ],
       },
