@@ -227,9 +227,36 @@ export function Screen({
   useEffect(() => {
     stickRef.current = true;
   }, [inputLine?.value]);
+
+  // ── holding still to read ──────────────────────────────────────────
+  // A finger resting on the screen is someone reading, so the output stops
+  // moving under them until it lifts. Scrolling up already sticks, but at
+  // the bottom — where most people are — there was no way to hold a line
+  // still while the copy kept printing except to scroll away from it.
+  //
+  // On release the follow state is recomputed from where they actually are,
+  // so a long hold while a lot printed simply leaves them where they were
+  // reading. Scrolling back down resumes following, same as before.
+  const holdRef = useRef(false);
+  const pressAtRef = useRef(0);
+  const longPressRef = useRef(false);
+  const HOLD_MS = 250;
+
+  const startPress = () => {
+    holdRef.current = true;
+    longPressRef.current = false;
+    pressAtRef.current = Date.now();
+  };
+  const endPress = () => {
+    if (!holdRef.current) return;
+    longPressRef.current = Date.now() - pressAtRef.current > HOLD_MS;
+    holdRef.current = false;
+    onScroll();
+  };
+
   useEffect(() => {
     const el = logRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+    if (el && stickRef.current && !holdRef.current) el.scrollTop = el.scrollHeight;
   });
 
   // Track the visual viewport so the terminal shrinks above the on-screen
@@ -240,7 +267,9 @@ export function Screen({
     const sync = () => {
       document.documentElement.style.setProperty('--vvh', `${vv.height}px`);
       const el = logRef.current;
-      if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+      if (el && stickRef.current && !holdRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
     };
     sync();
     vv.addEventListener('resize', sync);
@@ -252,7 +281,21 @@ export function Screen({
   }, []);
 
   return (
-    <div className="crt" onClick={onTap}>
+    <div
+      className="crt"
+      onPointerDown={startPress}
+      onPointerUp={endPress}
+      onPointerCancel={endPress}
+      onPointerLeave={endPress}
+      onClick={() => {
+        // A long press is someone reading, not someone asking to skip ahead.
+        if (longPressRef.current) {
+          longPressRef.current = false;
+          return;
+        }
+        onTap?.();
+      }}
+    >
       {progress && <ProgressStrip {...progress} />}
       <div className="log" ref={logRef} onScroll={onScroll}>
         {done.map((line, i) =>
