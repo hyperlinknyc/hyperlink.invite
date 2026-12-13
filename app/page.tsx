@@ -482,7 +482,7 @@ function inviteRow(inv: Invite, full: boolean): Line[] {
           { t: '[GET A NEW CODE]', act: `reissue:${inv.slot}`, cls: 'cta' },
         ],
       },
-      L('  ONE REPLACEMENT — THEN THIS SLOT IS DONE', 'dim'),
+      L('  ONE REPLACEMENT ONLY', 'dim'),
     ];
   }
 
