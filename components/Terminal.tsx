@@ -215,29 +215,91 @@ export function Screen({
   children?: React.ReactNode;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
-  // Follow the output only while the guest is at the bottom. Scrolling up to
-  // reread must stick: forcing the view down on every character printed made
-  // it impossible to read anything above while the copy was still rolling.
+  // ── following the output, without fighting the reader ─────────────
+  //
+  // Three things can move this log: the copy printing, the guest dragging,
+  // and iOS carrying that drag on as momentum after the finger is gone. The
+  // first must never fight the other two, which is the whole problem here —
+  // writing scrollTop on every printed character while a flick is still
+  // settling is what reads as glitchy.
+  //
+  // So auto-scroll is suppressed for as long as the guest is touching the
+  // screen OR the view is still moving under them, and only resumes once
+  // scrolling has been quiet for a moment. Then the decision is made once,
+  // from where they actually ended up: at the bottom, follow again; anywhere
+  // above it, leave them there.
   const stickRef = useRef(true);
-  const onScroll = () => {
+  /** A finger is on the screen. */
+  const holdRef = useRef(false);
+  /** The scroll event we are about to cause ourselves — not the guest. */
+  const selfScrollRef = useRef(false);
+  /** The view is moving under the guest: a drag, or momentum after it. */
+  const movingRef = useRef(false);
+  const idleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** How long the view must be still before we call the scroll finished. */
+  const SETTLE_MS = 180;
+  /**
+   * Within this far of the end counts as "at the bottom", and following
+   * resumes. Deliberately about one line rather than four: anything looser
+   * and letting go while reading your way down the last stretch hands the
+   * view back and pulls you the rest of the way, which is the yank this
+   * whole arrangement exists to avoid. Land on the end and it follows; stop
+   * short of it and you keep the view.
+   */
+  const AT_END_PX = 24;
+
+  const follow = () => {
     const el = logRef.current;
-    if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    if (!stickRef.current || holdRef.current || movingRef.current) return;
+    // Already there: assigning anyway is a redundant write every character,
+    // and on iOS a redundant write mid-settle is visible as a stutter.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
+    selfScrollRef.current = true;
+    el.scrollTop = el.scrollHeight;
   };
+
+  /** Scrolling has stopped. Decide once, from where they actually are. */
+  const settle = () => {
+    idleRef.current = null;
+    movingRef.current = false;
+    const el = logRef.current;
+    if (el) {
+      stickRef.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight < AT_END_PX;
+    }
+    follow();
+  };
+
+  const waitForStillness = () => {
+    if (idleRef.current) clearTimeout(idleRef.current);
+    idleRef.current = setTimeout(settle, SETTLE_MS);
+  };
+
+  const onScroll = () => {
+    // Our own catch-up scroll is not the guest moving the view.
+    if (selfScrollRef.current) {
+      selfScrollRef.current = false;
+      return;
+    }
+    movingRef.current = true;
+    waitForStillness();
+  };
+
   // Typing means they are back in the conversation, so follow again.
   useEffect(() => {
     stickRef.current = true;
   }, [inputLine?.value]);
 
+  useEffect(() => () => {
+    if (idleRef.current) clearTimeout(idleRef.current);
+  }, []);
+
   // ── holding still to read ──────────────────────────────────────────
   // A finger resting on the screen is someone reading, so the output stops
-  // moving under them until it lifts. Scrolling up already sticks, but at
-  // the bottom — where most people are — there was no way to hold a line
-  // still while the copy kept printing except to scroll away from it.
-  //
-  // On release the follow state is recomputed from where they actually are,
-  // so a long hold while a lot printed simply leaves them where they were
-  // reading. Scrolling back down resumes following, same as before.
-  const holdRef = useRef(false);
+  // moving under them until it lifts — and then until whatever they flicked
+  // has come to rest, rather than snatching the view back mid-momentum.
   const pressAtRef = useRef(0);
   const longPressRef = useRef(false);
   const HOLD_MS = 250;
@@ -246,18 +308,18 @@ export function Screen({
     holdRef.current = true;
     longPressRef.current = false;
     pressAtRef.current = Date.now();
+    if (idleRef.current) clearTimeout(idleRef.current);
   };
   const endPress = () => {
     if (!holdRef.current) return;
     longPressRef.current = Date.now() - pressAtRef.current > HOLD_MS;
     holdRef.current = false;
-    onScroll();
+    // Not settle() directly: a flick keeps moving after the finger is gone,
+    // and deciding now would hand the view back while it is still travelling.
+    waitForStillness();
   };
 
-  useEffect(() => {
-    const el = logRef.current;
-    if (el && stickRef.current && !holdRef.current) el.scrollTop = el.scrollHeight;
-  });
+  useEffect(follow);
 
   // Track the visual viewport so the terminal shrinks above the on-screen
   // keyboard instead of hiding the prompt behind it.
@@ -266,10 +328,7 @@ export function Screen({
     if (!vv) return;
     const sync = () => {
       document.documentElement.style.setProperty('--vvh', `${vv.height}px`);
-      const el = logRef.current;
-      if (el && stickRef.current && !holdRef.current) {
-        el.scrollTop = el.scrollHeight;
-      }
+      follow();
     };
     sync();
     vv.addEventListener('resize', sync);
