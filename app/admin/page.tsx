@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 
 type ChainColor = { name: string; hex: string; glow: number };
 
@@ -168,6 +169,10 @@ const inputStyle: React.CSSProperties = {
 };
 
 export default function Admin() {
+  // Before any early return: the login screen is a .crt too, and its one
+  // input sits where the keyboard lands.
+  useVisualViewportHeight();
+
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
@@ -872,17 +877,19 @@ export default function Admin() {
           </div>
           {draft &&
             FIELDS.map((f) => (
-              <div
-                className="line"
-                key={f.key}
-                style={{ display: 'flex', gap: '0.5em', alignItems: 'baseline' }}
-              >
-                <span style={{ whiteSpace: 'pre' }}>{f.label} </span>
+              <div className="line field" key={f.key}>
+                <span className="field-label">{f.label} </span>
                 <input
                   style={inputStyle}
                   value={String(draft[f.key] ?? '')}
                   inputMode={
                     f.key === 'capacity' || f.key === 'demoCapacity' ? 'numeric' : 'text'
+                  }
+                  // The keyboard covers the bottom of a fixed-height screen,
+                  // so bring the field being edited into the middle of what
+                  // is left.
+                  onFocus={(e) =>
+                    e.currentTarget.scrollIntoView({ block: 'center' })
                   }
                   onChange={(e) => {
                     dirtyRef.current = true;
@@ -890,9 +897,7 @@ export default function Admin() {
                   }}
                   onKeyDown={(e) => e.key === 'Enter' && saveSettings()}
                 />
-                <span className="dim" style={{ flex: '0 0 auto' }}>
-                  {f.hint}
-                </span>
+                <span className="dim field-hint">{f.hint}</span>
               </div>
             ))}
           <div className="line">
@@ -926,30 +931,45 @@ export default function Admin() {
           ) : (
             <>
               <div className="line dim">
-                {'  '}DM EACH ONE FROM {state.settings.igHandle} — THEY REFILL
+                {'  '}DM EACH FROM {state.settings.igHandle}.
               </div>
-              <div className="line dim">{'  '}THE SLOT ON THEIR OWN SCREEN.</div>
+              <div className="line dim">
+                {'  '}THEY REFILL IT ON THEIR OWN SCREEN.
+              </div>
               <div className="line">&nbsp;</div>
               {state.freeSlots.map((f) => {
                 const hex =
                   state.palette.find((p) => p.name === f.chainColor)?.hex ??
                   undefined;
                 return (
-                  <div className="line" key={`${f.inviterCode}-${f.slot}`}>
-                    {'  '}
-                    <span style={hex ? { color: hex } : undefined}>
-                      {f.chainColor ?? '—'}
-                    </span>{' '}
-                    {f.position != null ? `#${String(f.position).padStart(2, '0')} ` : ''}
-                    {f.inviterName.toUpperCase()}
-                    {' // INVITE '}
-                    {f.slot}
-                    {f.declinedBy ? ` TURNED DOWN BY ${f.declinedBy.toUpperCase()}` : ' DECLINED'}
-                    {'  '}
-                    <span className="act" onClick={() => copyNudge(f)}>
-                      [COPY DM]
-                    </span>
-                  </div>
+                  <React.Fragment key={`${f.inviterCode}-${f.slot}`}>
+                    <div className="line">
+                      {'  '}
+                      <span style={hex ? { color: hex } : undefined}>
+                        {f.chainColor ?? '—'}
+                      </span>{' '}
+                      {f.position != null
+                        ? `#${String(f.position).padStart(2, '0')} `
+                        : ''}
+                      {f.inviterName.toUpperCase()}
+                      {' // INVITE '}
+                      {f.slot}
+                    </div>
+                    {/* Who passed, and the action, on their own line: a long
+                        name beside a button wrapped into an unreadable mess
+                        on a phone. */}
+                    <div className="line">
+                      {'    '}
+                      <span className="dim">
+                        {f.declinedBy
+                          ? `${f.declinedBy.toUpperCase()} PASSED  `
+                          : 'DECLINED  '}
+                      </span>
+                      <span className="act" onClick={() => copyNudge(f)}>
+                        [COPY DM]
+                      </span>
+                    </div>
+                  </React.Fragment>
                 );
               })}
             </>

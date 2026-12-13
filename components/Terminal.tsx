@@ -336,6 +336,11 @@ export function Screen({
     return () => {
       vv.removeEventListener('resize', sync);
       vv.removeEventListener('scroll', sync);
+      // Leave no stale height behind. Navigating to another screen takes
+      // this listener with it, so a height measured here — possibly with a
+      // keyboard open — would otherwise be inherited by a screen with
+      // nothing left to correct it.
+      document.documentElement.style.removeProperty('--vvh');
     };
   }, []);
 

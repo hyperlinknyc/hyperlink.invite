@@ -408,3 +408,49 @@ a.cta:active {
 .chip {
   color: var(--chip, inherit);
 }
+
+/* ── admin settings rows ───────────────────────────────────────────
+   label, field, and a hint explaining the field. On a phone these cannot
+   share one line: the hint was flex: 0 0 auto, so it never gave ground,
+   while the input had min-width: 0 and collapsed — several fields shrank
+   to a couple of pixels, with no way to see or type what was in them.
+
+   The hint now drops to its own line on a narrow screen and the input
+   keeps a usable width. Side by side again once there is room for it. */
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  align-items: baseline;
+  /* Group each label, field and hint together. Without this the hint sits
+     as close to the NEXT field's label as to its own, and reads as if it
+     belongs to it. */
+  margin-bottom: 0.6em;
+}
+.field-label {
+  flex: 0 0 auto;
+  white-space: pre;
+}
+.field input {
+  flex: 1 1 10em;
+  min-width: 9em;
+}
+.field-hint {
+  /* 100% basis forces the wrap, so the hint is always on its own line. */
+  flex: 1 1 100%;
+  /* Tucked up under its own field, away from the next one. */
+  margin-top: -0.25em;
+}
+@media (min-width: 560px) {
+  .field {
+    margin-bottom: 0;
+  }
+  .field-hint {
+    margin-top: 0;
+  }
+}
+@media (min-width: 560px) {
+  .field-hint {
+    flex: 0 1 auto;
+  }
+}
