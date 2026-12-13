@@ -449,115 +449,121 @@ function countWord(n: number): string {
 }
 
 /**
- * One invitation, as the guest sees it: where it stands, and the single
- * action it offers right now. Two lines at most, because this sits on a
- * phone under everything else that has already printed.
+ * The invitation the guest should deal with right now, or null when there is
+ * nothing left to do.
  *
- * The action is always exactly one tap. A slot never offers two things to
- * do — naming and sending are separate states, not a choice.
+ * Slots are worked in order, and exactly one is ever live on screen. An
+ * unsent invitation comes first; a declined slot waiting on a replacement
+ * counts as work too, so a guest who comes back to a decline is handed that
+ * rather than being shown a dead end.
  */
-function inviteRow(inv: Invite, full: boolean): Line[] {
+function nextInvite(invites: Invite[], full: boolean): Invite | null {
+  const sorted = [...invites].sort((a, b) => a.slot - b.slot);
+  return (
+    sorted.find((i) => i.status === 'unused' && !i.shared) ??
+    (full ? null : sorted.find((i) => i.status === 'declined' && i.reissuable)) ??
+    null
+  );
+}
+
+/** How a finished or in-flight invitation reads in the summary. One line. */
+function inviteStatusLine(inv: Invite): Line {
   const tag = `INVITE ${inv.slot}`;
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
-
   if (inv.status === 'accepted') {
-    return [
-      L(`${tag} // ${who ? `${who} IS IN` : 'CLAIMED'}`),
-      L('  THAT LINK IS SPENT — THEY TOOK THE SEAT', 'dim'),
-    ];
+    return L(`${tag} // ${who ? `${who} IS IN` : 'CLAIMED'}`);
   }
+  if (inv.status === 'declined') {
+    return L(`${tag} // ${who ? `${who} PASSED` : 'DECLINED'}`, 'warn');
+  }
+  if (inv.status === 'dead') return L(`${tag} // BURNED`, 'dim');
+  if (inv.shared) return L(`${tag} // SENT TO ${who ?? 'THEM'}`);
+  if (who) return L(`${tag} // READY FOR ${who}`);
+  return L(`${tag} // NOT SENT YET`, 'dim');
+}
+
+/**
+ * Where every invitation stands. Shown only once something has actually
+ * happened to one — on a fresh accept there is nothing to report and the
+ * guest should see a single instruction, not a table of empties.
+ */
+function inviteSummary(invites: Invite[]): Line[] {
+  const touched = invites.some(
+    (i) => i.status !== 'unused' || i.invitedName || i.shared
+  );
+  if (!touched) return [];
+  return [RULE, ...invites.map(inviteStatusLine), RULE, BLANK];
+}
+
+/**
+ * The one invitation in front of the guest, and the single action it offers.
+ *
+ * Never more than one button on screen. The flow before this point carries
+ * one instruction at a time and that is what makes it work on a phone; two
+ * live invitations side by side turned the payoff into a choice.
+ */
+function inviteStep(inv: Invite, total: number): Line[] {
+  const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
+  const head = L(`INVITE ${inv.slot} OF ${total}`);
 
   if (inv.status === 'declined') {
-    const head = L(`${tag} // ${who ? `${who} PASSED` : 'DECLINED'}`, 'warn');
-    // A sealed room means a replacement would be born dead, so it is not
-    // offered — the screen says why instead of failing on the tap.
-    if (full || !inv.reissuable) {
-      return [head, L('  THE ROOM SEALED — NO REPLACEMENT', 'dim')];
-    }
     return [
-      head,
-      {
-        spans: [
-          { t: '  ' },
-          { t: '[GET A NEW CODE]', act: `reissue:${inv.slot}`, cls: 'cta' },
-        ],
-      },
-      L('  ONE REPLACEMENT ONLY', 'dim'),
+      L(`${who ?? 'THEY'} PASSED — THAT CODE IS DEAD.`, 'warn'),
+      L('YOU GET ONE REPLACEMENT FOR IT.'),
+      BLANK,
+      { spans: [{ t: '[GET A NEW CODE]', act: `reissue:${inv.slot}`, cls: 'cta' }] },
+      BLANK,
     ];
   }
 
-  if (inv.status === 'dead') {
-    return [
-      L(`${tag} // BURNED`, 'dim'),
-      L('  THIS CODE WAS TERMINATED', 'dim'),
-    ];
-  }
-
-  // unused — the three live states
   if (!who) {
     return [
-      L(`${tag} // OPEN`),
-      {
-        spans: [
-          { t: '  ' },
-          { t: '[NAME THEM]', act: `name:${inv.slot}`, cls: 'cta' },
-          { t: '  FIRST NAME IS ENOUGH', cls: 'dim' },
-        ],
-      },
-    ];
-  }
-
-  if (inv.shared) {
-    return [
-      L(`${tag} // SENT TO ${who}`),
-      {
-        spans: [
-          { t: '  ' },
-          { t: '[SEND AGAIN]', act: `share:${inv.slot}`, cls: 'cta' },
-          { t: '  IF IT DID NOT LAND', cls: 'dim' },
-        ],
-      },
+      head,
+      L('WHO ARE YOU BRINGING?'),
+      BLANK,
+      { spans: [{ t: '[NAME THEM]', act: `name:${inv.slot}`, cls: 'cta' }] },
+      L('FIRST NAME IS ENOUGH', 'dim'),
+      BLANK,
     ];
   }
 
   return [
-    L(`${tag} // READY FOR ${who}`),
+    head,
+    L(`ADDRESSED TO ${who}.`),
+    BLANK,
+    { spans: [{ t: `>> SEND TO ${who} <<`, act: `share:${inv.slot}`, cls: 'cta' }] },
+    L('OPENS YOUR OWN MESSAGES — PICK THEM', 'dim'),
+    L('FROM YOUR CONTACTS', 'dim'),
+    BLANK,
     {
       spans: [
-        { t: '  ' },
-        { t: `>> SEND TO ${who} <<`, act: `share:${inv.slot}`, cls: 'cta' },
-        { t: '  (tap)', cls: 'dim' },
-      ],
-    },
-    {
-      spans: [
-        { t: '  OR ', cls: 'dim' },
+        { t: 'OR ', cls: 'dim' },
         { t: '[COPY IT]', act: `copy:${inv.slot}` },
         { t: ' AND SEND IT YOURSELF', cls: 'dim' },
       ],
     },
+    BLANK,
   ];
 }
 
 /**
- * Both invitations on one screen. Reprinted after every action rather than
- * patched in place: this is a terminal log, so the newest board at the bottom
- * is always the current truth, and a guest scrolling up sees their own history.
+ * What the invitation part of the screen says right now: where things stand
+ * if anything has happened, then the single next thing to do.
  */
-function inviteBoard(invites: Invite[], full = false): Line[] {
+function boardLines(invites: Invite[], full = false): Line[] {
   if (invites.length === 0) return [];
-  const open = invites.filter((i) => i.status === 'unused' && !i.invitedName);
-  return [
-    RULE,
-    L(`YOUR INVITATIONS — ${invites.length} TOTAL`),
-    BLANK,
-    ...invites.flatMap((inv) => inviteRow(inv, full)),
-    BLANK,
-    ...(open.length
-      ? [L(`${countWord(open.length)} STILL TO SEND.`, 'dim')]
-      : []),
-    RULE,
-  ];
+  const step = nextInvite(invites, full);
+  const summary = inviteSummary(invites);
+  if (!step) {
+    return [
+      ...summary,
+      ...(full
+        ? [L('THE ROOM SEALED — NOTHING LEFT TO SEND.', 'dim')]
+        : [L('BOTH INVITATIONS ARE OUT. NOTHING LEFT', 'dim'), L('TO SEND.', 'dim')]),
+      BLANK,
+    ];
+  }
+  return [...summary, ...inviteStep(step, invites.length)];
 }
 
 function payoffLines(s: Session, restored = false, animateChain = false): Line[] {
@@ -626,14 +632,10 @@ function payoffLines(s: Session, restored = false, animateChain = false): Line[]
         L(`YOU ARE OWED ${countWord(n)} INVITATIONS.`),
         BLANK,
         L('ONE CODE EACH. ONE PERSON EACH.'),
-        L('SPEND THEM WELL — THERE ARE NO OTHERS.'),
-        BLANK,
-        L('YOU PICK THEM FROM YOUR OWN CONTACTS', 'dim'),
-        L('WHEN YOU SEND — THERE IS NO NUMBER', 'dim'),
-        L('TO LOOK UP.', 'dim'),
+        L('WE WILL DO THEM ONE AT A TIME.'),
         BLANK,
       ];
-  return [...head, ...seat, ...lead, ...inviteBoard(s.invites, s.full)];
+  return [...head, ...seat, ...lead, ...boardLines(s.invites, s.full)];
 }
 
 // Shown once the invitation has been addressed. Deliberately ends on the
@@ -648,7 +650,6 @@ function sentLines(invitedName: string, slot?: number): Line[] {
     ),
     L('IT SENDS FROM YOUR OWN PHONE, SO IT', 'dim'),
     L('LANDS FROM A NUMBER THEY ALREADY KNOW', 'dim'),
-    L('PICK THEM ON THE NEXT SCREEN.', 'dim'),
     BLANK,
   ];
 }
@@ -666,9 +667,8 @@ function afterSendLines(
 ): Line[] {
   return [
     BLANK,
-    L('THAT IS ONE LINK MADE.'),
-    L('WHAT YOU HAVE LEFT IS ABOVE — AND THAT'),
-    L('IS ALL THERE IS. NO MORE ARE COMING.'),
+    L('BOTH INVITATIONS ARE OUT.'),
+    L('THAT IS EVERY ONE YOU GET.'),
     BLANK,
     // Same reminder on the other closing path. A guest reaches exactly one of
     // these two, so it still shows once each.
@@ -1261,7 +1261,7 @@ export default function Home() {
 
     await typeLines([
       ...sentLines(named, slot),
-      ...inviteBoard(sess.invites, sess.full),
+      ...inviteStep(inv, sess.invites.length),
     ]);
     setPhase('end');
   }
@@ -1282,7 +1282,7 @@ export default function Home() {
     sess.full = !!res.full;
     saveSession();
     if (opts.print !== false) {
-      await typeLines(inviteBoard(sess.invites, sess.full));
+      await typeLines(boardLines(sess.invites, sess.full));
     }
   }
 
@@ -1306,15 +1306,45 @@ export default function Home() {
         saveSession();
         print([L(`INVITE ${slot} SENT.`, 'dim')]);
       } catch {
-        // Dismissing the sheet lands here too, so stay neutral.
+        // Dismissing the sheet lands here too, so stay neutral. Nothing is
+        // marked sent, so the same invitation stays in front of them.
         print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
+        return;
       }
     } else {
       // No share sheet (desktop, some in-app browsers) — fall back to copy.
       await copyInvitation(slot);
+      inv.shared = true;
+      sess.inviteSent = true;
+      saveSession();
+    }
+    await advance();
+  }
+
+  /**
+   * Move to whatever comes next: the following invitation, or the closing
+   * screen once they are all out.
+   *
+   * The Instagram step is the last thing in the flow by design, which means
+   * a guest who sends one invitation and walks away has not seen it yet.
+   * They get a one-line heads-up here so it is not a surprise, and the
+   * closing screen prints in full whenever they come back.
+   */
+  async function advance() {
+    const sess = sessionRef.current;
+    if (!sess) return;
+    const more = nextInvite(sess.invites, !!sess.full);
+    if (more) {
+      await typeLines([
+        BLANK,
+        L('ONE DOWN. ONE TO GO —', 'dim'),
+        L('THEN INSTAGRAM, AND YOU ARE DONE.', 'dim'),
+        BLANK,
+        ...inviteStep(more, sess.invites.length),
+      ]);
+      return;
     }
     await revealAfterSend();
-    await typeLines(inviteBoard(sess.invites, sess.full));
   }
 
   /** Mint the one replacement a declined slot is owed. */
@@ -1327,13 +1357,15 @@ export default function Home() {
     if (res?.result === 'reissued') {
       sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
       saveSession();
+      const fresh = sess.invites.find((i) => i.slot === slot);
       await typeLines([
         L(
           res.alreadyLive
             ? `INVITE ${slot} WAS ALREADY REPLACED.`
-            : `INVITE ${slot} REPLACED. NAME SOMEONE NEW.`
+            : `INVITE ${slot} REPLACED.`
         ),
-        ...inviteBoard(sess.invites, sess.full),
+        BLANK,
+        ...(fresh ? inviteStep(fresh, sess.invites.length) : []),
       ]);
       return;
     }
@@ -1342,7 +1374,7 @@ export default function Home() {
       saveSession();
       await typeLines([
         L('THE ROOM SEALED BEFORE YOU COULD REFILL IT.', 'warn'),
-        ...inviteBoard(sess.invites, true),
+        ...boardLines(sess.invites, true),
       ]);
       return;
     }
@@ -1506,8 +1538,7 @@ export default function Home() {
         sess.inviteSent = true;
         saveSession();
       }
-      await revealAfterSend();
-      if (sess) await typeLines(inviteBoard(sess.invites, sess.full));
+      await advance();
       return;
     }
     if (verb === 'reissue') {
