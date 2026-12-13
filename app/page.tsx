@@ -744,6 +744,9 @@ export default function Home() {
   const sessionRef = useRef<Session | null>(null);
   const denialsRef = useRef(0);
   const submittingRef = useRef(false);
+  // The same guard, but as state, because it has to reach the render: while a
+  // submit is in flight the input line must not draw at all.
+  const [submitting, setSubmitting] = useState(false);
   const bootedRef = useRef(false);
   const settingsRef = useRef<Settings>(FALLBACK);
   const demoRef = useRef(false);
@@ -951,6 +954,7 @@ export default function Home() {
     const value = raw.trim();
     if (!value) return;
     submittingRef.current = true;
+    setSubmitting(true);
     setInput('');
     try {
       const p = phaseRef.current; // ref, not closure state — boot autofill calls this
@@ -963,6 +967,7 @@ export default function Home() {
       else if (p === 'claimname') await submitClaimName(value);
     } finally {
       submittingRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -1608,6 +1613,13 @@ export default function Home() {
 
   const awaiting =
     !busy &&
+    // Nothing is drawn, and no keystroke is accepted, while a submit is in
+    // flight. Clearing the value is not enough on iOS: committing the line
+    // can fire one more change event after the clear, which puts what they
+    // typed straight back into the input — so for a frame their code appears
+    // twice, once echoed into the log and once still sitting in the prompt.
+    // onChange bails on !awaiting, so that late event now lands nowhere.
+    !submitting &&
     // 'decision' and 'confirmDecline' are deliberately absent: they are
     // tap-only, so no input line and no keyboard for a yes or no.
     ['code', 'name', 'invitee', 'verify', 'claimname'].includes(phase);
