@@ -210,7 +210,7 @@ const DEMO_BANNER: Line[] = [
 function agendaLines(finalSeat: boolean): Line[] {
   const steps = [
     'ACCEPT THE INVITE',
-    'PUT YOUR NAME ON THE DOOR',
+    'PUT YOUR NAME ON THE LIST',
     ...(finalSeat ? [] : ['BRING TWO PEOPLE']),
     'FOLLOW US ON INSTAGRAM',
   ];
@@ -383,12 +383,12 @@ function namePromptLines(
       ? [
           L(`${invitedName.toUpperCase()} — AND YOUR LAST NAME?`),
           L('FIRST AND LAST: YOUR FULL NAME IS THE NAME', 'dim'),
-          L('ON THE DOOR', 'dim'),
+          L('ON THE LIST', 'dim'),
         ]
       : [
           L('TYPE YOUR FULL NAME'),
           L('FIRST AND LAST', 'dim'),
-          L('THIS IS THE NAME ON THE DOOR', 'dim'),
+          L('THIS IS THE NAME ON THE LIST', 'dim'),
           L('NOTHING ELSE IS.', 'dim'),
         ]),
     BLANK,
@@ -1451,7 +1451,7 @@ export default function Home() {
     const name = invited ? `${invited} ${typed}`.trim() : typed;
     const floor = invited ? 1 : 2;
     if (typed.length < floor) {
-      await typeLines([L('GIVE ME SOMETHING TO PUT ON THE DOOR', 'warn')]);
+      await typeLines([L('GIVE ME SOMETHING TO PUT ON THE LIST', 'warn')]);
       return;
     }
     if (name.length > 60) {
@@ -1515,7 +1515,7 @@ export default function Home() {
       await typeLines(DEAD_LINES);
       setPhase('end');
     } else if (res?.result === 'badname') {
-      await typeLines([L('GIVE ME SOMETHING TO PUT ON THE DOOR', 'warn')]);
+      await typeLines([L('GIVE ME SOMETHING TO PUT ON THE LIST', 'warn')]);
     } else if (res?.result === 'wrongphone') {
       setProgress(null);
       await typeLines([L('THIS INVITATION BELONGS TO SOMEONE ELSE.', 'warn')]);
