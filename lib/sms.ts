@@ -111,11 +111,28 @@ export function buildInviteMessage(opts: {
       : `it's a party — ${cap} people, one room in ${hood}.`,
     `everyone there was brought by someone.`,
     ``,
-    // The code is NOT printed separately. "your code: XXXXXX" is the exact
-    // format of a 2FA scam text; the link already carries it.
-    link,
-    ``,
     `one code, one use. this one's yours.`,
+    ``,
+    /*
+     * The link goes LAST, and nothing may ever follow it.
+     *
+     * iOS renders a rich link preview only when the message holds exactly one
+     * URL and that URL is the first or the last thing in it — a single word
+     * after it is enough to suppress the card. This line used to sit in the
+     * middle, with "one code, one use" beneath it, so every guest-sent invite
+     * arrived as a bare blue link: no mark, no "party", no neighbourhood. The
+     * og:image exists precisely to stop a link-plus-code text reading as
+     * phishing, and that placement was quietly throwing it away.
+     *
+     * Consequences if you edit this: keep it to one URL, keep it on the last
+     * line, and add no sign-off, emoji or postscript beneath it. Messages
+     * swallows the URL text itself and shows the card in its place, so the
+     * line above has to carry the "this one's yours" beat.
+     *
+     * The code is NOT printed separately. "your code: XXXXXX" is the exact
+     * format of a 2FA scam text; the link already carries it.
+     */
+    link,
   ].join('\n');
 }
 

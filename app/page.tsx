@@ -266,28 +266,41 @@ function revealLines(
     BLANK,
     L('KEEP READING', 'dim'),
     BLANK,
+    /* Punctuation rule for this block, because it was unreadable without one:
+       every sentence ends in a full stop, and a line without one is a
+       sentence still in progress that the next line finishes. Previously the
+       stops fell wherever a line happened to end — "BRING TWO PEOPLE" with
+       no stop, "A FEW DAYS AFTER" with no stop, then a new sentence starting
+       mid-indent — so there was no way to tell a wrapped line from a new
+       thought, and the em dashes spanning three lines made it worse. No
+       sentence here may end anywhere but the end of its last line. */
     L('THE RULES:'),
     L('1. THIS CODE ADMITS YOU. ONLY YOU.'),
-    L('2. ACCEPT, AND YOU CAN BRING TWO PEOPLE'),
-    L('   NAME THEM, THEN SEND IT'),
-    L('   STRAIGHT FROM YOUR PHONE'),
-    L('   PICK THE ONE YOU WANT BESIDE YOU.'),
+    // Two invites now, not one. "PICK THE ONE YOU WANT BESIDE YOU" was left
+    // over from the single-invite flow and contradicted the line above it.
+    L('2. ACCEPT, AND YOU GET TWO INVITES.'),
+    L('   NAME THE TWO YOU WANT BESIDE YOU,'),
+    L('   THEN SEND BOTH CODES STRAIGHT'),
+    L('   FROM YOUR PHONE.'),
     // A term of entry, so it sits with the other terms rather than arriving
     // as a surprise at the door. Body text, not warn — amber is danger only.
     // Hand-broken to stay under the column: a soft-wrapped line drops to
     // column 0 and loses its indent, which is how "ONLY," once escaped the
     // margin. Keep every line here at 38 characters or fewer.
     L('3. PHONE CAMERAS SEALED AT THE DOOR.'),
-    L('   WE SHOOT ON DISPOSABLES —'),
-    L("   STORIES ONLY, ON HYPERLINK'S"),
-    L('   INSTAGRAM, A FEW DAYS AFTER'),
+    L('   WE SHOOT ON DISPOSABLES.'),
+    L("   THE PHOTOS GO UP ON HYPERLINK'S"),
+    L('   INSTAGRAM STORIES, A FEW DAYS'),
+    L('   AFTER THE PARTY.'),
     L('   NOT INTO IT? LET THE DOOR KNOW.'),
     L('4. DECLINE, AND THIS CODE DIES.', 'warn'),
-    L('   PERMANENTLY — IT WILL NEVER OPEN', 'warn'),
-    L('   AGAIN, FOR YOU OR ANYONE', 'warn'),
+    // "PERMANENTLY" keeps its beat as a one-word sentence; as the tail of an
+    // em-dash clause broken across three lines it just read as a fragment.
+    L('   PERMANENTLY. IT WILL NEVER OPEN', 'warn'),
+    L('   AGAIN, FOR YOU OR FOR ANYONE.', 'warn'),
     L('   YOUR SPOT GOES BACK IN THE POOL.', 'warn'),
     BLANK,
-    L('THE CHAIN IS THE GUEST LIST'),
+    L('THE CHAIN IS THE GUEST LIST.'),
     L('YOU ARE HOLDING A LINK.'),
     // A norm, not a rule, so it sits outside the numbered block. The pair is
     // deliberate: one line retires the job, the other retires performing for

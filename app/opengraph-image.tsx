@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { DEFAULTS } from '@/lib/defaults';
+import { getSettings } from '@/lib/settings';
 
 /**
  * The link preview card.
@@ -15,7 +16,14 @@ import { DEFAULTS } from '@/lib/defaults';
  * neighbourhood. The date and the address are still withheld — that is the
  * payoff for actually opening the link, and it stays intact.
  */
-export const runtime = 'edge';
+/* Node runtime, not edge: this now reads the settings row, and lib/db falls
+   back to PGlite when DATABASE_URL is unset, which will not bundle for edge.
+   force-dynamic because the card has to follow the admin console — a cached
+   build-time render is exactly how it came to be advertising the wrong
+   neighbourhood and the wrong capacity. */
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 export const alt = 'HYPERLINK — an invite-only party';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
@@ -24,6 +32,28 @@ export default async function Image() {
   const green = '#3ee63e';
   const text = '#e6e6e3';
   const dim = '#82827e';
+
+  /* The live settings, which is the whole point of this change — DEFAULTS is
+     a seed used once at database creation and is wrong the moment anything is
+     edited in /admin. Falling back to it only if the lookup actually fails:
+     a stale card still beats a missing one, because with no og:image iMessage
+     renders a bare grey rectangle. */
+  let hood = DEFAULTS.hood;
+  let capacity: number = DEFAULTS.capacity;
+  try {
+    const s = await getSettings();
+    if (s.hood) hood = s.hood;
+    if (s.capacity > 0) capacity = s.capacity;
+  } catch {
+    // Keep the seed values.
+  }
+
+  const detail = `${hood.toUpperCase()} · ${capacity} PEOPLE`;
+  /* The hood is free text in the admin console, so it can be anything from
+     "BUSHWICK" to "BUSHWICK, BROOKLYN (NEAR THE MORGAN L)". Step the type
+     down rather than let a long one run off the 1200px card. */
+  const detailSize = detail.length > 46 ? 18 : detail.length > 38 ? 20 : 23;
+  const detailTracking = detail.length > 46 ? 1.5 : 3;
 
   return new ImageResponse(
     (
@@ -72,8 +102,16 @@ export default async function Image() {
           An invite-only party.
         </div>
 
-        <div style={{ display: 'flex', fontSize: 23, color: dim, marginTop: 14, letterSpacing: 3 }}>
-          {DEFAULTS.hood} · {DEFAULTS.capacity} PEOPLE
+        <div
+          style={{
+            display: 'flex',
+            fontSize: detailSize,
+            color: dim,
+            marginTop: 14,
+            letterSpacing: detailTracking,
+          }}
+        >
+          {detail}
         </div>
 
         <div
