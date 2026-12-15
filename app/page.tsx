@@ -403,8 +403,13 @@ function nodeRevealLines(
  * Deliberately plain: a cover charge arriving at the end of a flow built on
  * mystery is the one place obscurity would read as a trick rather than a
  * tease, so the amount and the consequence are stated flatly. The warn colour
- * is on the consequence, not the price — the price is a fact, the unheld spot
- * is the thing they can still get wrong.
+ * is on the consequence, not the price — the price is a fact, the locked
+ * address is the thing they can still get wrong.
+ *
+ * It used to say the spot was not held. That was a bluff: unpaid seats are
+ * flagged, never revoked, so that a card failing at 1am does not quietly cost
+ * someone their place. The address gate is the consequence that actually
+ * exists, so it is the one worth stating.
  */
 function ticketLines(s: Settings): Line[] {
   const linkOut = s.ticketMode === 'link';
@@ -414,8 +419,8 @@ function ticketLines(s: Settings): Line[] {
     BLANK,
     L(`  COVER: ${s.cover || FALLBACK.cover}`),
     BLANK,
-    L('YOUR SPOT IS NOT HELD UNTIL'),
-    L('THE TICKET IS PAID FOR.', 'warn'),
+    L('THE ADDRESS COMES WITH THE TICKET.'),
+    L('NOTHING ELSE UNLOCKS IT.', 'warn'),
     BLANK,
     ...(linkOut
       ? [
