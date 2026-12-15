@@ -2151,7 +2151,13 @@ export default function Home() {
 
       {/* The card form, only while the ticket step is live and only when the
           sale is happening here rather than on the seller's own page. */}
-      {phase === 'ticket' && settingsRef.current.ticketMode === 'embedded' ? (
+      {/* The same condition ticketLines branches on, not a stricter one. It
+          tested for 'embedded' exactly while the copy tested for "not link",
+          so any state where the mode was missing or stale printed CARD DETAILS
+          BELOW and then rendered nothing at all. Mounting it on the looser
+          test means the worst case is a form that says why it cannot open,
+          which is a thing a guest can act on. */}
+      {phase === 'ticket' && settingsRef.current.ticketMode !== 'link' ? (
         <div style={{ margin: '4px 0 28px' }}>
           <TicketForm
             code={codeRef.current}
