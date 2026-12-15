@@ -41,6 +41,7 @@ type Phase =
   | 'confirmDecline'
   | 'name'
   | 'email'
+  | 'emailConfirm'
   | 'recover'
   | 'ticket'
   | 'invitee'
@@ -1028,6 +1029,8 @@ export default function Home() {
   const paidRef = useRef(false);
   // Held across the address prompt: the reveal is printed on the far side of
   // it, so what the payoff needs has to survive the phase change.
+  // Held between typing an address and confirming it.
+  const pendingEmailRef = useRef('');
   const payoffRef = useRef<{ animate: boolean; minted: Invite[] }>({
     animate: false,
     minted: [],
@@ -1540,6 +1543,29 @@ export default function Home() {
       await typeLines([L('THAT IS NOT AN ADDRESS I CAN REACH.', 'warn')]);
       return;
     }
+    // Checked before it is sent, because this address is the only way back to
+    // a guest who has not paid, and a typo in it is silent — nothing bounces
+    // to them, and the first they would know is never hearing from us again.
+    pendingEmailRef.current = typed;
+    await typeLines([
+      BLANK,
+      L(`CONFIRM  ${typed.toUpperCase()}`),
+      BLANK,
+      { spans: [{ t: '[ CONFIRM ]', act: 'email-confirm', cls: 'cta' }] },
+      {
+        spans: [
+          { t: 'OR ', cls: 'dim' },
+          { t: '[ RETYPE ]', act: 'email-retype' },
+        ],
+      },
+    ]);
+    setPhase('emailConfirm');
+  }
+
+  /** The address is confirmed; send it and move on. */
+  async function sendEmail() {
+    const typed = pendingEmailRef.current;
+    if (!typed) return;
     await typeLines([L('TRANSMITTING ...', 'dim')]);
     const res = await api('/api/email', {
       code: codeRef.current,
@@ -1548,6 +1574,7 @@ export default function Home() {
     if (res?.result !== 'ok') {
       // Nothing is burned by a failed address — keep them on the prompt.
       await typeLines(FAULT_LINES);
+      setPhase('email');
       return;
     }
     const sess = sessionRef.current;
@@ -1907,6 +1934,15 @@ export default function Home() {
       // the keyboard comes up when that flips to 'text' for the prompt.
       inputRef.current?.focus({ preventScroll: true });
       submit('ACCEPT');
+      return;
+    }
+    if (act === 'email-confirm' && phase === 'emailConfirm') {
+      await sendEmail();
+      return;
+    }
+    if (act === 'email-retype' && phase === 'emailConfirm') {
+      await typeLines(emailPrompt(settingsRef.current));
+      setPhase('email');
       return;
     }
     if (act === 'recover' && phase === 'code') {
