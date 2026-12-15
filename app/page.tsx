@@ -25,6 +25,7 @@ import {
   emailPrompt,
   resumeEmailLead,
   unpaidTicketLines,
+  inviteeConfirmLines,
   RECOVER_PROMPT,
   accessPrompt,
   CLAIM_NAME_PROMPT,
@@ -77,6 +78,7 @@ type Phase =
   | 'recover'
   | 'ticket'
   | 'invitee'
+  | 'inviteeConfirm'
   | 'verify'
   | 'claimname'
   | 'end';
@@ -163,6 +165,8 @@ export default function Home() {
   /** The ticket card came from typing their own code: once paid, the
    *  address is what they came for, not the closing cards. */
   const addressAfterPayRef = useRef(false);
+  /** Held between typing an invitee's name and confirming it. */
+  const pendingInviteeRef = useRef('');
   const invitedNameRef = useRef<string | null>(null);
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
@@ -1082,26 +1086,56 @@ export default function Home() {
       await typeLines([L('GIVE ME A NAME', 'warn')]);
       return;
     }
+    if (who.length > 40) {
+      await typeLines([L('SHORTER — A FIRST NAME IS ENOUGH', 'warn')]);
+      return;
+    }
+    // Checked before it is bound. The name is the challenge: whoever opens
+    // this invitation has to type it, so a slip here locks out the very
+    // person it was for, and once named it cannot be renamed.
+    pendingInviteeRef.current = who;
+    await typeLines(inviteeConfirmLines(who));
+    setPhase('inviteeConfirm');
+    // As on the email card: right binds it, left puts the prompt back.
+    setSwipe({
+      right: () => {
+        actRef.current('invitee-confirm');
+        return false;
+      },
+      left: () => {
+        actRef.current('invitee-retype');
+        return false;
+      },
+      stamps: { right: 'CONFIRM', left: 'RETYPE' },
+    });
+  }
+
+  /** The name is confirmed: bind it to the invitation and show the send. */
+  async function nameInvitee() {
+    const who = pendingInviteeRef.current;
     const sess = sessionRef.current;
     const slot = pendingSlotRef.current;
     const inv = sess?.invites.find((i) => i.slot === slot);
-    if (!sess || !inv) return;
+    if (!who || !sess || !inv) return;
 
     await typeLines([L('PREPARING THE INVITATION ...', 'dim')]);
     const res = await api('/api/invite', { code: inv.code, name: who });
 
-    // A fault or a cool-down burns nothing: the prompt stays, and the next
-    // attempt clears this one's lines like any other retry.
+    // A fault or a cool-down burns nothing: the prompt comes back, and the
+    // next attempt clears this one's lines like any other retry.
     if (res?.result === 'ratelimited') {
       await typeLines([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
+      setPhase('invitee');
       return;
     }
     if (res?.result === 'error' || !res) {
       await typeLines(FAULT_LINES);
+      setPhase('invitee');
       return;
     }
     if (res?.result === 'badname') {
       await typeLines([L('GIVE ME A NAME', 'warn')]);
+      setPhase('invitee');
       return;
     }
     if (res?.result !== 'named') {
@@ -1115,6 +1149,7 @@ export default function Home() {
         // The node would not say what happened. Nothing has changed on this
         // device, so the same prompt is still the honest one.
         await typeLines(FAULT_LINES);
+        setPhase('invitee');
         return;
       }
       await presentStep([L('THAT CODE IS NO LONGER LIVE.', 'warn'), BLANK]);
@@ -1463,10 +1498,27 @@ export default function Home() {
       return;
     }
     if (act === 'email-retype' && phase === 'emailConfirm') {
+      // Inside the tap, so iOS will raise the keyboard for the prompt.
+      inputRef.current?.focus({ preventScroll: true });
       // The prompt is still on the card; only the confirmation goes.
       setSwipe(null);
       truncate(baseRef.current);
       setPhase('email');
+      return;
+    }
+    if (act === 'invitee-confirm' && phase === 'inviteeConfirm') {
+      // Off the confirm step at once, so a second tap cannot bind it twice.
+      setSwipe(null);
+      setPhase('end');
+      await nameInvitee();
+      return;
+    }
+    if (act === 'invitee-retype' && phase === 'inviteeConfirm') {
+      // Inside the tap, so iOS will raise the keyboard for the prompt.
+      inputRef.current?.focus({ preventScroll: true });
+      setSwipe(null);
+      truncate(baseRef.current);
+      setPhase('invitee');
       return;
     }
     if (act === 'recover' && phase === 'code') {

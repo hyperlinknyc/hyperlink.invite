@@ -810,6 +810,27 @@ export function inviteSummary(invites: Invite[]): Line[] {
  * one instruction at a time and that is what makes it work on a phone; two
  * live invitations side by side turned the payoff into a choice.
  */
+/**
+ * Under the naming prompt, once a name is typed. The name is the challenge
+ * the invitee answers to get in, so it is read back before it is bound.
+ */
+export function inviteeConfirmLines(who: string): Line[] {
+  return [
+    BLANK,
+    L(`CONFIRM  ${who.toUpperCase()}`),
+    L('THEY WILL TYPE THIS NAME TO GET IN,', 'dim'),
+    L('SO SPELL IT THE WAY THEY DO.', 'dim'),
+    BLANK,
+    {
+      spans: [
+        { t: '[ CONFIRM ]', act: 'invitee-confirm', cls: 'quiet' },
+        { t: '  OR ', cls: 'dim' },
+        { t: '[ RETYPE ]', act: 'invitee-retype', cls: 'quiet' },
+      ],
+    },
+  ];
+}
+
 export function inviteStep(inv: Invite, total: number): Line[] {
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
   const head = L(`INVITE ${inv.slot} OF ${total}`);

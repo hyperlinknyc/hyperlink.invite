@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import * as C from '../app/cards';
-import { lineText, type Line } from '../components/lines';
+import { L, lineText, type Line } from '../components/lines';
 import { SETTINGS, CHAIN, session } from './fixtures/scenarios';
 
 const before: Record<string, string[]> = JSON.parse(
@@ -208,6 +208,8 @@ const CARDS: [string, Line[], number][] = [
   ['restored', C.payoffLines(session(), true), BUDGET],
   ['final seat', C.payoffLines(session({ invites: [] })), BUDGET],
   ['invite, naming', C.inviteStep(inv, 2), BUDGET - 2],
+  ['invite, confirming', [...C.inviteStep(inv, 2), L('> Jo'), ...C.inviteeConfirmLines('Jo')], BUDGET],
+  ['ticket, own code', C.unpaidTicketLines(SETTINGS.link), BUDGET],
   // Known: one over. The send block and the "prepared for" note are both
   // load-bearing, and the card was agreed as one.
   ['invite, sending', [...C.sentLines('Jo', 1), ...C.inviteStep(named, 2)], BUDGET + 1],

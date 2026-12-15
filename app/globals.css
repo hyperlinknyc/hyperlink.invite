@@ -589,9 +589,11 @@ a.cta:active {
 }
 
 /* ACCEPT / DECLINE, rising on the decision card as it is dragged. */
+/* Low on the card, over the buttons and clear of the words being decided
+   on — the email address, the invitee's name — which sit higher up. */
 .stamp {
   position: absolute;
-  top: 38%;
+  bottom: 3.6em;
   padding: 4px 14px;
   font-size: 1.5em;
   background: rgba(11, 13, 12, 0.88);

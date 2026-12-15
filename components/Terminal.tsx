@@ -565,7 +565,7 @@ export function Screen({
             )}
             {inputLine && hint && <div className="line live-hint">{hint}</div>}
             {children}
-            {(more || swipe?.hint) && (
+            {(more || swipe?.hint || swipe?.stamps) && (
               <div className="more" role="note">
                 {swipe?.stamps ? (
                   // Which way is which, in the stamps' own colours.
