@@ -971,9 +971,10 @@ export default function Home() {
     goStep(minted.length === 0 ? 'follow' : 'invite');
     if (!(await showCard(payoffLines(sess), { advance: 'tap' }))) return;
     if (minted.length === 0) {
-      // The final seat: nobody to bring, so straight to the closing cards.
-      await closingCards(cfgNow(), { final: true });
-      setPhase('end');
+      // The final seat: nobody to bring, so on to the ticket — the agenda
+      // promised it and the strip counts it — and then the closing cards.
+      const waiting = await revealAfterSend();
+      if (!waiting) setPhase('end');
     } else {
       await presentStep();
     }
@@ -1532,7 +1533,9 @@ export default function Home() {
    *  is done with, or straight away when nothing is being sold. */
   async function closingScreen(lead: Line[] = []) {
     goStep('follow');
-    await closingCards(cfgNow(), { lead });
+    // The final seat minted nothing: its Done card says the chain ends here.
+    const final = (sessionRef.current?.invites.length ?? 0) === 0;
+    await closingCards(cfgNow(), { lead, final });
   }
 
   /**
