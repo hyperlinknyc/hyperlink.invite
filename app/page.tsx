@@ -225,13 +225,18 @@ const VERIFY_PROMPT: Line[] = [
  * more than the reassurance it buys.
  *
  * What it promises depends on what is configured. Stripe's receipt goes to
- * this address whenever a ticket is bought, so that line always holds; the
+ * this address when the charge is made here, so that line holds in embedded
+ * mode and nowhere else; the
  * node link only arrives once guest mail is set up, and claiming it otherwise
  * would be the same bluff the closing screen used to make about missing the
  * story. Nothing emailed is a ticket — the door reads a name off a list.
  */
 function emailPrompt(cfg: Settings): Line[] {
-  const paying = !!cfg.tickets;
+  // Embedded only, not merely "a ticket exists". In link mode the sale happens
+  // on the seller's page and Stripe mails the receipt to whatever address the
+  // guest typed there — we never see it, and receipt_email is ours to set only
+  // when the charge is ours to make.
+  const paying = cfg.ticketMode === 'embedded';
   const mail = !!cfg.guestMail;
   const lines: Line[] = [BLANK];
 
