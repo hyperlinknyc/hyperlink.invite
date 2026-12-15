@@ -1872,7 +1872,7 @@ export default function Home() {
       // type their name, and iOS only raises a keyboard from a real user
       // gesture — focusing here is silent (inputMode is still 'none') and
       // the keyboard comes up when that flips to 'text' for the prompt.
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
       submit('ACCEPT');
       return;
     }
@@ -2056,7 +2056,7 @@ export default function Home() {
   // what brings the keyboard up. The focus() covers a lost focus.
   useEffect(() => {
     if (!awaiting) return;
-    const t = setTimeout(() => inputRef.current?.focus(), KEYBOARD_DELAY_MS);
+    const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), KEYBOARD_DELAY_MS);
     return () => clearTimeout(t);
   }, [awaiting, phase]);
 
@@ -2109,7 +2109,7 @@ export default function Home() {
           ? () => {
               // Inside the tap: takes focus (no keyboard yet — see inputMode)
               // so the input can raise it later without another tap.
-              inputRef.current?.focus();
+              inputRef.current?.focus({ preventScroll: true });
               answerRef.current();
             }
           : undefined
@@ -2134,7 +2134,16 @@ export default function Home() {
       onSubmit={awaiting ? () => submit(input) : undefined}
       onTap={() => {
         skip();
-        inputRef.current?.focus();
+        // The ghost input sits at the end of the log, so focusing it is also a
+        // request to scroll it into view — which is the whole log's height
+        // away. preventScroll keeps the keyboard behaviour without the jump.
+        //
+        // Skipped outright once a form is on screen: a click lands on a card
+        // field and bubbles up to here, and taking focus back would pull the
+        // caret out of the field the guest just clicked into. Neither of these
+        // phases has another typed prompt coming, so nothing needs the focus.
+        if (phase === 'ticket' || phase === 'end') return;
+        inputRef.current?.focus({ preventScroll: true });
       }}
     >
       {/* Their clip, once the sign-off has settled the colour it resolves to. */}
