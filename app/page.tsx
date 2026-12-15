@@ -220,17 +220,41 @@ const VERIFY_PROMPT: Line[] = [
 ];
 
 /**
- * The address prompt. Two lines, because the question a guest actually has
- * is "why do you want this" and the answer is short: it is the way back in.
- * Stating the purpose where it is asked is also what gets it typed — an
- * address given for a reason is given more readily than one given to a form.
+ * The address prompt.
+ *
+ * Names what arrives rather than what the address is for: a receipt is a
+ * concrete thing a guest expects to be sent, where "the way back in" is a
+ * problem they have not had yet. An address given for a reason is given more
+ * readily than one given to a form.
+ *
+ * What it promises depends on what is configured. Stripe's receipt goes to
+ * this address whenever a ticket is bought, so that line always holds. The
+ * address and the node link only arrive if guest mail is set up, and claiming
+ * them otherwise would be the same bluff the closing screen used to make
+ * about missing the story. Nothing is emailed that could be called a ticket —
+ * the door reads a name off a list.
  */
-const EMAIL_PROMPT: Line[] = [
-  BLANK,
-  L('THIS IS HOW YOU GET BACK IN.'),
-  L('NOTHING ELSE GETS SENT HERE.', 'dim'),
-  BLANK,
-];
+function emailPrompt(cfg: Settings): Line[] {
+  const paying = !!cfg.tickets;
+  const mail = !!cfg.guestMail;
+  const lines: Line[] = [BLANK];
+
+  if (paying && mail) {
+    lines.push(L('YOUR RECEIPT AND THE ADDRESS COME HERE.'));
+    lines.push(L('IT IS ALSO HOW YOU GET BACK IN.'));
+  } else if (paying) {
+    lines.push(L('YOUR RECEIPT COMES HERE.'));
+  } else if (mail) {
+    lines.push(L('THE ADDRESS COMES HERE.'));
+    lines.push(L('IT IS ALSO HOW YOU GET BACK IN.'));
+  } else {
+    lines.push(L('THIS IS HOW WE REACH YOU.'));
+  }
+
+  lines.push(L('NOTHING ELSE GETS SENT HERE.', 'dim'));
+  lines.push(BLANK);
+  return lines;
+}
 
 /**
  * For a guest who has lost their code.
@@ -1826,7 +1850,7 @@ export default function Home() {
       // path below untouched — the final seat still closes out in payoffLines.
       payoffRef.current = { animate, minted };
       goStep('email');
-      await typeLines(EMAIL_PROMPT);
+      await typeLines(emailPrompt(settingsRef.current));
       setPhase('email');
     } else if (res?.result === 'full') {
       setProgress(null);
