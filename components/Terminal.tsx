@@ -27,12 +27,15 @@ function ProgressStrip({ step, total }: Progress) {
       aria-valuenow={step}
       aria-valuetext={`Step ${step} of ${total}, about ${left} seconds left`}
     >
-      <span className="progress-bar" aria-hidden="true">
-        {'■'.repeat(step)}
-        <span className="progress-off">{'□'.repeat(total - step)}</span>
+      <span className="progress-segs" aria-hidden="true">
+        {Array.from({ length: total }, (_, i) => (
+          <span key={i} className={`seg${i < step ? ' on' : ''}${i === step - 1 ? ' now' : ''}`} />
+        ))}
       </span>
-      <span aria-hidden="true">{`STEP ${step} OF ${total}`}</span>
-      <span className="dim" aria-hidden="true">{`~${left} SEC LEFT`}</span>
+      <span className="progress-text" aria-hidden="true">
+        <span>{`STEP ${step} OF ${total}`}</span>
+        <span className="dim">{`~${left} SEC LEFT`}</span>
+      </span>
     </div>
   );
 }
@@ -198,11 +201,23 @@ function LineView({
 
 /** Moving further than this between press and release is a drag, not a tap. */
 const TAP_SLOP_PX = 10;
-/** A swipe right this far, and mostly sideways, goes back a card. */
-const SWIPE_PX = 60;
-/** Swipes that start this close to the left edge belong to the browser: iOS
- *  Safari and Instagram's webview both take them as back or close. */
-const EDGE_PX = 24;
+/** How far a card must travel, or how fast, before letting go throws it. */
+const FLING_PX = 90;
+const FLING_VELOCITY = 0.6; // px per ms
+/** Sideways before it counts as a drag at all; vertical wins otherwise. */
+const DRAG_START_PX = 8;
+
+export type SwipeDir = 'left' | 'right';
+/** What letting go of a card does, by direction. A direction left out snaps
+ *  the card back. `stamps` are the words that rise on the card as it is
+ *  dragged that way — the decision card's ACCEPT and DECLINE. */
+export type Swipe = {
+  left?: () => void;
+  right?: () => void;
+  stamps?: { left?: string; right?: string };
+  /** Shown under the card in place of the generic hint. */
+  hint?: string;
+};
 
 export function Screen({
   done,
@@ -219,10 +234,11 @@ export function Screen({
   freeze = false,
   more = false,
   onBack,
-  fading = false,
-  flash = false,
+  leaving = null,
+  arrive = 'glow',
   demo = false,
   banner,
+  swipe = null,
 }: {
   done: Line[];
   current: { line: Line; n: number } | null;
@@ -242,36 +258,32 @@ export function Screen({
   /** Rendered inside the card, after its lines: the ticket form. */
   children?: React.ReactNode;
   /** The hidden input. Rendered outside the card on purpose: the card is
-   *  keyed and faded, and the input must never be remounted or hidden, or
+   *  keyed and animated, and the input must never be remounted or hidden, or
    *  iOS takes the keyboard away. */
   ghost?: React.ReactNode;
-  /** Stop scrolling the view for the guest. Set while a form is on screen:
-   *  the guest is filling something in, and a payment iframe loading its
-   *  tabs must not pull the view about mid-keystroke. */
+  /** Stop scrolling the view for the guest. Set while a form is on screen. */
   freeze?: boolean;
-  /** The card has finished and a tap moves on: show the ▼. */
+  /** The card has finished and a tap moves on. */
   more?: boolean;
   /** Present only on the cards that can go back. */
   onBack?: (() => void) | null;
-  /** The card is on its way out. */
-  fading?: boolean;
-  /** The brief phosphor flash between cards. */
-  flash?: boolean;
-  /** The sandbox: an amber outline round every card. */
+  /** The card is on its way out, and which way. */
+  leaving?: SwipeDir | 'fade' | null;
+  /** How the next card comes in: with the phosphor glow, or quietly (a
+   *  change of state within one step, or a card already read). */
+  arrive?: 'glow' | 'soft';
+  /** The sandbox: an amber edge round every card. */
   demo?: boolean;
   /** Lines pinned under the progress strip, outside the card. */
   banner?: Line[] | null;
+  /** The card can be thrown. Null on cards that take typing or a form. */
+  swipe?: Swipe | null;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
 
   // ── scrolling ──────────────────────────────────────────────────────
-  //
-  // The log used to follow every printed character, with a good deal of care
-  // not to fight a guest dragging or a flick still settling. A card is short
-  // and starts from an empty screen, so none of that is needed now: each card
-  // opens at the top, and the only time the view moves on its own is to keep
-  // the line being typed into visible — once the prompt is up, as they type,
-  // and when the keyboard changes the height of the screen.
+  // Each card opens at the top; the only time the view moves on its own is
+  // to keep the line being typed into visible.
   const freezeRef = useRef(freeze);
   freezeRef.current = freeze;
   const inputRef = useRef(inputLine);
@@ -305,54 +317,100 @@ export function Screen({
     return () => {
       vv.removeEventListener('resize', sync);
       vv.removeEventListener('scroll', sync);
-      // Leave no stale height behind. Navigating to another screen takes
-      // this listener with it, so a height measured here — possibly with a
-      // keyboard open — would otherwise be inherited by a screen with
-      // nothing left to correct it.
       document.documentElement.style.removeProperty('--vvh');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── telling a tap from reading ────────────────────────────────────
-  // A tap moves the card on, so it has to be a tap: a finger resting on the
-  // screen is someone reading, and one that travelled is a scroll or a swipe.
-  const pressRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  // ── the card in the hand ──────────────────────────────────────────
+  //
+  // A finger on the card can do three things: tap it (move on), hold it
+  // (reading, so nothing happens), or drag it sideways. Dragged far or fast
+  // enough it is thrown, as a dating app throws a face; short of that it
+  // springs back. Vertical movement is left to the browser, so a long card
+  // still scrolls.
+  const pressRef = useRef<{ x: number; y: number; at: number; id: number } | null>(null);
   const notTapRef = useRef(false);
+  const draggingRef = useRef(false);
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [thrown, setThrown] = useState<SwipeDir | null>(null);
   const HOLD_MS = 250;
 
+  // A new card starts in the middle, untouched.
+  useLayoutEffect(() => {
+    setDx(0);
+    setDragging(false);
+    setThrown(null);
+    draggingRef.current = false;
+  }, [cardId]);
+
   const startPress = (e: React.PointerEvent) => {
-    pressRef.current = { x: e.clientX, y: e.clientY, at: Date.now() };
+    pressRef.current = { x: e.clientX, y: e.clientY, at: Date.now(), id: e.pointerId };
     notTapRef.current = false;
+    draggingRef.current = false;
+  };
+  const movePress = (e: React.PointerEvent) => {
+    const p = pressRef.current;
+    if (!p || p.id !== e.pointerId || !swipe || thrown) return;
+    const mx = e.clientX - p.x;
+    const my = e.clientY - p.y;
+    if (!draggingRef.current) {
+      if (Math.abs(mx) < DRAG_START_PX || Math.abs(mx) < Math.abs(my) * 1.5) return;
+      draggingRef.current = true;
+      setDragging(true);
+    }
+    setDx(mx);
   };
   const endPress = (e: React.PointerEvent) => {
     const p = pressRef.current;
     if (!p) return;
     pressRef.current = null;
-    const dx = e.clientX - p.x;
-    const dy = e.clientY - p.y;
-    notTapRef.current =
-      Date.now() - p.at > HOLD_MS || Math.hypot(dx, dy) > TAP_SLOP_PX;
-    if (
-      onBack &&
-      dx > SWIPE_PX &&
-      Math.abs(dx) > 2 * Math.abs(dy) &&
-      p.x > EDGE_PX
-    ) {
-      onBack();
+    const mx = e.clientX - p.x;
+    const my = e.clientY - p.y;
+    const ms = Math.max(1, Date.now() - p.at);
+    notTapRef.current = ms > HOLD_MS || Math.hypot(mx, my) > TAP_SLOP_PX;
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    setDragging(false);
+    const dir: SwipeDir = mx > 0 ? 'right' : 'left';
+    const act = swipe?.[dir];
+    if (act && (Math.abs(mx) > FLING_PX || Math.abs(mx) / ms > FLING_VELOCITY)) {
+      setThrown(dir);
+      act();
+    } else {
+      setDx(0);
     }
   };
   const cancelPress = () => {
-    // The browser took the gesture over (a scroll): whatever it was, it was
-    // not a tap.
+    // The browser took the gesture over (a scroll): it was not a tap.
     if (pressRef.current) notTapRef.current = true;
     pressRef.current = null;
+    if (draggingRef.current) {
+      draggingRef.current = false;
+      setDragging(false);
+      setDx(0);
+    }
   };
+
+  const out = thrown ?? (leaving === 'left' || leaving === 'right' ? leaving : null);
+  const transform = out
+    ? `translateX(${out === 'right' ? 130 : -130}vw) rotate(${out === 'right' ? 18 : -18}deg)`
+    : dx
+      ? `translateX(${dx}px) rotate(${dx / 22}deg)`
+      : undefined;
+  const stamp =
+    swipe?.stamps && dx
+      ? { dir: dx > 0 ? 'right' : 'left', word: dx > 0 ? swipe.stamps.right : swipe.stamps.left }
+      : null;
+  const stampOpacity = Math.min(1, Math.abs(dx) / FLING_PX);
+  const swipeable = !!swipe && (!!swipe.left || !!swipe.right);
 
   return (
     <div
-      className={`crt${demo ? ' demo' : ''}${flash ? ' flashing' : ''}`}
+      className={`crt${demo ? ' demo' : ''}`}
       onPointerDown={startPress}
+      onPointerMove={movePress}
       onPointerUp={endPress}
       onPointerCancel={cancelPress}
       onClick={() => {
@@ -372,74 +430,98 @@ export function Screen({
         </div>
       )}
       <div className="log" ref={logRef}>
-        <div
-          key={cardId}
-          className={`card${fading ? ' out' : ''}`}
-        >
-          {onBack && (
-            <div className="line back">
-              <span
-                className="act dim"
-                role="button"
-                tabIndex={0}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onBack();
-                }}
+        <div className={`deck${swipeable ? ' stacked' : ''}`}>
+          <div className="stack s2" aria-hidden="true" />
+          <div className="stack s1" aria-hidden="true" />
+          <div
+            key={cardId}
+            className={`card arrive-${arrive}${leaving === 'fade' ? ' out' : ''}${
+              out ? ' thrown' : ''
+            }${dragging ? ' dragging' : ''}`}
+            style={transform ? { transform } : undefined}
+          >
+            {stamp?.word && (
+              <div
+                className={`stamp stamp-${stamp.dir}`}
+                style={{ opacity: stampOpacity }}
+                aria-hidden="true"
               >
-                {'[ ‹ BACK ]'}
-              </span>
-            </div>
-          )}
-          {done.map((line, i) =>
-            line.logo ? (
-              <Logo
-                key={i}
-                chain={line.chain}
-                animate={line.animate}
-                hold={line.hold}
-                glitch={line.glitch}
-                onSettled={line.onSettled}
-              />
-            ) : (
-              <LineView key={i} line={line} onAct={onAct} />
-            )
-          )}
-          {current && <LineView line={current.line} upto={current.n} cursor />}
-          {inputLine && (
-            <div className="line live">
-              <span>{inputLine.prompt}</span>
-              <span>{inputLine.value}</span>
-              <span className="cursor" />
-              {onSubmit && (
+                {stamp.word}
+              </div>
+            )}
+            {onBack && (
+              <div className="line back">
                 <span
-                  className="act"
+                  className="act dim"
                   role="button"
                   tabIndex={0}
-                  // pointerdown + preventDefault keeps focus on the hidden input,
-                  // so the keyboard does not flap shut on every tap.
-                  onPointerDown={(e) => {
-                    e.preventDefault();
+                  onClick={(e) => {
                     e.stopPropagation();
-                    onSubmit();
+                    onBack();
                   }}
                 >
-                  {'  [ENTER]'}
+                  {'[ ‹ BACK ]'}
                 </span>
-              )}
-            </div>
-          )}
-          {inputLine && hint && <div className="line live-hint">{hint}</div>}
-          {children}
-          {more && (
-            <div className="line more" aria-label="Tap to continue">
-              ▼
-            </div>
-          )}
+              </div>
+            )}
+            {done.map((line, i) =>
+              line.logo ? (
+                <Logo
+                  key={i}
+                  chain={line.chain}
+                  animate={line.animate}
+                  hold={line.hold}
+                  glitch={line.glitch}
+                  onSettled={line.onSettled}
+                />
+              ) : (
+                <LineView key={i} line={line} onAct={onAct} />
+              )
+            )}
+            {current && <LineView line={current.line} upto={current.n} cursor />}
+            {inputLine && (
+              <div className="line live">
+                <span>{inputLine.prompt}</span>
+                <span>{inputLine.value}</span>
+                <span className="cursor" />
+                {onSubmit && (
+                  <span
+                    className="act"
+                    role="button"
+                    tabIndex={0}
+                    // pointerdown + preventDefault keeps focus on the hidden input,
+                    // so the keyboard does not flap shut on every tap.
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSubmit();
+                    }}
+                  >
+                    {'  [ENTER]'}
+                  </span>
+                )}
+              </div>
+            )}
+            {inputLine && hint && <div className="line live-hint">{hint}</div>}
+            {children}
+            {(more || swipe?.hint) && (
+              <div className="more" role="note">
+                {swipe?.hint ? (
+                  swipe.hint
+                ) : (
+                  <>
+                    <span className="more-label">TAP TO CONTINUE</span>
+                    <span className="more-arrow" aria-hidden="true">
+                      {swipeable ? '›' : '▼'}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         {ghost}
       </div>
-      <div className={`flash${flash ? ' on' : ''}`} aria-hidden="true" />
     </div>
   );
 }

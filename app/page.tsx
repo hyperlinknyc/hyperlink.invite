@@ -9,6 +9,8 @@ import {
   Progress,
   Screen,
   useTypewriter,
+  type Swipe,
+  type SwipeDir,
 } from '@/components/Terminal';
 import { INTRO_MS, Logo } from '@/components/Logo';
 import {
@@ -167,8 +169,17 @@ export default function Home() {
    *  so: it is set as a step's card finishes, and during the Trace card and
    *  the invitation the phase is still the code prompt's. */
   const [inputCard, setInputCard] = useState(false);
-  const [fading, setFading] = useState(false);
-  const [flash, setFlash] = useState(false);
+  /** The card on its way out, and which way it goes. */
+  const [leaving, setLeaving] = useState<SwipeDir | 'fade' | null>(null);
+  /** How the next card comes in: the phosphor glow, or quietly. */
+  const [arrive, setArrive] = useState<'glow' | 'soft'>('glow');
+  /** What dragging the card does. Null on cards that take typing or a form. */
+  const [swipe, setSwipe] = useState<Swipe | null>(null);
+  /** Which way the card on screen leaves when it next goes: thrown or tapped
+   *  away to the left, sent back to the right, or simply faded. */
+  const exitRef = useRef<SwipeDir | 'fade' | null>(null);
+  /** The latest onAct, for handlers made before a render that changed it. */
+  const actRef = useRef<(act: string) => void>(() => {});
   /** The back control, on the cards that have one. */
   const [backFn, setBackFn] = useState<(() => void) | null>(null);
   /** The sandbox: amber outline throughout, banner on the first cards. */
@@ -206,16 +217,28 @@ export default function Home() {
     });
   }
 
+  /** Move on from a waiting card, leaving the way it went. The focus is taken
+   *  back inside the gesture, silently, so a prompt on the next card can
+   *  raise the keyboard without a tap of its own. */
+  function advanceBy(dir: SwipeDir) {
+    if (!tapRef.current) return;
+    exitRef.current = dir;
+    if (phaseRef.current !== 'ticket') inputRef.current?.focus({ preventScroll: true });
+    tapRef.current();
+  }
+
   type CardOpts = {
     /** 'tap': ▼ and wait. 'auto': move on by itself (Trace). Otherwise the
      *  card ends in an input or an action, which moves things on itself. */
     advance?: 'tap' | 'auto';
     /** The card ends in a typed answer: leave the keyboard where it is. */
     input?: boolean;
-    /** Already read once: print it whole, and skip the flash. */
+    /** Already read once: print it whole, and come in quietly. */
     instant?: boolean;
-    /** A change of state within one step (naming → sending): no flash. */
+    /** A change of state within one step (naming → sending): no glow. */
     flash?: boolean;
+    /** What dragging this card does, in place of moving on. */
+    swipe?: Swipe;
     back?: () => void;
     /** Called once the copy is on screen, before any wait for a tap. */
     onShown?: () => void;
@@ -232,22 +255,25 @@ export default function Home() {
     tapRef.current = null;
     setMore(false);
     setBackFn(null);
+    setSwipe(null);
     setSwitching(true);
 
+    // Out: thrown or tapped away sideways, like a card off the top of a
+    // deck; anything else simply fades.
+    const exit = exitRef.current ?? 'fade';
+    exitRef.current = null;
     if (shownRef.current && !reducedMotion()) {
-      if (o.flash !== false && !o.instant) {
-        setFlash(true);
-        await sleep(80);
-        setFlash(false);
-        if (stale()) return false;
-      }
-      setFading(true);
-      await sleep(150);
+      setLeaving(exit);
+      await sleep(exit === 'fade' ? 150 : 230);
       if (stale()) return false;
     }
     shownRef.current = true;
+    // In: rising off the deck with a brief phosphor glow round its edge —
+    // the flash between cards — or quietly, for a card already read or a
+    // change of state inside one step.
+    setArrive(o.instant || o.flash === false ? 'soft' : 'glow');
     clear();
-    setFading(false);
+    setLeaving(null);
     setInputCard(!!o.input);
     // A card with nothing to type takes the keyboard away: iOS only closes
     // one by blurring, and a keyboard left up hides the ▼ and the buttons.
@@ -265,6 +291,9 @@ export default function Home() {
     if (stale()) return false;
     baseRef.current = count();
     setSwitching(false);
+    // A card that waits for a tap can be thrown instead, either way.
+    if (o.swipe) setSwipe(o.swipe);
+    else if (o.advance) setSwipe({ left: () => advanceBy('left'), right: () => advanceBy('right') });
     o.onShown?.();
 
     if (o.advance) {
@@ -305,7 +334,30 @@ export default function Home() {
         const ok = await showCard(deck[i], {
           advance: last ? undefined : 'tap',
           instant,
-          back: i > 0 ? () => void go(i - 1) : undefined,
+          back:
+            i > 0
+              ? () => {
+                  exitRef.current = 'right';
+                  void go(i - 1);
+                }
+              : undefined,
+          // The decision card is the one place the swipe means what it means
+          // on a dating app: right to say yes. Left asks for the same
+          // confirmation the [DECLINE] tap does — nothing burns on a swipe.
+          swipe: last
+            ? {
+                right: () => {
+                  exitRef.current = 'right';
+                  actRef.current('accept');
+                },
+                left: () => {
+                  exitRef.current = 'left';
+                  actRef.current('decline');
+                },
+                stamps: { right: 'ACCEPT', left: 'DECLINE' },
+                hint: '‹ DECLINE    SWIPE    ACCEPT ›',
+              }
+            : undefined,
           onShown: () => {
             seen = Math.max(seen, i);
             if (last) reached();
@@ -1477,6 +1529,8 @@ export default function Home() {
     }
   }
 
+  actRef.current = (act) => void onAct(act);
+
   const awaiting =
     !busy &&
     // Nor while one card gives way to the next, nor on a card that is not
@@ -1606,8 +1660,9 @@ export default function Home() {
       cardId={cardId}
       more={more}
       onBack={backFn}
-      fading={fading}
-      flash={flash}
+      leaving={leaving}
+      arrive={arrive}
+      swipe={swipe}
       demo={demoWorld}
       banner={banner ? DEMO_BANNER.slice(0, 2) : null}
       ghost={
@@ -1668,8 +1723,7 @@ export default function Home() {
         // inside the tap, silently, so a prompt on the next card can raise
         // the keyboard without asking for a tap of its own.
         if (tapRef.current) {
-          if (phase !== 'ticket') inputRef.current?.focus({ preventScroll: true });
-          tapRef.current();
+          advanceBy('left');
           return;
         }
         // The ghost input sits at the end of the log, so focusing it is also a

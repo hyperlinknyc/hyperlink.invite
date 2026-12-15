@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { DEFAULTS } from '@/lib/defaults';
 import { getSettings } from '@/lib/settings';
@@ -16,6 +17,11 @@ import { getSettings } from '@/lib/settings';
    this app — it points at the Studio Hyperlink site — so pinning metadataBase
    there made og:image resolve to a 404 and the share card silently vanished,
    which is the exact failure the card exists to prevent. */
+/* A monospace drawn for screens: even widths, open counters, uppercase that
+   stays legible small. Self-hosted by next/font, so no request leaves for a
+   font host at runtime. The system monospaces stay behind it as fallbacks. */
+const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
+
 const SITE =
   process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
@@ -86,7 +92,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={mono.variable}>
       <body>{children}</body>
     </html>
   );
