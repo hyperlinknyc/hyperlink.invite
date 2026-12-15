@@ -1632,8 +1632,9 @@ export default function Home() {
             : []),
         ]);
       }
-      await revealAfterSend();
-      setPhase('end');
+      // Not unconditional: the ticket step is still waiting on the guest.
+      const waiting = await revealAfterSend();
+      if (!waiting) setPhase('end');
       return;
     }
 
@@ -1941,8 +1942,16 @@ export default function Home() {
    * dealt with sending. Printed once — the send link stays live for a retry,
    * and tapping it again should not repeat the whole closing screen.
    */
-  async function revealAfterSend() {
-    if (revealedRef.current) return;
+  /**
+   * Returns true when it has parked the flow on a step that is waiting for the
+   * guest, so the caller must not close the terminal out from under it. The
+   * caller used to set 'end' unconditionally on the next line, which printed
+   * the ticket copy and then took the phase away again before the card form
+   * could mount — the copy promised a form that the phase had already ruled
+   * out.
+   */
+  async function revealAfterSend(): Promise<boolean> {
+    if (revealedRef.current) return false;
     revealedRef.current = true;
     // The ticket comes between sending and the sign-off: after the invitations
     // because a forwarded code is worth more than a card, and before the
@@ -1953,9 +1962,10 @@ export default function Home() {
       goStep('ticket');
       await typeLines(ticketLines(settingsRef.current));
       setPhase('ticket');
-      return;
+      return true;
     }
     await closingScreen();
+    return false;
   }
 
   /**
