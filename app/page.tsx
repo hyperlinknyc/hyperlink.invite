@@ -2130,7 +2130,9 @@ export default function Home() {
       hint={hint}
       progress={progress}
       onAct={onAct}
-      freeze={phase === 'ticket'}
+      // Also once the clip is on screen: a video settling into its height is
+      // another thing that moves the log under someone who is reading it.
+      freeze={phase === 'ticket' || credential !== null}
       onSubmit={awaiting ? () => submit(input) : undefined}
       onTap={() => {
         skip();
