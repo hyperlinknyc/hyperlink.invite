@@ -202,6 +202,8 @@ const CARDS: [string, Line[], number][] = [
   // "FIRST AND LAST: YOUR FULL NAME IS THE NAME" is 42 columns and wraps.
   ['name, named', C.namePromptLines(s, 'Jo'), BUDGET - 2],
   ['email', C.emailPrompt(s), BUDGET - 2],
+  // A returning guest who left before the address was asked for.
+  ['email, on return', [...C.resumeEmailLead('Rivera Sam'), ...C.emailPrompt(s)], BUDGET - 2],
   ['logged', C.payoffLines(session()), BUDGET],
   ['restored', C.payoffLines(session(), true), BUDGET],
   ['final seat', C.payoffLines(session({ invites: [] })), BUDGET],
