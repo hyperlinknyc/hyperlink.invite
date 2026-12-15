@@ -26,6 +26,10 @@ const TicketForm = dynamicImport(() => import('@/components/TicketForm'), {
   ssr: false,
 });
 
+const Credential = dynamicImport(() => import('@/components/Credential'), {
+  ssr: false,
+});
+
 type Phase =
   | 'boot'
   | 'code'
@@ -981,6 +985,9 @@ export default function Home() {
   // touch device: the guest may not know the screen itself is the way in.
   const [hintReady, setHintReady] = useState(false);
   const [keyboardUp, setKeyboardUp] = useState(false);
+  // The chain whose clip is on screen. Set when the closing screen prints, so
+  // it appears with the sign-off that settles the colour rather than before it.
+  const [credential, setCredential] = useState<ChainColor | null>(null);
   const answerRef = useRef<() => void>(() => {});
   const inputRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef('');
@@ -1985,6 +1992,7 @@ export default function Home() {
           : undefined
       )
     );
+    if (sess?.chain) setCredential(sess.chain);
   }
 
   /** Clipboard, with the raw text printed on screen if that is refused too. */
@@ -2122,12 +2130,16 @@ export default function Home() {
       hint={hint}
       progress={progress}
       onAct={onAct}
+      freeze={phase === 'ticket'}
       onSubmit={awaiting ? () => submit(input) : undefined}
       onTap={() => {
         skip();
         inputRef.current?.focus();
       }}
     >
+      {/* Their clip, once the sign-off has settled the colour it resolves to. */}
+      {credential ? <Credential chain={credential} /> : null}
+
       {/* The card form, only while the ticket step is live and only when the
           sale is happening here rather than on the seller's own page. */}
       {phase === 'ticket' && settingsRef.current.ticketMode === 'embedded' ? (

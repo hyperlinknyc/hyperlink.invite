@@ -136,13 +136,41 @@ function Inner({ code, onPaid, onMessage }: Omit<Props, 'email'>) {
   );
 }
 
+/**
+ * Why the desk could not open, in words that name the thing to go and fix.
+ *
+ * The first version of this printed one message for every failure and
+ * rendered nothing, so a misconfiguration looked identical to a blank screen —
+ * which is exactly what it looked like in testing. Each of these is a
+ * different switch in a different place.
+ */
+const WHY: Record<string, string> = {
+  free: 'NO TICKET PRICE SET — /ADMIN, TICKET $',
+  notembedded: 'TICKETS ARE NOT IN EMBEDDED MODE',
+  invalid: 'THIS SEAT IS NOT OPEN FOR A TICKET',
+  ratelimited: 'TOO MANY ATTEMPTS — COOL DOWN',
+};
+
 export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const asked = useRef(false);
 
   useEffect(() => {
     if (asked.current) return;
     asked.current = true;
+
+    // Checked before the round trip. This value is inlined at build time, so
+    // a key added to the project after a deployment was built is simply absent
+    // from that bundle — a state worth naming, because nothing about it is
+    // visible in the dashboard, where the variable looks perfectly present.
+    if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) {
+      const why = 'NO PUBLISHABLE KEY IN THIS BUILD — REDEPLOY';
+      setFailed(why);
+      onMessage(why);
+      return;
+    }
+
     (async () => {
       const r = await fetch('/api/ticket/intent', {
         method: 'POST',
@@ -156,7 +184,9 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
         setClientSecret(String(r.clientSecret));
         return;
       }
-      onMessage('THE TICKET DESK IS NOT ANSWERING. TRY AGAIN.');
+      const why = WHY[r?.result] ?? 'THE TICKET DESK IS NOT ANSWERING';
+      setFailed(why);
+      onMessage(why);
     })();
   }, [code, onPaid, onMessage]);
 
@@ -172,7 +202,21 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
     [clientSecret, email]
   );
 
-  if (!options) return null;
+  // Never nothing. A blank space under "CARD DETAILS BELOW" is the one state
+  // this component must not have — a guest cannot tell it from a broken page,
+  // and neither could we.
+  if (failed) {
+    return (
+      <div style={{ color: 'var(--amber)', padding: '8px 0' }}>{`! ${failed}`}</div>
+    );
+  }
+  if (!options) {
+    return (
+      <div style={{ color: 'var(--dim)', padding: '8px 0' }}>
+        OPENING THE TICKET DESK ...
+      </div>
+    );
+  }
 
   return (
     <Elements stripe={getStripe()} options={options}>
