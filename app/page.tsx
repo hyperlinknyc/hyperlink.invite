@@ -1023,17 +1023,34 @@ export default function Home() {
     await typeLines([L('PREPARING THE INVITATION ...', 'dim')]);
     const res = await api('/api/invite', { code: inv.code, name: who });
 
-    if (res?.result === 'error' || res?.result === 'ratelimited') {
+    // A fault or a cool-down burns nothing: the prompt stays, and the next
+    // attempt clears this one's lines like any other retry.
+    if (res?.result === 'ratelimited') {
+      await typeLines([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
+      return;
+    }
+    if (res?.result === 'error' || !res) {
       await typeLines(FAULT_LINES);
-      setPhase('end');
+      return;
+    }
+    if (res?.result === 'badname') {
+      await typeLines([L('GIVE ME A NAME', 'warn')]);
       return;
     }
     if (res?.result !== 'named') {
       // That code died under them — a kill, or the room sealing. Re-read the
-      // whole set rather than guessing which.
-      await typeLines([L('THAT CODE IS NO LONGER LIVE.', 'warn')]);
-      await refreshInvites();
-      setPhase('end');
+      // whole set rather than guessing which, and deal whatever is true now:
+      // the next invitation, a replacement, or the closing cards. The phase
+      // is left to that card; forcing it to 'end' here used to take the
+      // input away from the very prompt it had just put up.
+      const fresh = await refreshInvites({ print: false });
+      if (!fresh) {
+        // The node would not say what happened. Nothing has changed on this
+        // device, so the same prompt is still the honest one.
+        await typeLines(FAULT_LINES);
+        return;
+      }
+      await presentStep([L('THAT CODE IS NO LONGER LIVE.', 'warn'), BLANK]);
       return;
     }
 
@@ -1116,17 +1133,18 @@ export default function Home() {
    * declined since this screen was drawn, so every action that could have
    * raced one ends here.
    */
-  async function refreshInvites(opts: { print?: boolean } = {}): Promise<void> {
+  async function refreshInvites(opts: { print?: boolean } = {}): Promise<boolean> {
     const sess = sessionRef.current;
-    if (!sess) return;
+    if (!sess) return false;
     const res = await api('/api/invites', { code: sess.code });
-    if (res?.result !== 'ok' || !Array.isArray(res.invites)) return;
+    if (res?.result !== 'ok' || !Array.isArray(res.invites)) return false;
     sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
     sess.full = !!res.full;
     saveSession();
     if (opts.print !== false) {
       await presentStep();
     }
+    return true;
   }
 
   /** Hand one invitation to the OS share sheet. Must run inside the tap. */
