@@ -266,6 +266,21 @@ export default function Home() {
    * the guest has moved on. Resolves false if a newer card took over first —
    * the caller then has nothing more to do.
    */
+  /** When the card on screen was last thrown off by a swipe. */
+  const thrownAtRef = useRef(0);
+  /** Set what dragging the card does, noting when it is actually thrown —
+   *  a handler that returns false keeps the card, so that is not a throw. */
+  function armSwipe(sw: Swipe) {
+    const note = (fn?: () => void | boolean) =>
+      fn &&
+      (() => {
+        const r = fn();
+        if (r !== false) thrownAtRef.current = Date.now();
+        return r;
+      });
+    setSwipe({ ...sw, left: note(sw.left), right: note(sw.right) });
+  }
+
   async function showCard(lines: Line[], o: CardOpts = {}): Promise<boolean> {
     const me = ++cardSeqRef.current;
     const stale = () => cardSeqRef.current !== me;
@@ -279,9 +294,16 @@ export default function Home() {
     // deck; anything else simply fades.
     const exit = exitRef.current ?? 'fade';
     exitRef.current = null;
+    // A card thrown by a swipe is already on its way: wait out only what is
+    // left of its flight, not a whole exit. Waiting the full exit after a
+    // round trip to the node read as the card hanging on the answer.
+    const flown = thrownAtRef.current ? Date.now() - thrownAtRef.current : Infinity;
+    thrownAtRef.current = 0;
     if (shownRef.current && !reducedMotion()) {
       setLeaving(exit);
-      await sleep(exit === 'fade' ? 150 : 230);
+      const exitMs = exit === 'fade' ? 150 : 230;
+      const wait = exit !== 'fade' && flown < 2000 ? Math.max(0, exitMs - flown) : exitMs;
+      if (wait) await sleep(wait);
       if (stale()) return false;
     }
     shownRef.current = true;
@@ -313,10 +335,10 @@ export default function Home() {
     // reel advances; right goes back, where there is a back. A decision card
     // brings its own: right is yes, left is no — the dating-app grammar,
     // which is the one place the swipe is meant to be noticed.
-    if (o.swipe) setSwipe(o.swipe);
+    if (o.swipe) armSwipe(o.swipe);
     else if (o.advance) {
       const back = o.back;
-      setSwipe({
+      armSwipe({
         left: () => advanceBy('left'),
         right: back ? () => back() : undefined,
       });
@@ -536,6 +558,15 @@ export default function Home() {
         if (fresh?.result === 'ok' && Array.isArray(fresh.invites)) {
           saved.invites = mergeInvites(saved.invites, fresh.invites as Invite[]);
           saved.full = !!fresh.full;
+        }
+        // And whether the ticket is paid: the node knows about a payment the
+        // webhook or a reconciled sale settled while they were away, and this
+        // device does not. Only ever learns "paid" from it — a node that does
+        // not answer leaves the ticket owed, which is the side that can be
+        // put right with a tap.
+        const own = await api('/api/code', { code: saved.code });
+        if (own?.result === 'yours' && own.unpaid === false && cfgNow().tickets) {
+          saved.ticketPaid = true;
         }
         saveSession();
 
@@ -962,7 +993,7 @@ export default function Home() {
     // Right sends it, as right says yes on the decision card. Left keeps
     // the card and puts the prompt back, so it springs back rather than
     // flying off.
-    setSwipe({
+    armSwipe({
       right: () => {
         exitRef.current = 'right';
         actRef.current('email-confirm');
@@ -1014,7 +1045,9 @@ export default function Home() {
   async function sendEmail() {
     const typed = pendingEmailRef.current;
     if (!typed) return;
-    await typeLines([L('TRANSMITTING ...', 'dim')]);
+    // Printed, not typed: the node is asked at once, and when the card has
+    // just been thrown nobody is there to read it type.
+    print([L('TRANSMITTING ...', 'dim')]);
     const res = await api('/api/email', {
       code: codeRef.current,
       email: typed,
@@ -1096,11 +1129,12 @@ export default function Home() {
     pendingInviteeRef.current = who;
     await typeLines(inviteeConfirmLines(who));
     setPhase('inviteeConfirm');
-    // As on the email card: right binds it, left puts the prompt back.
-    setSwipe({
+    // As on the email card: right throws it and binds the name, left puts
+    // the prompt back.
+    armSwipe({
       right: () => {
+        exitRef.current = 'right';
         actRef.current('invitee-confirm');
-        return false;
       },
       left: () => {
         actRef.current('invitee-retype');
@@ -1118,24 +1152,29 @@ export default function Home() {
     const inv = sess?.invites.find((i) => i.slot === slot);
     if (!who || !sess || !inv) return;
 
-    await typeLines([L('PREPARING THE INVITATION ...', 'dim')]);
+    print([L('PREPARING THE INVITATION ...', 'dim')]);
     const res = await api('/api/invite', { code: inv.code, name: who });
+
+    // Nothing was bound. The card may have been thrown to confirm, so the
+    // naming prompt is dealt back first, and the reason goes under it.
+    const retry = async (why: Line[]) => {
+      await showCard(inviteStep(inv, sess.invites.length), { input: true, flash: false });
+      await typeLines(why);
+      setPhase('invitee');
+    };
 
     // A fault or a cool-down burns nothing: the prompt comes back, and the
     // next attempt clears this one's lines like any other retry.
     if (res?.result === 'ratelimited') {
-      await typeLines([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
-      setPhase('invitee');
+      await retry([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
       return;
     }
     if (res?.result === 'error' || !res) {
-      await typeLines(FAULT_LINES);
-      setPhase('invitee');
+      await retry(FAULT_LINES);
       return;
     }
     if (res?.result === 'badname') {
-      await typeLines([L('GIVE ME A NAME', 'warn')]);
-      setPhase('invitee');
+      await retry([L('GIVE ME A NAME', 'warn')]);
       return;
     }
     if (res?.result !== 'named') {
@@ -1148,8 +1187,7 @@ export default function Home() {
       if (!fresh) {
         // The node would not say what happened. Nothing has changed on this
         // device, so the same prompt is still the honest one.
-        await typeLines(FAULT_LINES);
-        setPhase('invitee');
+        await retry(FAULT_LINES);
         return;
       }
       await presentStep([L('THAT CODE IS NO LONGER LIVE.', 'warn'), BLANK]);
@@ -1541,11 +1579,6 @@ export default function Home() {
       if (ticketOpenedRef.current) return;
       ticketOpenedRef.current = true;
       if (s.ticketMode === 'link' && s.ticketUrl) {
-        const sess = sessionRef.current;
-        if (sess) {
-          sess.ticketOpened = true;
-          saveSession();
-        }
         print([L('TICKET PAGE OPENED IN A NEW TAB', 'dim')]);
         // Came in with their own code: nothing follows. The address opens on
         // this same code once the payment has been reconciled.
@@ -1613,19 +1646,13 @@ export default function Home() {
    * out.
    */
   /**
-   * Whether the ticket card is still due. Paid on this device settles it.
-   * Embedded mode asks again otherwise — the form checks with the server
-   * when it mounts and moves straight to the confirmation for a ticket the
-   * webhook settled while they were away. Link mode cannot check anything,
-   * so once the seller's page has been opened it is not offered again.
+   * Whether the ticket card is still due: until it is known to be paid,
+   * on this device or (asked on restore) by the node. Leaving at the payment
+   * card, in either mode, brings it back next time.
    */
   function ticketOwed(): boolean {
-    const sess = sessionRef.current;
-    if (sess?.ticketPaid) paidRef.current = true;
-    const cfg = cfgNow();
-    if (!cfg.tickets || paidRef.current) return false;
-    if (cfg.ticketMode === 'link' && sess?.ticketOpened) return false;
-    return true;
+    if (sessionRef.current?.ticketPaid) paidRef.current = true;
+    return !!cfgNow().tickets && !paidRef.current;
   }
 
   async function revealAfterSend(lead: Line[] = [], board: Line[] = []): Promise<boolean> {

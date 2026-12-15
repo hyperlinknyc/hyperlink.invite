@@ -691,10 +691,12 @@ a.cta:active {
   text-shadow: 0 0 8px rgba(62, 230, 62, 0.45);
 }
 
-/* The preview lean before an answer: eased, unlike a drag. */
+/* Let go short of an answer, or told to retype, the card comes home on a
+   spring: unhurried, a touch past centre, then settled — so it reads as
+   "not yet", not as the screen snapping. The preview lean uses the same. */
 .card.peeking,
 .deck.decision .card:not(.dragging):not(.thrown) {
-  transition: transform 0.4s cubic-bezier(0.3, 0.7, 0.3, 1);
+  transition: transform 0.6s cubic-bezier(0.34, 1.32, 0.5, 1);
 }
 
 /* Carried short of an answer, the stamp is an outline; far enough, solid. */

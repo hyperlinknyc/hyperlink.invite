@@ -91,9 +91,6 @@ export type Session = {
   /** The address they left. Kept so a restored session can show it back on
    *  the confirmation rather than asking a second time. */
   email?: string;
-  /** Link mode: the seller's page was opened. Nothing here can tell whether
-   *  they bought, so the ticket card is not offered a second time. */
-  ticketOpened?: boolean;
   /** Set once the ticket has settled, so a returning guest is never asked to
    *  pay for a seat they have already paid for. */
   ticketPaid?: boolean;
