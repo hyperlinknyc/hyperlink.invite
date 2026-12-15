@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { q } from '../lib/db';
 import { updateSettings } from '../lib/settings';
+import { ticketMode } from '../lib/tickets';
 import { WORLD_LIVE, WORLD_DEMO } from '../lib/defaults';
 import {
   INVITES_PER_GUEST,
@@ -699,4 +700,37 @@ test('a demo code never reaches the real address', async () => {
     'the real address must not leave world 1'
   );
   await setAddress('', '');
+});
+
+// ── test keys sell to the sandbox only ───────────────────────────────
+
+test('a test key is embedded in the demo world and off in the live one', async () => {
+  const saved = process.env.STRIPE_SECRET_KEY;
+  const savedPub = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_example';
+  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = 'pk_test_example';
+  try {
+    assert.equal(ticketMode('', 2000, WORLD_DEMO), 'embedded');
+    // The whole point: a real guest never meets a form that refuses real cards.
+    assert.equal(ticketMode('', 2000, WORLD_LIVE), 'off');
+    // A link stays the live room's fallback.
+    assert.equal(ticketMode('https://example.com', 2000, WORLD_LIVE), 'link');
+  } finally {
+    process.env.STRIPE_SECRET_KEY = saved;
+    process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = savedPub;
+  }
+});
+
+test('a live key sells to both worlds', async () => {
+  const saved = process.env.STRIPE_SECRET_KEY;
+  const savedPub = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  process.env.STRIPE_SECRET_KEY = 'sk_live_example';
+  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = 'pk_live_example';
+  try {
+    assert.equal(ticketMode('', 2000, WORLD_LIVE), 'embedded');
+    assert.equal(ticketMode('', 2000, WORLD_DEMO), 'embedded');
+  } finally {
+    process.env.STRIPE_SECRET_KEY = saved;
+    process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = savedPub;
+  }
 });

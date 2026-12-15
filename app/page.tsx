@@ -59,6 +59,10 @@ type Settings = {
   tickets?: boolean;
   /** 'off' | 'link' | 'embedded' — see lib/tickets.ts. */
   ticketMode?: string;
+  /** The same two for the sandbox. A test key sells to the demo world only,
+   *  so the two worlds can be in different modes at once. */
+  demoTickets?: boolean;
+  demoTicketMode?: string;
   /** Where the ticket is bought when the form is not mounting here. */
   ticketUrl?: string;
   /** True when guest mail is configured, which changes what the closing
@@ -1059,7 +1063,21 @@ export default function Home() {
   // Step n of total for a first-time guest; null everywhere else (returning
   // guests, declined or dead codes), so the strip never shows for them.
   const [progress, setProgress] = useState<Progress | null>(null);
-  const ticketsOn = () => !!settingsRef.current?.tickets;
+  /**
+   * The settings as they apply to the world this guest is actually in.
+   *
+   * Everything but the ticket fields is shared, so this swaps only those two.
+   * It exists because a test key is embedded in the sandbox and off in the
+   * live room, and the terminal has to show whichever is true for the code in
+   * front of it rather than for the install.
+   */
+  const cfgNow = (): Settings => {
+    const c = settingsRef.current;
+    return demoRef.current
+      ? { ...c, tickets: c.demoTickets, ticketMode: c.demoTicketMode }
+      : c;
+  };
+  const ticketsOn = () => !!cfgNow().tickets;
   const goStep = (key: StepKey) =>
     setProgress({
       step: stepNumber(key, finalSeatRef.current, ticketsOn()),
@@ -1588,11 +1606,22 @@ export default function Home() {
         Number(res.network ?? 0)
       )
     );
+    // Resolved from the response rather than the ref: this prints the agenda,
+    // and a demo code's agenda has a ticket step in it when the live room's
+    // does not. Reading the install's settings here would promise the wrong
+    // number of steps.
+    const cfg = res.demo
+      ? {
+          ...settingsRef.current,
+          tickets: settingsRef.current.demoTickets,
+          ticketMode: settingsRef.current.demoTicketMode,
+        }
+      : settingsRef.current;
     await typeLines(
       revealLines(
         res.spotsRemaining,
         res.capacity,
-        settingsRef.current,
+        cfg,
         !!res.demo,
         res.invitedName
       )
@@ -1944,7 +1973,7 @@ export default function Home() {
       // path below untouched — the final seat still closes out in payoffLines.
       payoffRef.current = { animate, minted };
       goStep('email');
-      await typeLines(emailPrompt(settingsRef.current));
+      await typeLines(emailPrompt(cfgNow()));
       setPhase('email');
     } else if (res?.result === 'full') {
       setProgress(null);
@@ -2007,7 +2036,7 @@ export default function Home() {
       return;
     }
     if (act === 'email-retype' && phase === 'emailConfirm') {
-      await typeLines(emailPrompt(settingsRef.current));
+      await typeLines(emailPrompt(cfgNow()));
       setPhase('email');
       return;
     }
@@ -2088,9 +2117,9 @@ export default function Home() {
     // closing screen because the chain colour settles there — paying is what
     // the colour is on the far side of.
     if (sessionRef.current?.ticketPaid) paidRef.current = true;
-    if (settingsRef.current.tickets && !paidRef.current) {
+    if (cfgNow().tickets && !paidRef.current) {
       goStep('ticket');
-      await typeLines(ticketLines(settingsRef.current));
+      await typeLines(ticketLines(cfgNow()));
       setPhase('ticket');
       return true;
     }
@@ -2297,7 +2326,7 @@ export default function Home() {
           BELOW and then rendered nothing at all. Mounting it on the looser
           test means the worst case is a form that says why it cannot open,
           which is a thing a guest can act on. */}
-      {phase === 'ticket' && settingsRef.current.ticketMode !== 'link' ? (
+      {phase === 'ticket' && cfgNow().ticketMode !== 'link' ? (
         <div style={{ margin: '4px 0 28px' }}>
           <TicketForm
             code={codeRef.current}

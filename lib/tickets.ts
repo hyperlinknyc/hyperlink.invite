@@ -19,12 +19,28 @@
 //
 // The rest of the app asks which mode is live and does not care why.
 
+import { WORLD_LIVE, WORLD_DEMO } from './defaults';
+
 export type TicketMode = 'off' | 'link' | 'embedded';
 
 export function hasStripeKeys(): boolean {
   return Boolean(
     process.env.STRIPE_SECRET_KEY && process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
   );
+}
+
+/**
+ * Whether the configured key is Stripe's test key.
+ *
+ * It matters because of what a test key does to a real guest: test mode
+ * refuses real cards, so someone reaching the ticket step with their own card
+ * gets a decline they cannot explain and concludes the party is fake. And
+ * anyone who knows to type 4242 4242 4242 4242 is marked paid for nothing —
+ * which, now that the address is gated on payment, is a free pass to the
+ * location.
+ */
+export function isTestKey(): boolean {
+  return (process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_test_');
 }
 
 /**
@@ -41,8 +57,17 @@ export function hasStripeKeys(): boolean {
  * the one step that costs them money. Priced at zero, there is nothing to sell
  * and the step should not exist.
  */
-export function ticketMode(ticketUrl: string, priceCents = 0): TicketMode {
-  if (hasStripeKeys() && priceCents > 0) return 'embedded';
+export function ticketMode(
+  ticketUrl: string,
+  priceCents = 0,
+  world: number = WORLD_LIVE
+): TicketMode {
+  // A test key sells to the sandbox and nowhere else. This is what makes it
+  // safe to leave test keys in production while waiting on the venue's real
+  // ones: the demo world gets the whole embedded flow to show people, and the
+  // live world behaves exactly as if no keys were set at all.
+  const sellable = hasStripeKeys() && (!isTestKey() || world === WORLD_DEMO);
+  if (sellable && priceCents > 0) return 'embedded';
   return ticketUrl.trim() ? 'link' : 'off';
 }
 
@@ -51,6 +76,10 @@ export function ticketMode(ticketUrl: string, priceCents = 0): TicketMode {
  * that does not exist must not be counted, or the terminal promises a guest
  * one more thing than it is going to ask of them.
  */
-export function ticketsOn(ticketUrl: string, priceCents = 0): boolean {
-  return ticketMode(ticketUrl, priceCents) !== 'off';
+export function ticketsOn(
+  ticketUrl: string,
+  priceCents = 0,
+  world: number = WORLD_LIVE
+): boolean {
+  return ticketMode(ticketUrl, priceCents, world) !== 'off';
 }

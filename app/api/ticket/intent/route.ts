@@ -26,13 +26,15 @@ export async function POST(req: Request) {
   if (!isPlausibleCode(code)) return NextResponse.json({ result: 'invalid' });
 
   const settings = await getSettings();
-  if (ticketMode(settings.ticketUrl, settings.ticketPrice) !== 'embedded') {
+  const node = await ticketState(code);
+  if (!node) return NextResponse.json({ result: 'invalid' });
+
+  // The node's own world decides, not the install's: a test key is embedded in
+  // the sandbox and nothing in the live room.
+  if (ticketMode(settings.ticketUrl, settings.ticketPrice, node.world) !== 'embedded') {
     return NextResponse.json({ result: 'notembedded' });
   }
   if (settings.ticketPrice <= 0) return NextResponse.json({ result: 'free' });
-
-  const node = await ticketState(code);
-  if (!node) return NextResponse.json({ result: 'invalid' });
   if (node.status === 'paid') return NextResponse.json({ result: 'paid' });
 
   const s = stripe();

@@ -1055,11 +1055,12 @@ export type TicketState = {
   intentId: string | null;
   email: string | null;
   position: number | null;
+  world: World;
 };
 
 export async function ticketState(code: string): Promise<TicketState | null> {
   const rows = await q(
-    `SELECT ticket_status, stripe_payment_intent, email, position, status
+    `SELECT ticket_status, stripe_payment_intent, email, position, status, world
      FROM codes WHERE code = $1`,
     [code]
   );
@@ -1069,6 +1070,7 @@ export async function ticketState(code: string): Promise<TicketState | null> {
     intentId: (rows[0].stripe_payment_intent as string | null) ?? null,
     email: (rows[0].email as string | null) ?? null,
     position: rows[0].position === null ? null : Number(rows[0].position),
+    world: Number(rows[0].world) as World,
   };
 }
 

@@ -7,6 +7,7 @@ import {
 } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
 import { ticketMode, ticketsOn } from '@/lib/tickets';
+import { WORLD_DEMO } from '@/lib/defaults';
 import { guestMailConfigured } from '@/lib/guestmail';
 
 export const dynamic = 'force-dynamic';
@@ -47,6 +48,10 @@ export async function GET() {
       // only the mode and the public destination do.
       tickets: ticketsOn(settings.ticketUrl, settings.ticketPrice),
       ticketMode: ticketMode(settings.ticketUrl, settings.ticketPrice),
+      // Reported separately because a test key sells to the sandbox only, so
+      // the two worlds can be in different modes at the same time.
+      demoTickets: ticketsOn(settings.ticketUrl, settings.ticketPrice, WORLD_DEMO),
+      demoTicketMode: ticketMode(settings.ticketUrl, settings.ticketPrice, WORLD_DEMO),
       ticketUrl: settings.ticketUrl,
       // Decides whether the closing screen may claim that missing the story
       // means missing the address.
