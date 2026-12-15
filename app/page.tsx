@@ -228,25 +228,26 @@ const VERIFY_PROMPT: Line[] = [
  * readily than one given to a form.
  *
  * What it promises depends on what is configured. Stripe's receipt goes to
- * this address whenever a ticket is bought, so that line always holds. The
- * address and the node link only arrive if guest mail is set up, and claiming
- * them otherwise would be the same bluff the closing screen used to make
- * about missing the story. Nothing is emailed that could be called a ticket —
- * the door reads a name off a list.
+ * this address whenever a ticket is bought, so that line always holds; the
+ * node link only arrives once guest mail is set up, and claiming it otherwise
+ * would be the same bluff the closing screen used to make about missing the
+ * story. Nothing emailed is a ticket — the door reads a name off a list.
  */
 function emailPrompt(cfg: Settings): Line[] {
   const paying = !!cfg.tickets;
   const mail = !!cfg.guestMail;
   const lines: Line[] = [BLANK];
 
+  // The address is deliberately not mentioned. It arrives here as a fallback,
+  // but advertising that at the prompt tells a guest they need not follow —
+  // and the follow is the only thing holding the room's one real secret.
   if (paying && mail) {
-    lines.push(L('YOUR RECEIPT AND THE ADDRESS COME HERE.'));
+    lines.push(L('YOUR RECEIPT COMES HERE.'));
     lines.push(L('IT IS ALSO HOW YOU GET BACK IN.'));
   } else if (paying) {
     lines.push(L('YOUR RECEIPT COMES HERE.'));
   } else if (mail) {
-    lines.push(L('THE ADDRESS COMES HERE.'));
-    lines.push(L('IT IS ALSO HOW YOU GET BACK IN.'));
+    lines.push(L('THIS IS HOW YOU GET BACK IN.'));
   } else {
     lines.push(L('THIS IS HOW WE REACH YOU.'));
   }
