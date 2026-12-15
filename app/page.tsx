@@ -26,14 +26,6 @@ const KEYBOARD_DELAY_MS = 1000;
 // when the form is broken. Stripe.js itself is still fetched at runtime by
 // loadStripe, and only when the form actually mounts, so the heavy part of
 // this is still not paid for by an edition that charges nothing.
-const Credential = dynamicImport(() => import('@/components/Credential'), {
-  ssr: false,
-  // Never a silent gap while the chunk is in flight.
-  loading: () => (
-    <div style={{ color: 'var(--dim)', padding: '8px 0' }}>LOADING ...</div>
-  ),
-});
-
 type Phase =
   | 'boot'
   | 'code'
@@ -1018,9 +1010,6 @@ export default function Home() {
   // touch device: the guest may not know the screen itself is the way in.
   const [hintReady, setHintReady] = useState(false);
   const [keyboardUp, setKeyboardUp] = useState(false);
-  // The chain whose clip is on screen. Set when the closing screen prints, so
-  // it appears with the sign-off that settles the colour rather than before it.
-  const [credential, setCredential] = useState<ChainColor | null>(null);
   const answerRef = useRef<() => void>(() => {});
   const inputRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef('');
@@ -2070,7 +2059,6 @@ export default function Home() {
           : undefined
       )
     );
-    if (sess?.chain) setCredential(sess.chain);
   }
 
   /** Clipboard, with the raw text printed on screen if that is refused too. */
@@ -2208,9 +2196,7 @@ export default function Home() {
       hint={hint}
       progress={progress}
       onAct={onAct}
-      // Also once the clip is on screen: a video settling into its height is
-      // another thing that moves the log under someone who is reading it.
-      freeze={phase === 'ticket' || credential !== null}
+      freeze={phase === 'ticket'}
       onSubmit={awaiting ? () => submit(input) : undefined}
       onTap={() => {
         skip();
@@ -2226,9 +2212,6 @@ export default function Home() {
         inputRef.current?.focus({ preventScroll: true });
       }}
     >
-      {/* Their clip, once the sign-off has settled the colour it resolves to. */}
-      {credential ? <Credential chain={credential} /> : null}
-
       {/* The card form, only while the ticket step is live and only when the
           sale is happening here rather than on the seller's own page. */}
       {/* The same condition ticketLines branches on, not a stricter one. It

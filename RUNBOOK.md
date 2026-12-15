@@ -153,22 +153,3 @@ form needs the domain verified in the **selling** account's dashboard
 Pay generally does not appear inside Instagram's in-app browser — a guest who
 arrives from a story link will be typing a card, which is an argument for the
 acceptance mail, since its link opens in their real browser.
-
-## The credential
-
-Six clips in `public/credential/`, one per chain colour: the mark holds the
-brand green, then turns to that chain's colour — the same travel the accept
-screen makes. A guest saves or shares it to their own story, which is how a
-private account reaches anyone at all.
-
-Regenerate after any palette change:
-
-```sh
-npx tsx scripts/credential-clips.ts     # needs rsvg-convert and ffmpeg
-```
-
-The colour path comes from `lib/oklch.ts` and the timings from `Logo.tsx`, so
-the clip cannot drift from the screen. Six files rather than one per guest is
-deliberate: burning a node number into video per guest would mean an ~80MB
-ffmpeg binary bundled into a route, to render a number already on the screen
-the guest is looking at.
