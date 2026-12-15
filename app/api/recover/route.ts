@@ -46,7 +46,7 @@ export async function POST(req: Request) {
           eventTime: settings.eventTime,
           hood: settings.hood,
           ticketUnpaid:
-            ticketsOn(settings.ticketUrl) && r.ticket_status !== 'paid',
+            ticketsOn(settings.ticketUrl, settings.ticketPrice) && r.ticket_status !== 'paid',
         });
       }
     })().catch(() => {});

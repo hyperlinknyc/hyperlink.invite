@@ -45,8 +45,8 @@ export async function GET() {
       // Whether a ticket is part of the flow, and where it is bought when the
       // card form is not mounting here. The secret key never leaves the server;
       // only the mode and the public destination do.
-      tickets: ticketsOn(settings.ticketUrl),
-      ticketMode: ticketMode(settings.ticketUrl),
+      tickets: ticketsOn(settings.ticketUrl, settings.ticketPrice),
+      ticketMode: ticketMode(settings.ticketUrl, settings.ticketPrice),
       ticketUrl: settings.ticketUrl,
       // Decides whether the closing screen may claim that missing the story
       // means missing the address.

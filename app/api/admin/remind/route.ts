@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   if (!isAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
 
   const settings = await getSettings();
-  if (!ticketsOn(settings.ticketUrl)) {
+  if (!ticketsOn(settings.ticketUrl, settings.ticketPrice)) {
     return NextResponse.json({ ok: false, error: 'no ticket is being sold' });
   }
   if (!guestMailConfigured()) {

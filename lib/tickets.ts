@@ -33,9 +33,16 @@ export function hasStripeKeys(): boolean {
  * Keys win over a link: if the card form can mount, mounting it is strictly
  * better than sending someone to another tab, and the link stays on as the
  * thing admin can point at if Stripe is having a bad night.
+ *
+ * The price is part of the question, not a detail checked later. Keys with no
+ * price set is the state every install starts in, and treating that as
+ * 'embedded' puts a ticket step in the agenda that cannot complete — the
+ * intent route has no amount to ask Stripe for, so the guest meets an error at
+ * the one step that costs them money. Priced at zero, there is nothing to sell
+ * and the step should not exist.
  */
-export function ticketMode(ticketUrl: string): TicketMode {
-  if (hasStripeKeys()) return 'embedded';
+export function ticketMode(ticketUrl: string, priceCents = 0): TicketMode {
+  if (hasStripeKeys() && priceCents > 0) return 'embedded';
   return ticketUrl.trim() ? 'link' : 'off';
 }
 
@@ -44,6 +51,6 @@ export function ticketMode(ticketUrl: string): TicketMode {
  * that does not exist must not be counted, or the terminal promises a guest
  * one more thing than it is going to ask of them.
  */
-export function ticketsOn(ticketUrl: string): boolean {
-  return ticketMode(ticketUrl) !== 'off';
+export function ticketsOn(ticketUrl: string, priceCents = 0): boolean {
+  return ticketMode(ticketUrl, priceCents) !== 'off';
 }

@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   if (!isPlausibleCode(code)) return NextResponse.json({ result: 'invalid' });
 
   const settings = await getSettings();
-  if (ticketMode(settings.ticketUrl) !== 'embedded') {
+  if (ticketMode(settings.ticketUrl, settings.ticketPrice) !== 'embedded') {
     return NextResponse.json({ result: 'notembedded' });
   }
   if (settings.ticketPrice <= 0) return NextResponse.json({ result: 'free' });
