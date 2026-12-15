@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import dynamicImport from 'next/dynamic';
+import TicketForm from '@/components/TicketForm';
 import {
   BLANK,
   L,
@@ -19,15 +20,18 @@ const EVENT_NAME = 'HYPERLINK';
 // Pause before the keyboard rises on its own, so the prompt can be read first.
 const KEYBOARD_DELAY_MS = 1000;
 
-// Loaded only when a guest actually reaches the ticket step: Stripe.js is a
-// large script, and most of this flow — every edition that charges nothing —
-// never asks for it at all.
-const TicketForm = dynamicImport(() => import('@/components/TicketForm'), {
-  ssr: false,
-});
-
+// TicketForm is imported statically. It was lazy, which bought a smaller
+// first load and cost the one thing this step cannot afford: a chunk that
+// never arrives renders nothing, and nothing is exactly what a guest sees
+// when the form is broken. Stripe.js itself is still fetched at runtime by
+// loadStripe, and only when the form actually mounts, so the heavy part of
+// this is still not paid for by an edition that charges nothing.
 const Credential = dynamicImport(() => import('@/components/Credential'), {
   ssr: false,
+  // Never a silent gap while the chunk is in flight.
+  loading: () => (
+    <div style={{ color: 'var(--dim)', padding: '8px 0' }}>LOADING ...</div>
+  ),
 });
 
 type Phase =
