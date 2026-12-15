@@ -24,6 +24,7 @@ import {
   VERIFY_PROMPT,
   emailPrompt,
   resumeEmailLead,
+  unpaidTicketLines,
   RECOVER_PROMPT,
   accessPrompt,
   CLAIM_NAME_PROMPT,
@@ -159,6 +160,9 @@ export default function Home() {
   const restoredRef = useRef(false);
   /** The restore stopped to ask for the address; the board comes after it. */
   const pendingResumeRef = useRef(false);
+  /** The ticket card came from typing their own code: once paid, the
+   *  address is what they came for, not the closing cards. */
+  const addressAfterPayRef = useRef(false);
   const invitedNameRef = useRef<string | null>(null);
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
@@ -606,6 +610,31 @@ export default function Home() {
     }
   }
 
+  /**
+   * Their own code, already accepted: the address, or where it stands. A
+   * ticket still owed comes first, whatever the address is doing — a guest
+   * who left at the payment card and came back with their code must be able
+   * to pay here, not be told to pay somewhere this screen never shows them.
+   * Once it is paid, the address is asked for again.
+   */
+  async function showYours(
+    res: { address?: { state: string; address?: string; at?: string }; unpaid?: boolean; demo?: boolean },
+    code: string
+  ) {
+    setProgress(null);
+    if (res.unpaid && code) {
+      codeRef.current = code;
+      demoRef.current = !!res.demo;
+      setDemoWorld(!!res.demo);
+      addressAfterPayRef.current = true;
+      await showCard(unpaidTicketLines(cfgNow()));
+      setPhase('ticket');
+      return;
+    }
+    await showCard(addressLines(res.address ?? { state: 'sealed' }));
+    setPhase('end');
+  }
+
   const normalize = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
   // The last-4 check travels with every code lookup and with the accept,
@@ -640,8 +669,7 @@ export default function Home() {
       await showInvitation(res);
       setPhase('decision');
     } else if (res?.result === 'yours') {
-      await showCard(addressLines(res.address ?? { state: 'sealed' }));
-      setPhase('end');
+      await showYours(res, normalize(value));
     } else if (res?.result === 'dead') {
       await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
         input: true,
@@ -693,8 +721,7 @@ export default function Home() {
         L('THIS INVITATION BELONGS TO SOMEONE ELSE', 'dim'),
       ]);
     } else if (res?.result === 'yours') {
-      await showCard(addressLines(res.address ?? { state: 'sealed' }));
-      setPhase('end');
+      await showYours(res, codeRef.current);
     } else if (res?.result === 'dead') {
       await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
         input: true,
@@ -743,8 +770,7 @@ export default function Home() {
         L('IT WAS MEANT FOR SOMEONE ELSE', 'dim'),
       ]);
     } else if (res?.result === 'yours') {
-      await showCard(addressLines(res.address ?? { state: 'sealed' }));
-      setPhase('end');
+      await showYours(res, codeRef.current);
     } else if (res?.result === 'dead') {
       await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
         input: true,
@@ -1380,8 +1406,7 @@ export default function Home() {
       ]);
       setPhase('end');
     } else if (res?.result === 'yours') {
-      await showCard(addressLines(res.address ?? { state: 'sealed' }));
-      setPhase('end');
+      await showYours(res, codeRef.current);
     } else if (res?.result === 'dead') {
       setProgress(null);
       await showCard(DEAD_LINES);
@@ -1450,7 +1475,9 @@ export default function Home() {
       return;
     }
     if (act === 'ticket' && phase === 'ticket') {
-      const s = settingsRef.current;
+      // The guest's own world: the sandbox can sell where the live room
+      // does not, and the other way round.
+      const s = cfgNow();
       // Link mode cannot confirm anything: the sale happens on someone else's
       // page, so the node stays unclaimed until it is reconciled against their
       // Stripe export. Saying otherwise on screen would be a guess.
@@ -1468,6 +1495,12 @@ export default function Home() {
           saveSession();
         }
         print([L('TICKET PAGE OPENED IN A NEW TAB', 'dim')]);
+        // Came in with their own code: nothing follows. The address opens on
+        // this same code once the payment has been reconciled.
+        if (addressAfterPayRef.current) {
+          setPhase('end');
+          return;
+        }
         // They are in another tab now. This card waits for them to come
         // back and tap, rather than moving on while nobody is looking.
         await waitTap();
@@ -1586,7 +1619,18 @@ export default function Home() {
       paidLines({ position: sess?.seat ?? sess?.position, email: sess?.email }),
       { advance: 'tap', flash: false }
     );
-    if (ok) await closingScreen(closingBoardRef.current);
+    if (!ok) return;
+    if (addressAfterPayRef.current) {
+      const res = await api('/api/code', { code: codeRef.current, last4: last4Ref.current });
+      if (res?.result === 'yours') {
+        await showCard(addressLines(res.address ?? { state: 'sealed' }));
+      } else {
+        await showCard(FAULT_LINES);
+      }
+      setPhase('end');
+      return;
+    }
+    await closingScreen(closingBoardRef.current);
   }
 
   /** The closing cards, for a first-time guest. Reached once the ticket step

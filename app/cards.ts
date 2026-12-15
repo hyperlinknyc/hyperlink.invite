@@ -419,6 +419,12 @@ export function ticketLines(s: Settings): Line[] {
   ];
 }
 
+/** The ticket card for a guest who came back with their own code unpaid. */
+export function unpaidTicketLines(s: Settings): Line[] {
+  // ticketLines opens on BLANK, ONE THING LEFT., BLANK — said differently here.
+  return [L('YOU ARE ON THE LIST.'), L('YOUR TICKET IS NOT PAID.', 'warn'), ...ticketLines(s).slice(2)];
+}
+
 /**
  * What a guest sees when they come back with their own code.
  *

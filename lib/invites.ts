@@ -1232,8 +1232,11 @@ export async function addressFor(code: string): Promise<AddressState> {
     return { state: 'early', at: settings.addressAt };
   }
 
+  // By the node's own world: a test key sells tickets to the sandbox only,
+  // so a demo node can owe a ticket the live room does not sell. Asking the
+  // live room's question here let an unpaid demo guest straight through.
   if (
-    ticketsOn(settings.ticketUrl, settings.ticketPrice) &&
+    ticketsOn(settings.ticketUrl, settings.ticketPrice, Number(rows[0].world)) &&
     rows[0].ticket_status !== 'paid'
   ) {
     return { state: 'unpaid' };
