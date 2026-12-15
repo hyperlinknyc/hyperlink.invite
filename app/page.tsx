@@ -227,6 +227,10 @@ const VERIFY_PROMPT: Line[] = [
  * problem they have not had yet. An address given for a reason is given more
  * readily than one given to a form.
  *
+ * It no longer claims nothing else is sent. The unpaid-ticket reminder
+ * already breaks that promise, and a line a guest can catch you out on costs
+ * more than the reassurance it buys.
+ *
  * What it promises depends on what is configured. Stripe's receipt goes to
  * this address whenever a ticket is bought, so that line always holds; the
  * node link only arrives once guest mail is set up, and claiming it otherwise
@@ -252,7 +256,6 @@ function emailPrompt(cfg: Settings): Line[] {
     lines.push(L('THIS IS HOW WE REACH YOU.'));
   }
 
-  lines.push(L('NOTHING ELSE GETS SENT HERE.', 'dim'));
   lines.push(BLANK);
   return lines;
 }
