@@ -203,6 +203,16 @@ export const VERIFY_PROMPT: Line[] = [
  * would be the same bluff the closing screen used to make about missing the
  * story. Nothing emailed is a ticket — the door reads a name off a list.
  */
+/** Ahead of the address prompt, for a returning guest who left before it. */
+export function resumeEmailLead(name: string): Line[] {
+  return [
+    L('SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
+    BLANK,
+    L(`WELCOME BACK, ${name}.`),
+    L('ONE THING WAS LEFT UNFINISHED.'),
+  ];
+}
+
 export function emailPrompt(cfg: Settings): Line[] {
   // Embedded only, not merely "a ticket exists". In link mode the sale happens
   // on the seller's page and Stripe mails the receipt to whatever address the

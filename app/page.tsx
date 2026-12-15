@@ -23,6 +23,7 @@ import {
   DEAD_LINES,
   VERIFY_PROMPT,
   emailPrompt,
+  resumeEmailLead,
   RECOVER_PROMPT,
   accessPrompt,
   CLAIM_NAME_PROMPT,
@@ -156,6 +157,8 @@ export default function Home() {
   const revealedRef = useRef(false);
   /** This visit picked up a saved session rather than a fresh accept. */
   const restoredRef = useRef(false);
+  /** The restore stopped to ask for the address; the board comes after it. */
+  const pendingResumeRef = useRef(false);
   const invitedNameRef = useRef<string | null>(null);
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
@@ -528,35 +531,19 @@ export default function Home() {
         }
         saveSession();
 
-        // The board they come back to, as one card: who they are, where the
-        // room stands, and where each invitation got to.
-        const closed = saved.invites.length === 0;
-        summaryShownRef.current = saved.invites.some(
-          (i) => i.status !== 'unused' || !!i.invitedName
-        );
-        if (!(await showCard(payoffLines(saved, true), { advance: 'tap' }))) return;
-
-        // The final seat mints nothing, so the closing cards are all that
-        // is left for them.
-        // The final seat mints nothing, so the ticket (if it is still owed)
-        // and the closing cards are all that is left for them.
-        if (closed) {
-          const waiting = await revealAfterSend();
-          if (!waiting) setPhase('end');
+        // The address comes before anything else. It is asked for straight
+        // after the name, so a guest who left in between was never asked —
+        // and it is the only way back to someone who has not paid, and where
+        // their receipt goes. The board follows once it is in.
+        if (!saved.email) {
+          pendingResumeRef.current = true;
+          await showCard([...resumeEmailLead(saved.name), ...emailPrompt(cfgNow())], {
+            input: true,
+          });
+          setPhase('email');
           return;
         }
-
-        // Someone who already sent one has seen the closing cards. They see
-        // them again — the date, their chain, the Instagram link — but after
-        // whatever they still have to do, so the live task comes first and
-        // the one link that leaves the page is still the last thing. A ticket
-        // they left without paying for is part of what they still have to
-        // do: it comes back, after the invitations, where it was before.
-        if (saved.inviteSent && !ticketOwed()) {
-          revealedRef.current = true;
-          closingOwedRef.current = true;
-        }
-        await presentStep();
+        await resumeSession(saved);
         return;
       }
 
@@ -959,6 +946,40 @@ export default function Home() {
     });
   }
 
+  /**
+   * A returning guest, past the address: the board they come back to, then
+   * whatever they still have to do, then the closing cards.
+   */
+  async function resumeSession(saved: Session) {
+    // The board they come back to, as one card: who they are, where the
+    // room stands, and where each invitation got to.
+    const closed = saved.invites.length === 0;
+    summaryShownRef.current = saved.invites.some(
+      (i) => i.status !== 'unused' || !!i.invitedName
+    );
+    if (!(await showCard(payoffLines(saved, true), { advance: 'tap' }))) return;
+
+    // The final seat mints nothing, so the ticket (if it is still owed)
+    // and the closing cards are all that is left for them.
+    if (closed) {
+      const waiting = await revealAfterSend();
+      if (!waiting) setPhase('end');
+      return;
+    }
+
+    // Someone who already sent one has seen the closing cards. They see
+    // them again — the date, their chain, the Instagram link — but after
+    // whatever they still have to do, so the live task comes first and
+    // the one link that leaves the page is still the last thing. A ticket
+    // they left without paying for is part of what they still have to
+    // do: it comes back, after the invitations, where it was before.
+    if (saved.inviteSent && !ticketOwed()) {
+      revealedRef.current = true;
+      closingOwedRef.current = true;
+    }
+    await presentStep();
+  }
+
   /** The address is confirmed; send it and move on. */
   async function sendEmail() {
     const typed = pendingEmailRef.current;
@@ -981,6 +1002,12 @@ export default function Home() {
     if (!sess) return;
     sess.email = typed;
     saveSession();
+    if (pendingResumeRef.current) {
+      // A returning guest who was missing only this: on to their board.
+      pendingResumeRef.current = false;
+      await resumeSession(sess);
+      return;
+    }
     goStep(minted.length === 0 ? 'follow' : 'invite');
     if (!(await showCard(payoffLines(sess), { advance: 'tap' }))) return;
     if (minted.length === 0) {
