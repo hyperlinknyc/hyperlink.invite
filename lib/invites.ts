@@ -1,7 +1,13 @@
 import { q } from './db';
 import { generateCode } from './codes';
 import { WORLD_DEMO, WORLD_LIVE } from './defaults';
-import { CHAIN_PALETTE, chainColor, INVITES_PER_GUEST } from './config';
+import {
+  CHAIN_PALETTE,
+  chainColor,
+  INVITES_PER_GUEST,
+  CODE_TTL_HOURS,
+  NODE_TTL_HOURS,
+} from './config';
 
 export type CodeStatus = 'unused' | 'accepted' | 'declined' | 'dead';
 export type World = typeof WORLD_LIVE | typeof WORLD_DEMO;
@@ -978,6 +984,9 @@ export type CodeRow = {
   sms_status: string | null;
   chain_color: string | null;
   slot: number | null;
+  email: string | null;
+  ticket_status: string;
+  declined_reason: string | null;
   created_at: string;
   decided_at: string | null;
 };
@@ -986,7 +995,185 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
   const sql = `SELECT id, code, status, issuer_id, guest_name, guest_phone,
                       invited_name, depth, position, world,
                       invitee_phone, passphrase, sms_status, chain_color,
-                      slot, created_at::text, decided_at::text
+                      slot, email, ticket_status, declined_reason,
+                      created_at::text, decided_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
+}
+
+/**
+ * Record the address for a node that has already accepted.
+ *
+ * Deliberately refuses anything but an accepted code: an address on an unused
+ * code would be contact details for someone who never took a seat, and the
+ * prompt only appears once the seat is theirs. Returns false in that case, and
+ * the route reports it as an invalid code rather than narrating which part of
+ * the request was wrong.
+ */
+export async function setGuestEmail(code: string, email: string): Promise<boolean> {
+  const rows = await q(
+    `UPDATE codes SET email = $2
+     WHERE code = $1 AND status = 'accepted'
+     RETURNING id`,
+    [code, email]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * The accepted nodes between a code and the seed it descends from, origin
+ * first.
+ *
+ * Positions only, never names: this is read before anyone has accepted, so it
+ * reaches whoever is holding the link. A seat number says a chain has depth
+ * without saying who is in it, and the chain's colour still waits for a
+ * successful accept. A seed's own code returns an empty list — it is the
+ * origin, so there is nothing above it.
+ */
+export async function chainLineage(code: string): Promise<number[]> {
+  const rows = await q(
+    `WITH RECURSIVE up AS (
+       SELECT id, issuer_id, position, depth FROM codes WHERE code = $1
+       UNION ALL
+       SELECT c.id, c.issuer_id, c.position, c.depth
+       FROM codes c JOIN up ON up.issuer_id = c.id
+     )
+     SELECT position FROM up
+     WHERE position IS NOT NULL
+     ORDER BY depth ASC`,
+    [code]
+  );
+  return rows.map((r) => Number(r.position));
+}
+
+/** The ticket as the terminal needs to see it. */
+export type TicketState = {
+  status: string;
+  intentId: string | null;
+  email: string | null;
+  position: number | null;
+};
+
+export async function ticketState(code: string): Promise<TicketState | null> {
+  const rows = await q(
+    `SELECT ticket_status, stripe_payment_intent, email, position, status
+     FROM codes WHERE code = $1`,
+    [code]
+  );
+  if (!rows.length || rows[0].status !== 'accepted') return null;
+  return {
+    status: String(rows[0].ticket_status ?? 'unclaimed'),
+    intentId: (rows[0].stripe_payment_intent as string | null) ?? null,
+    email: (rows[0].email as string | null) ?? null,
+    position: rows[0].position === null ? null : Number(rows[0].position),
+  };
+}
+
+/** Remember which intent belongs to this node, so a reload reuses it rather
+ *  than opening a second charge against the same seat. */
+export async function attachPaymentIntent(
+  code: string,
+  intentId: string
+): Promise<void> {
+  await q(
+    `UPDATE codes SET stripe_payment_intent = $2
+     WHERE code = $1 AND status = 'accepted'`,
+    [code, intentId]
+  );
+}
+
+/**
+ * Settle the ticket.
+ *
+ * Guarded on not already being paid so the webhook and the browser's own
+ * confirmation can both arrive — whichever lands first wins and the second is
+ * a no-op, rather than a second paid_at overwriting the first. Clearing
+ * node_expires_at is the point: a paid seat stops being on a clock.
+ */
+export async function markTicketPaid(
+  code: string,
+  intentId: string
+): Promise<boolean> {
+  const rows = await q(
+    `UPDATE codes
+        SET ticket_status = 'paid',
+            stripe_payment_intent = $2,
+            paid_at = now(),
+            node_expires_at = NULL
+      WHERE code = $1 AND status = 'accepted' AND ticket_status <> 'paid'
+      RETURNING id`,
+    [code, intentId]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Retire invitations nobody passed on.
+ *
+ * Expiry is spelled as a decline on purpose: the slot-freeing machinery, the
+ * reissue guard and the admin worklist are all already built around that
+ * status, and inventing a fourth would mean teaching each of them a new word
+ * for the same thing. `declined_reason` is what keeps the two distinguishable
+ * — a guest who said no and a code that timed out look different in admin.
+ *
+ * Only ever touches unused codes, so nobody who accepted is affected, and a
+ * seed is left alone: a seed with no issuer has no slot to free and killing it
+ * would strand a chain Ryan minted deliberately.
+ */
+export async function expireStaleCodes(
+  world: World = WORLD_LIVE
+): Promise<number> {
+  const rows = await q(
+    `UPDATE codes
+        SET status = 'declined', decided_at = now(), declined_reason = 'expired'
+      WHERE world = $1
+        AND status = 'unused'
+        AND issuer_id IS NOT NULL
+        AND COALESCE(code_expires_at, created_at + ($2 || ' hours')::interval) < now()
+      RETURNING id`,
+    [world, String(CODE_TTL_HOURS)]
+  );
+  return rows.length;
+}
+
+/**
+ * Flag seats that accepted and never paid.
+ *
+ * Flags rather than revokes, deliberately. Releasing the seat automatically
+ * would mean a guest whose card failed at 1am loses their place with nobody
+ * watching, and the chain below them is already built — so this marks the
+ * ticket 'expired' for the admin worklist and leaves the decision to a person.
+ * Paying later still works: the ticket routes only refuse a seat that is
+ * already paid.
+ *
+ * Does nothing while no ticket is being sold; an unclaimed ticket in a free
+ * edition is not a debt.
+ */
+export async function flagUnpaidNodes(
+  world: World = WORLD_LIVE
+): Promise<number> {
+  const rows = await q(
+    `UPDATE codes
+        SET ticket_status = 'expired'
+      WHERE world = $1
+        AND status = 'accepted'
+        AND ticket_status = 'unclaimed'
+        AND COALESCE(node_expires_at, decided_at + ($2 || ' hours')::interval) < now()
+      RETURNING id`,
+    [world, String(NODE_TTL_HOURS)]
+  );
+  return rows.length;
+}
+
+/** The code a node link points at. Null for a token nobody holds. */
+export async function codeByToken(token: string): Promise<string | null> {
+  if (!/^[a-f0-9]{32}$/.test(token)) return null;
+  const rows = await q(`SELECT code FROM codes WHERE url_token = $1`, [token]);
+  return rows.length ? String(rows[0].code) : null;
+}
+
+/** A node's own address, for mail. */
+export async function tokenForCode(code: string): Promise<string | null> {
+  const rows = await q(`SELECT url_token FROM codes WHERE code = $1`, [code]);
+  return rows.length ? ((rows[0].url_token as string | null) ?? null) : null;
 }

@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   // Sorted so the door list reads top-to-bottom in arrival order.
   // chain_color sits beside the name: it is the wristband the door hands out.
   const header =
-    'position,name,chain_color,phone,code,status,sms_status,depth,issuer_id,created_at,decided_at';
+    'position,name,chain_color,email,ticket_status,phone,code,status,declined_reason,sms_status,depth,issuer_id,created_at,decided_at';
   const ordered = [...codes].sort((a, b) => {
     // Accepted guests first, in arrival order; everything else after.
     if (a.position != null && b.position != null) return a.position - b.position;
@@ -29,9 +29,12 @@ export async function GET(req: Request) {
       c.position,
       c.guest_name,
       c.chain_color,
+      c.email,
+      c.ticket_status,
       c.invitee_phone,
       c.code,
       c.status,
+      c.declined_reason ?? '',
       c.sms_status,
       c.depth,
       c.issuer_id,

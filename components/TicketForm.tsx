@@ -1,0 +1,182 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { loadStripe, type Stripe } from '@stripe/stripe-js';
+import {
+  Elements,
+  PaymentElement,
+  useElements,
+  useStripe,
+} from '@stripe/react-stripe-js';
+
+/**
+ * The card form, mounted inside the terminal.
+ *
+ * Stripe will not let its hosted page be framed, so an embedded sale means
+ * Stripe's own form drawn here with our colours — not our form posting
+ * somewhere. That is also why the keys matter: this can only ever charge the
+ * account whose secret key the server holds.
+ *
+ * The appearance is the terminal's variables rather than Stripe's defaults.
+ * A guest who has spent two minutes in a monospace green CRT and then meets a
+ * rounded blue web form reads the jump as having left the site, which is the
+ * exact doubt a payment step cannot afford.
+ */
+
+let stripePromise: Promise<Stripe | null> | null = null;
+function getStripe(): Promise<Stripe | null> {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  if (!key) return Promise.resolve(null);
+  if (!stripePromise) stripePromise = loadStripe(key);
+  return stripePromise;
+}
+
+type Props = {
+  code: string;
+  /** Prefills Stripe's own address field, so nobody types it twice. */
+  email?: string | null;
+  onPaid: () => void;
+  onMessage: (text: string) => void;
+};
+
+const APPEARANCE = {
+  theme: 'night' as const,
+  variables: {
+    colorPrimary: '#3ee63e',
+    colorBackground: '#08090b',
+    colorText: '#e6e6e3',
+    colorTextSecondary: '#82827e',
+    colorDanger: '#ffb340',
+    fontFamily:
+      "ui-monospace, 'SF Mono', Menlo, Monaco, 'Cascadia Mono', monospace",
+    fontSizeBase: '15px',
+    borderRadius: '0px',
+    spacingUnit: '4px',
+  },
+  rules: {
+    '.Input': {
+      border: '1px solid #3a3a38',
+      boxShadow: 'none',
+    },
+    '.Input:focus': {
+      border: '1px solid #3ee63e',
+      boxShadow: 'none',
+    },
+    '.Label': {
+      textTransform: 'uppercase',
+      letterSpacing: '0.08em',
+      color: '#82827e',
+    },
+    '.Tab': { border: '1px solid #3a3a38', boxShadow: 'none' },
+    '.Tab--selected': { border: '1px solid #3ee63e', boxShadow: 'none' },
+  },
+};
+
+function Inner({ code, onPaid, onMessage }: Omit<Props, 'email'>) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [busy, setBusy] = useState(false);
+
+  async function pay() {
+    if (!stripe || !elements || busy) return;
+    setBusy(true);
+    // No redirect: the terminal is the confirmation screen, and sending a
+    // guest to a Stripe return URL would drop them out of the flow at the one
+    // moment they have just committed money to staying in it.
+    const { error } = await stripe.confirmPayment({
+      elements,
+      redirect: 'if_required',
+    });
+    if (error) {
+      onMessage((error.message ?? 'THE CARD WAS REFUSED').toUpperCase());
+      setBusy(false);
+      return;
+    }
+    // Stripe says it went through; the server asks Stripe directly before it
+    // writes anything down.
+    const r = await fetch('/api/ticket/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
+      .then((res) => res.json())
+      .catch(() => null);
+    if (r?.result === 'paid') {
+      onPaid();
+      return;
+    }
+    // Paid as far as Stripe is concerned but not yet settled here. The webhook
+    // will land; say so rather than implying the money went nowhere.
+    onMessage('PAYMENT TAKEN — CONFIRMING. ONE MOMENT.');
+    setBusy(false);
+  }
+
+  return (
+    <div>
+      <PaymentElement options={{ layout: 'tabs' }} />
+      <button
+        type="button"
+        onClick={pay}
+        disabled={busy || !stripe}
+        style={{
+          marginTop: 16,
+          width: '100%',
+          padding: '12px 0',
+          background: 'transparent',
+          color: busy ? 'var(--dim)' : 'var(--green)',
+          border: '1px solid currentColor',
+          font: 'inherit',
+          letterSpacing: '0.08em',
+          cursor: busy ? 'default' : 'pointer',
+        }}
+      >
+        {busy ? 'WORKING ...' : '[ PAY ]'}
+      </button>
+    </div>
+  );
+}
+
+export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
+  const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const asked = useRef(false);
+
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    (async () => {
+      const r = await fetch('/api/ticket/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      })
+        .then((res) => res.json())
+        .catch(() => null);
+      if (r?.result === 'paid') return onPaid();
+      if (r?.result === 'ok' && r.clientSecret) {
+        setClientSecret(String(r.clientSecret));
+        return;
+      }
+      onMessage('THE TICKET DESK IS NOT ANSWERING. TRY AGAIN.');
+    })();
+  }, [code, onPaid, onMessage]);
+
+  const options = useMemo(
+    () =>
+      clientSecret
+        ? {
+            clientSecret,
+            appearance: APPEARANCE,
+            ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
+          }
+        : null,
+    [clientSecret, email]
+  );
+
+  if (!options) return null;
+
+  return (
+    <Elements stripe={getStripe()} options={options}>
+      <Inner code={code} onPaid={onPaid} onMessage={onMessage} />
+    </Elements>
+  );
+}

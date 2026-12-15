@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import {
+  chainLineage,
   codeInfo,
   isFull,
   worldState,
@@ -70,5 +71,12 @@ export async function POST(req: Request) {
     invitedName: info.invitedName,
     spotsRemaining: state.remaining,
     capacity: state.capacity,
+    // What the terminal traces before the invitation is shown. Depth comes
+    // off the code itself; the lineage is the accepted nodes above it. Both
+    // describe the chain, not the holder — their own number does not exist
+    // until they accept and a position is assigned.
+    depth: info.depth,
+    lineage: await chainLineage(code),
+    network: state.capacity - state.remaining,
   });
 }

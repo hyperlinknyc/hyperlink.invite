@@ -1,11 +1,23 @@
 import { NextResponse } from 'next/server';
-import { worldState, worldEpoch } from '@/lib/invites';
+import {
+  worldState,
+  worldEpoch,
+  expireStaleCodes,
+  flagUnpaidNodes,
+} from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
+import { ticketMode, ticketsOn } from '@/lib/tickets';
+import { guestMailConfigured } from '@/lib/guestmail';
 
 export const dynamic = 'force-dynamic';
 
 // Boot payload for the terminal: live-world occupancy plus the event copy.
 export async function GET() {
+  // Swept here rather than on a schedule: this is the one request every
+  // visitor makes, so the deadlines stay honest without a cron to forget
+  // about. Both are no-ops when nothing is stale.
+  await Promise.all([expireStaleCodes(), flagUnpaidNodes()]);
+
   const [state, settings, epoch] = await Promise.all([
     worldState(),
     getSettings(),
@@ -30,6 +42,15 @@ export async function GET() {
       igUrl: settings.igUrl,
       // Only offer the calendar when there is a real datetime behind it.
       hasCalendar: Boolean(settings.startsAt && settings.endsAt),
+      // Whether a ticket is part of the flow, and where it is bought when the
+      // card form is not mounting here. The secret key never leaves the server;
+      // only the mode and the public destination do.
+      tickets: ticketsOn(settings.ticketUrl),
+      ticketMode: ticketMode(settings.ticketUrl),
+      ticketUrl: settings.ticketUrl,
+      // Decides whether the closing screen may claim that missing the story
+      // means missing the address.
+      guestMail: guestMailConfigured(),
     },
   });
 }

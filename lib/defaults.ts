@@ -15,6 +15,9 @@ export const DEFAULTS = {
   // The door terms, shown as "COVER: <cover> // BAR: <bar>"
   cover: 'NONE',
   bar: 'BYOB',
+  // Blank until a ticket is actually being sold: the ticket step only exists
+  // when this is set or Stripe keys are present.
+  ticketUrl: '',
   igHandle: '@hyperlink.nyc',
   igUrl: 'https://instagram.com/hyperlink.nyc',
   // Machine datetimes behind the calendar file, New York wall-clock.

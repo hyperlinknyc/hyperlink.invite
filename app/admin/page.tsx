@@ -44,6 +44,9 @@ type Settings = {
   bar: string;
   igHandle: string;
   igUrl: string;
+  ticketUrl: string;
+  /** Dollars while it is in the form, cents everywhere else — see toForm. */
+  ticketPrice: number | string;
   startsAt: string;
   endsAt: string;
   capacity: number;
@@ -149,11 +152,34 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
   { key: 'bar', label: 'BAR       ', hint: 'e.g. BYOB or OPEN BAR — "BAR: …"' },
   { key: 'igHandle', label: 'IG HANDLE ', hint: 'e.g. @hyperlink_nyc' },
   { key: 'igUrl', label: 'IG URL    ', hint: 'https://instagram.com/...' },
+  { key: 'ticketUrl', label: 'TICKET URL', hint: 'blank = no ticket step' },
+  { key: 'ticketPrice', label: 'TICKET $  ', hint: 'dollars — 20 or 20.00. 0 = free' },
   { key: 'startsAt', label: 'CAL START ', hint: '2026-08-22T21:00 (NY time)' },
   { key: 'endsAt', label: 'CAL END   ', hint: 'blank both = no calendar link' },
   { key: 'capacity', label: 'CAPACITY  ', hint: 'live party cap' },
   { key: 'demoCapacity', label: 'DEMO CAP  ', hint: 'small = fills fast' },
 ];
+
+/**
+ * Dollars on screen, cents on the wire.
+ *
+ * Stripe charges in the smallest currency unit, so the database holds cents —
+ * but a field labelled in cents invites a stray zero, and a stray zero here
+ * charges a guest a hundred times the door price. The conversion lives at this
+ * boundary and nowhere else: everything below the form stays in cents.
+ */
+function toForm(s: Settings): Settings {
+  const cents = Number(s.ticketPrice ?? 0);
+  return { ...s, ticketPrice: cents === 0 ? '0' : (cents / 100).toFixed(2) };
+}
+
+/** Dollars back to cents. Returns null for anything that is not a number, so
+ *  a typo is rejected rather than quietly saved as free. */
+function centsFromForm(value: number | string): number | null {
+  const text = String(value ?? '').replace(/[$,\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+  return Math.round(parseFloat(text) * 100);
+}
 
 const inputStyle: React.CSSProperties = {
   background: 'transparent',
@@ -203,7 +229,7 @@ export default function Admin() {
     const data: State = await r.json();
     setState(data);
     // Don't clobber half-typed settings on the 15s auto-refresh.
-    if (!dirtyRef.current) setDraft(data.settings);
+    if (!dirtyRef.current) setDraft(toForm(data.settings));
     setAuthed(true);
   }, []);
 
@@ -513,7 +539,12 @@ export default function Admin() {
 
   async function saveSettings() {
     if (!draft) return;
-    const res = await post('/api/admin/settings', draft);
+    const cents = centsFromForm(draft.ticketPrice);
+    if (cents === null) {
+      setMsg('REJECTED: TICKET $ must be a dollar amount, e.g. 20 or 20.00');
+      return;
+    }
+    const res = await post('/api/admin/settings', { ...draft, ticketPrice: cents });
     if (res.ok) {
       dirtyRef.current = false;
       setMsg('SETTINGS SAVED. LIVE IMMEDIATELY — NO REDEPLOY NEEDED.');
@@ -908,7 +939,7 @@ export default function Admin() {
               className="act"
               onClick={() => {
                 dirtyRef.current = false;
-                setDraft(state?.settings ?? null);
+                setDraft(state?.settings ? toForm(state.settings) : null);
                 setMsg('REVERTED.');
               }}
             >

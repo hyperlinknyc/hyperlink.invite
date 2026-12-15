@@ -107,3 +107,49 @@ Worth knowing so you can answer a confused DM:
   code died at that moment.
 - **"ACCESS DENIED"** — the code doesn't exist. Usually a typo; the site
   ignores case, spaces, and dashes, so it's a real mismatch.
+
+## Tickets
+
+Set in `/admin → EVENT SETTINGS`:
+
+- **TICKET URL** — blank turns the ticket step off entirely. Set it and the
+  terminal shows a button that opens that page.
+- **TICKET $** — the charge, in dollars (`20`, `20.00`, `0` for free). Stored
+  as cents, because that is what Stripe charges in. `COVER` is display copy
+  only and is never charged; keep the two in step.
+
+### Testing the embedded form
+
+```sh
+# .env.local
+STRIPE_SECRET_KEY=sk_test_...
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
+```
+
+```sh
+stripe listen --forward-to localhost:3000/api/ticket/webhook
+# paste the whsec_... it prints into STRIPE_WEBHOOK_SECRET, then restart
+```
+
+Run a guest through on a demo code and pay with `4242 4242 4242 4242`, any
+future expiry, any CVC. `4000 0000 0000 9995` is a decline;
+`4000 0025 0000 3155` forces 3D Secure. `/admin` should show the seat as paid.
+
+Without `stripe listen`, the browser's own confirmation still settles the
+ticket — the webhook is what covers a guest who closes the tab mid-payment.
+
+### Going live
+
+The keys decide which Stripe account is charged. Selling through the venue's
+account means their keys here, or a Connect setup; until either exists, leave
+the keys unset and point TICKET URL at whatever they already sell through.
+
+### Apple Pay
+
+Free on a hosted Stripe page, so link mode has it with no setup. The embedded
+form needs the domain verified in the **selling** account's dashboard
+(Settings → Payment methods → Apple Pay → add domain), which serves a file at
+`/.well-known/apple-developer-merchantid-domain-association`. Note that Apple
+Pay generally does not appear inside Instagram's in-app browser — a guest who
+arrives from a story link will be typing a card, which is an argument for the
+acceptance mail, since its link opens in their real browser.

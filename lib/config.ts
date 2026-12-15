@@ -21,6 +21,20 @@ export const CODE_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // that decides how many a guest gets is invitesFor() in lib/invites.ts.
 export const INVITES_PER_GUEST = 2;
 
+// ── Expiry ───────────────────────────────────────────────────────────
+// A code nobody passes on is worth less than one back in the inviter's hands,
+// and a seat nobody has paid for is worth less than one offered to the next
+// person. Both get a deadline — the point is not tidiness, it is that a
+// deadline is what makes someone send the code tonight instead of leaving it
+// in a text thread until the party has happened.
+//
+// Read against created_at and decided_at rather than stamped onto each row at
+// mint time, so changing these numbers moves every live deadline at once
+// instead of only the codes minted afterwards. The per-code columns in
+// lib/db.ts override these when set, which is how admin grants an extension.
+export const CODE_TTL_HOURS = 72;
+export const NODE_TTL_HOURS = 72;
+
 // Rate limiting: max attempts per IP per window (guards brute-forcing).
 // A single guest costs ~4 requests, and friends share networks — at 12 the
 // third person on the same wifi would be locked out mid-invite. 40 leaves
