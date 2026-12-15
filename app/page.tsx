@@ -108,7 +108,10 @@ export default function Home() {
       : c;
   };
   const ticketsOn = () => !!cfgNow().tickets;
+  // The strip is for a first pass only; a returning guest never sees it,
+  // even when the steps they are dealt carry on from where they left off.
   const goStep = (key: StepKey) =>
+    !restoredRef.current &&
     setProgress({
       step: stepNumber(key, finalSeatRef.current, ticketsOn()),
       total: stepPlan(finalSeatRef.current, ticketsOn()).length,
@@ -151,6 +154,8 @@ export default function Home() {
   const pendingSlotRef = useRef(0);
   const claimNameRef = useRef('');
   const revealedRef = useRef(false);
+  /** This visit picked up a saved session rather than a fresh accept. */
+  const restoredRef = useRef(false);
   const invitedNameRef = useRef<string | null>(null);
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
@@ -507,6 +512,10 @@ export default function Home() {
             : [];
         }
         sessionRef.current = saved;
+        restoredRef.current = true;
+        // Everything after this speaks for that code — the ticket form charges
+        // against it, and the address is saved against it.
+        codeRef.current = saved.code;
 
         // The browser cannot know what happened to those codes while this
         // guest was away — accepted, declined, killed, or the room sealing.
@@ -529,17 +538,21 @@ export default function Home() {
 
         // The final seat mints nothing, so the closing cards are all that
         // is left for them.
+        // The final seat mints nothing, so the ticket (if it is still owed)
+        // and the closing cards are all that is left for them.
         if (closed) {
-          await closingCards(saved.settings ?? FALLBACK, { final: true });
-          setPhase('end');
+          const waiting = await revealAfterSend();
+          if (!waiting) setPhase('end');
           return;
         }
 
         // Someone who already sent one has seen the closing cards. They see
         // them again — the date, their chain, the Instagram link — but after
         // whatever they still have to do, so the live task comes first and
-        // the one link that leaves the page is still the last thing.
-        if (saved.inviteSent) {
+        // the one link that leaves the page is still the last thing. A ticket
+        // they left without paying for is part of what they still have to
+        // do: it comes back, after the invitations, where it was before.
+        if (saved.inviteSent && !ticketOwed()) {
           revealedRef.current = true;
           closingOwedRef.current = true;
         }
@@ -1422,6 +1435,11 @@ export default function Home() {
       if (ticketOpenedRef.current) return;
       ticketOpenedRef.current = true;
       if (s.ticketMode === 'link' && s.ticketUrl) {
+        const sess = sessionRef.current;
+        if (sess) {
+          sess.ticketOpened = true;
+          saveSession();
+        }
         print([L('TICKET PAGE OPENED IN A NEW TAB', 'dim')]);
         // They are in another tab now. This card waits for them to come
         // back and tap, rather than moving on while nobody is looking.
@@ -1482,6 +1500,22 @@ export default function Home() {
    * could mount — the copy promised a form that the phase had already ruled
    * out.
    */
+  /**
+   * Whether the ticket card is still due. Paid on this device settles it.
+   * Embedded mode asks again otherwise — the form checks with the server
+   * when it mounts and moves straight to the confirmation for a ticket the
+   * webhook settled while they were away. Link mode cannot check anything,
+   * so once the seller's page has been opened it is not offered again.
+   */
+  function ticketOwed(): boolean {
+    const sess = sessionRef.current;
+    if (sess?.ticketPaid) paidRef.current = true;
+    const cfg = cfgNow();
+    if (!cfg.tickets || paidRef.current) return false;
+    if (cfg.ticketMode === 'link' && sess?.ticketOpened) return false;
+    return true;
+  }
+
   async function revealAfterSend(lead: Line[] = [], board: Line[] = []): Promise<boolean> {
     if (revealedRef.current) return false;
     revealedRef.current = true;
@@ -1489,8 +1523,7 @@ export default function Home() {
     // because a forwarded code is worth more than a card, and before the
     // closing cards because the chain colour settles there — paying is what
     // the colour is on the far side of.
-    if (sessionRef.current?.ticketPaid) paidRef.current = true;
-    if (cfgNow().tickets && !paidRef.current) {
+    if (ticketOwed()) {
       // The board waits for the Done card; the ticket card is about paying.
       closingBoardRef.current = board;
       goStep('ticket');
