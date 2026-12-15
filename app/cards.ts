@@ -560,16 +560,17 @@ export function acceptLines(): Line[] {
     L('NOBODY CARES WHAT YOU DO OUT THERE'),
     L('NOBODY CARES WHAT YOU DO IN HERE.'),
     BLANK,
-    // Two taps, no typing. Stacked rather than side by side so neither is a
-    // mis-tap away from the other on a phone.
-    { spans: [{ t: '[ACCEPT]', act: 'accept', cls: 'cta' }] },
+    // The swipe is the answer (right to accept, left to decline); these are
+    // the quiet way for a mouse, or for anyone who would rather tap. Both
+    // ask nothing more than the swipe does: decline still confirms.
     {
       spans: [
-        { t: 'OR ', cls: 'dim' },
-        { t: '[DECLINE]', act: 'decline' },
-        { t: ' — AND THIS CODE DIES', cls: 'dim' },
+        { t: '[ACCEPT]', act: 'accept', cls: 'quiet' },
+        { t: ' OR ', cls: 'dim' },
+        { t: '[DECLINE]', act: 'decline', cls: 'quiet' },
       ],
     },
+    L('— AND THIS CODE DIES', 'dim'),
   ];
 }
 

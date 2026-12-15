@@ -661,3 +661,59 @@ a.cta:active {
   .card, .stack { animation: none !important; transition: none !important; }
   .more-arrow { animation: none; }
 }
+
+/* ── decisions ─────────────────────────────────────────────────────
+   On the accept card and the email confirmation, the swipe is the answer.
+   The buttons stay for a mouse or for anyone who would rather tap, but they
+   are set quiet: text, not a lit box. The decline confirmation keeps its
+   buttons — burning a code is never a swipe. */
+.act.quiet {
+  color: var(--dim);
+  text-decoration: underline;
+  text-decoration-color: rgba(130, 130, 126, 0.5);
+  text-underline-offset: 3px;
+}
+.act.quiet:hover,
+.act.quiet:active {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.deck.decision .more {
+  font-size: 1em;
+  letter-spacing: 0.12em;
+  opacity: 1;
+  padding-top: 1em;
+  margin-top: 1.4em;
+  border-top-color: rgba(62, 230, 62, 0.25);
+  text-shadow: 0 0 8px rgba(62, 230, 62, 0.45);
+}
+
+/* The preview lean before an answer: eased, unlike a drag. */
+.card.peeking,
+.deck.decision .card:not(.dragging):not(.thrown) {
+  transition: transform 0.4s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+/* Carried short of an answer, the stamp is an outline; far enough, solid. */
+.stamp { transition: opacity 0.12s, background 0.12s; }
+.stamp:not(.armed):not(.preview) { border-style: dashed; background: rgba(11, 13, 12, 0.55); }
+.stamp.armed { transform: rotate(-10deg) scale(1.08); }
+.stamp-left.armed { transform: rotate(10deg) scale(1.08); }
+
+.decide { display: inline-flex; gap: 1.6em; align-items: center; }
+.decide-left { color: var(--amber); }
+.decide-right { color: var(--green); }
+.decide-mid { color: var(--dim); font-size: 0.85em; }
+
+.more-arrow.left {
+  animation-name: nudge-left;
+}
+@keyframes nudge-left {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card.peeking, .deck.decision .card { transition: none !important; }
+}

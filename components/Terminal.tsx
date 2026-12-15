@@ -206,18 +206,31 @@ const FLING_PX = 90;
 const FLING_VELOCITY = 0.6; // px per ms
 /** Sideways before it counts as a drag at all; vertical wins otherwise. */
 const DRAG_START_PX = 8;
+/** A decision card is never flicked: it must be carried this far, past the
+ *  point where its stamp locks in, and let go there. Short of it, it comes
+ *  back — so a stray flick while scrolling cannot answer for the guest. */
+const DECIDE_PX = 120;
 
 export type SwipeDir = 'left' | 'right';
 /** What letting go of a card does, by direction. A direction left out snaps
  *  the card back. `stamps` are the words that rise on the card as it is
  *  dragged that way — the decision card's ACCEPT and DECLINE. */
 export type Swipe = {
-  left?: () => void;
-  right?: () => void;
+  /** Return false to keep the card where it is (it springs back) — for an
+   *  answer that changes the card rather than replacing it. */
+  left?: () => void | boolean;
+  right?: () => void | boolean;
   stamps?: { left?: string; right?: string };
   /** Shown under the card in place of the generic hint. */
   hint?: string;
 };
+
+/** A phone is tapped and swiped; a computer is clicked and dragged. Read
+ *  once: no device changes pointer mid-invitation. */
+const COARSE =
+  typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+export const TAP_WORD = COARSE ? 'TAP' : 'CLICK';
+export const SWIPE_WORD = COARSE ? 'SWIPE' : 'DRAG';
 
 export function Screen({
   done,
@@ -335,20 +348,49 @@ export function Screen({
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [thrown, setThrown] = useState<SwipeDir | null>(null);
+  const [peek, setPeek] = useState<SwipeDir | null>(null);
   const HOLD_MS = 250;
+  const deciding = !!swipe?.stamps;
+  const armedRef = useRef(false);
 
   // A new card starts in the middle, untouched.
   useLayoutEffect(() => {
     setDx(0);
     setDragging(false);
     setThrown(null);
+    setPeek(null);
     draggingRef.current = false;
+    armedRef.current = false;
   }, [cardId]);
+
+  // Before the guest answers, the decision card shows them which way is
+  // which: it leans right under its yes stamp, then left under its no, then
+  // settles. Once per card, after it has finished typing, and not at all for
+  // reduced motion (the coloured directions under the card still say it).
+  const peekedRef = useRef(-1);
+  const typed = current === null;
+  useEffect(() => {
+    if (!deciding || !typed || peekedRef.current === cardId) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    peekedRef.current = cardId;
+    const steps: [number, SwipeDir | null][] = [
+      [450, 'right'],
+      [1350, null],
+      [1750, 'left'],
+      [2650, null],
+    ];
+    const timers = steps.map(([ms, dir]) => window.setTimeout(() => setPeek(dir), ms));
+    return () => {
+      timers.forEach(clearTimeout);
+      setPeek(null);
+    };
+  }, [deciding, typed, cardId]);
 
   const startPress = (e: React.PointerEvent) => {
     pressRef.current = { x: e.clientX, y: e.clientY, at: Date.now(), id: e.pointerId };
     notTapRef.current = false;
     draggingRef.current = false;
+    setPeek(null);
   };
   const movePress = (e: React.PointerEvent) => {
     const p = pressRef.current;
@@ -361,6 +403,10 @@ export function Screen({
       setDragging(true);
     }
     setDx(mx);
+    // The stamp locking in is felt as well as seen, where the phone can.
+    const armed = deciding && Math.abs(mx) >= DECIDE_PX && !!swipe[mx > 0 ? 'right' : 'left'];
+    if (armed && !armedRef.current) navigator.vibrate?.(12);
+    armedRef.current = armed;
   };
   const endPress = (e: React.PointerEvent) => {
     const p = pressRef.current;
@@ -375,9 +421,16 @@ export function Screen({
     setDragging(false);
     const dir: SwipeDir = mx > 0 ? 'right' : 'left';
     const act = swipe?.[dir];
-    if (act && (Math.abs(mx) > FLING_PX || Math.abs(mx) / ms > FLING_VELOCITY)) {
+    armedRef.current = false;
+    const far = deciding
+      ? Math.abs(mx) >= DECIDE_PX
+      : Math.abs(mx) > FLING_PX || Math.abs(mx) / ms > FLING_VELOCITY;
+    if (act && far) {
       setThrown(dir);
-      act();
+      if (act() === false) {
+        setThrown(null);
+        setDx(0);
+      }
     } else {
       setDx(0);
     }
@@ -391,6 +444,7 @@ export function Screen({
       setDragging(false);
       setDx(0);
     }
+    armedRef.current = false;
   };
 
   const out = thrown ?? (leaving === 'left' || leaving === 'right' ? leaving : null);
@@ -398,12 +452,16 @@ export function Screen({
     ? `translateX(${out === 'right' ? 130 : -130}vw) rotate(${out === 'right' ? 18 : -18}deg)`
     : dx
       ? `translateX(${dx}px) rotate(${dx / 22}deg)`
-      : undefined;
+      : peek
+        ? `translateX(${peek === 'right' ? 26 : -26}px) rotate(${peek === 'right' ? 1.6 : -1.6}deg)`
+        : undefined;
+  const leanDir: SwipeDir | null = dx ? (dx > 0 ? 'right' : 'left') : peek;
   const stamp =
-    swipe?.stamps && dx
-      ? { dir: dx > 0 ? 'right' : 'left', word: dx > 0 ? swipe.stamps.right : swipe.stamps.left }
-      : null;
-  const stampOpacity = Math.min(1, Math.abs(dx) / FLING_PX);
+    swipe?.stamps && leanDir ? { dir: leanDir, word: swipe.stamps[leanDir] } : null;
+  // While carried, the stamp is a faint outline until the card is far enough
+  // to answer; then it locks in solid. Letting go short of that is no answer.
+  const armed = !!stamp && !!dx && Math.abs(dx) >= DECIDE_PX && !!swipe?.[stamp.dir];
+  const stampOpacity = dx ? (armed ? 1 : 0.25 + 0.45 * Math.min(1, Math.abs(dx) / DECIDE_PX)) : 0.9;
   const swipeable = !!swipe && (!!swipe.left || !!swipe.right);
 
   return (
@@ -430,19 +488,22 @@ export function Screen({
         </div>
       )}
       <div className="log" ref={logRef}>
-        <div className={`deck${swipeable ? ' stacked' : ''}`}>
+        {/* Nothing until the first card: an empty card is a bare outlined
+            bar, and it showed for a beat before the invitation screen. */}
+        {cardId > 0 && (
+        <div className={`deck${swipeable ? ' stacked' : ''}${swipe?.stamps ? ' decision' : ''}`}>
           <div className="stack s2" aria-hidden="true" />
           <div className="stack s1" aria-hidden="true" />
           <div
             key={cardId}
             className={`card arrive-${arrive}${leaving === 'fade' ? ' out' : ''}${
               out ? ' thrown' : ''
-            }${dragging ? ' dragging' : ''}`}
+            }${dragging ? ' dragging' : ''}${peek && !dx ? ' peeking' : ''}`}
             style={transform ? { transform } : undefined}
           >
             {stamp?.word && (
               <div
-                className={`stamp stamp-${stamp.dir}`}
+                className={`stamp stamp-${stamp.dir}${armed ? ' armed' : ''}${dx ? '' : ' preview'}`}
                 style={{ opacity: stampOpacity }}
                 aria-hidden="true"
               >
@@ -506,20 +567,37 @@ export function Screen({
             {children}
             {(more || swipe?.hint) && (
               <div className="more" role="note">
-                {swipe?.hint ? (
+                {swipe?.stamps ? (
+                  // Which way is which, in the stamps' own colours.
+                  <span className="decide">
+                    {swipe.stamps.left && <span className="decide-left">‹ {swipe.stamps.left}</span>}
+                    <span className="decide-mid">{SWIPE_WORD}</span>
+                    {swipe.stamps.right && <span className="decide-right">{swipe.stamps.right} ›</span>}
+                  </span>
+                ) : swipe?.hint ? (
                   swipe.hint
                 ) : (
                   <>
-                    <span className="more-label">TAP TO CONTINUE</span>
-                    <span className="more-arrow" aria-hidden="true">
-                      {swipeable ? '›' : '▼'}
+                    {swipeable && (
+                      <span className="more-arrow left" aria-hidden="true">
+                        ‹
+                      </span>
+                    )}
+                    <span className="more-label">
+                      {swipeable ? `${TAP_WORD} OR ${SWIPE_WORD} TO CONTINUE` : `${TAP_WORD} TO CONTINUE`}
                     </span>
+                    {!swipeable && (
+                      <span className="more-arrow" aria-hidden="true">
+                        ›
+                      </span>
+                    )}
                   </>
                 )}
               </div>
             )}
           </div>
         </div>
+        )}
         {ghost}
       </div>
     </div>

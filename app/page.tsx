@@ -9,6 +9,7 @@ import {
   Progress,
   Screen,
   useTypewriter,
+  SWIPE_WORD,
   type Swipe,
   type SwipeDir,
 } from '@/components/Terminal';
@@ -291,9 +292,19 @@ export default function Home() {
     if (stale()) return false;
     baseRef.current = count();
     setSwitching(false);
-    // A card that waits for a tap can be thrown instead, either way.
+    // A card that waits for a tap can be thrown instead. One rule for every
+    // card that is only read: left moves on, as a page turns or a stories
+    // reel advances; right goes back, where there is a back. A decision card
+    // brings its own: right is yes, left is no — the dating-app grammar,
+    // which is the one place the swipe is meant to be noticed.
     if (o.swipe) setSwipe(o.swipe);
-    else if (o.advance) setSwipe({ left: () => advanceBy('left'), right: () => advanceBy('right') });
+    else if (o.advance) {
+      const back = o.back;
+      setSwipe({
+        left: () => advanceBy('left'),
+        right: back ? () => back() : undefined,
+      });
+    }
     o.onShown?.();
 
     if (o.advance) {
@@ -355,7 +366,7 @@ export default function Home() {
                   actRef.current('decline');
                 },
                 stamps: { right: 'ACCEPT', left: 'DECLINE' },
-                hint: '‹ DECLINE    SWIPE    ACCEPT ›',
+                hint: `‹ DECLINE    ${SWIPE_WORD}    ACCEPT ›`,
               }
             : undefined,
           onShown: () => {
@@ -908,15 +919,31 @@ export default function Home() {
       BLANK,
       L(`CONFIRM  ${typed.toUpperCase()}`),
       BLANK,
-      { spans: [{ t: '[ CONFIRM ]', act: 'email-confirm', cls: 'cta' }] },
+      // The swipe is the answer; these are for whoever cannot or will not.
       {
         spans: [
-          { t: 'OR ', cls: 'dim' },
-          { t: '[ RETYPE ]', act: 'email-retype' },
+          { t: '[ CONFIRM ]', act: 'email-confirm', cls: 'quiet' },
+          { t: '  OR ', cls: 'dim' },
+          { t: '[ RETYPE ]', act: 'email-retype', cls: 'quiet' },
         ],
       },
     ]);
     setPhase('emailConfirm');
+    // Right sends it, as right says yes on the decision card. Left keeps
+    // the card and puts the prompt back, so it springs back rather than
+    // flying off.
+    setSwipe({
+      right: () => {
+        exitRef.current = 'right';
+        actRef.current('email-confirm');
+      },
+      left: () => {
+        actRef.current('email-retype');
+        return false;
+      },
+      stamps: { right: 'CONFIRM', left: 'RETYPE' },
+      hint: `‹ RETYPE    ${SWIPE_WORD}    CONFIRM ›`,
+    });
   }
 
   /** The address is confirmed; send it and move on. */
@@ -929,7 +956,9 @@ export default function Home() {
       email: typed,
     });
     if (res?.result !== 'ok') {
-      // Nothing is burned by a failed address — keep them on the prompt.
+      // Nothing is burned by a failed address — keep them on the prompt. The
+      // card may have been thrown to confirm, so it is dealt back first.
+      await showCard(emailPrompt(cfgNow()), { input: true, flash: false });
       await typeLines(FAULT_LINES);
       setPhase('email');
       return;
@@ -1344,12 +1373,14 @@ export default function Home() {
     if (act === 'email-confirm' && phase === 'emailConfirm') {
       // Off the confirm step at once, so a second tap cannot send it twice.
       // A failed send puts them back on the prompt.
+      setSwipe(null);
       setPhase('end');
       await sendEmail();
       return;
     }
     if (act === 'email-retype' && phase === 'emailConfirm') {
       // The prompt is still on the card; only the confirmation goes.
+      setSwipe(null);
       truncate(baseRef.current);
       setPhase('email');
       return;

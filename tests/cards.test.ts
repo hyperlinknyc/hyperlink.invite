@@ -4,7 +4,9 @@
 //     agreed: KEEP READING and the (NEXT STEPS) footers deleted, rule 5 moved
 //     onto the decline confirmation, the address wording for ticketholders,
 //     and the demo banner taken off the cards (the screen's amber outline and
-//     a pinned banner mark the sandbox instead). Everything else is checked
+//     a pinned banner mark the sandbox instead), and the two buttons put on
+//     one line (the warning on the next) now the swipe is the answer and the buttons are
+//     the quiet way in. Everything else is checked
 //     against tests/fixtures/copy-before.json, taken from the builders as
 //     they stood before the split.
 //  2. A card fits a phone. Cards are counted in rows at a 360px screen's
@@ -49,13 +51,19 @@ const ADDRESS_SWAPS: [string, string][] = [
 /** The old copy with exactly the agreed changes applied. */
 function agreed(old: string[], tickets: boolean): string[] {
   const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS]);
-  return words(old)
+  const out = words(old)
     .filter((t) => !gone.has(t))
     .map((t) => {
       if (!tickets) return t;
       const swap = ADDRESS_SWAPS.find(([from]) => from === t);
       return swap ? swap[1] : t;
     });
+  const accept = out.indexOf('[ACCEPT]');
+  if (accept >= 0 && out[accept + 1]?.startsWith('OR [DECLINE]')) {
+    const rest = out[accept + 1].slice('OR [DECLINE]'.length).trim();
+    out.splice(accept, 2, '[ACCEPT] OR [DECLINE]', rest);
+  }
+  return out;
 }
 
 for (const [key, s] of Object.entries(SETTINGS)) {
