@@ -44,6 +44,8 @@ type Settings = {
   bar: string;
   igHandle: string;
   igUrl: string;
+  address: string;
+  addressAt: string;
   ticketUrl: string;
   /** Dollars while it is in the form, cents everywhere else — see toForm. */
   ticketPrice: number | string;
@@ -152,6 +154,8 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
   { key: 'bar', label: 'BAR       ', hint: 'e.g. BYOB or OPEN BAR — "BAR: …"' },
   { key: 'igHandle', label: 'IG HANDLE ', hint: 'e.g. @hyperlink_nyc' },
   { key: 'igUrl', label: 'IG URL    ', hint: 'https://instagram.com/...' },
+  { key: 'address', label: 'ADDRESS   ', hint: 'the real one. never shown early' },
+  { key: 'addressAt', label: 'ADDR DROP ', hint: '2026-08-22T18:00 — blank = sealed' },
   { key: 'ticketUrl', label: 'TICKET URL', hint: 'blank = no ticket step' },
   { key: 'ticketPrice', label: 'TICKET $  ', hint: 'dollars — 20 or 20.00. 0 = free' },
   { key: 'startsAt', label: 'CAL START ', hint: '2026-08-22T21:00 (NY time)' },

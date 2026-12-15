@@ -1,6 +1,9 @@
 import { q } from './db';
 import { generateCode } from './codes';
 import { WORLD_DEMO, WORLD_LIVE } from './defaults';
+import { getSettings } from './settings';
+import { ticketsOn } from './tickets';
+import { nyLocalToUtc } from './ical';
 import {
   CHAIN_PALETTE,
   chainColor,
@@ -1176,4 +1179,56 @@ export async function codeByToken(token: string): Promise<string | null> {
 export async function tokenForCode(code: string): Promise<string | null> {
   const rows = await q(`SELECT url_token FROM codes WHERE code = $1`, [code]);
   return rows.length ? ((rows[0].url_token as string | null) ?? null) : null;
+}
+
+/** What a node is allowed to know about where the party is. */
+export type AddressState =
+  | { state: 'invalid' }
+  | { state: 'sealed' }
+  | { state: 'early'; at: string }
+  | { state: 'unpaid' }
+  | { state: 'open'; address: string };
+
+/**
+ * The address, for a code that has earned it.
+ *
+ * Four gates, in order of what they protect. The code must have accepted —
+ * holding an unused invitation is not the same as being on the list. There
+ * must be an address and a time to release it, or there is nothing to tell.
+ * The time must have passed. And where a ticket is being sold, it must have
+ * been paid for: this is the one thing the money actually buys, which is also
+ * what makes an unpaid seat resolve itself instead of waiting to be revoked
+ * by hand.
+ *
+ * Every refusal says which gate stopped it, because a guest who is early and
+ * a guest who has not paid need to do different things, and a page that
+ * cannot tell them apart sends both to Instagram.
+ */
+export async function addressFor(code: string): Promise<AddressState> {
+  const [rows, settings] = await Promise.all([
+    q(
+      `SELECT status, ticket_status FROM codes WHERE code = $1`,
+      [code]
+    ),
+    getSettings(),
+  ]);
+
+  if (!rows.length || rows[0].status !== 'accepted') return { state: 'invalid' };
+  if (!settings.address.trim() || !settings.addressAt.trim()) {
+    return { state: 'sealed' };
+  }
+
+  const at = nyLocalToUtc(settings.addressAt);
+  if (!at || at.getTime() > Date.now()) {
+    return { state: 'early', at: settings.addressAt };
+  }
+
+  if (
+    ticketsOn(settings.ticketUrl, settings.ticketPrice) &&
+    rows[0].ticket_status !== 'paid'
+  ) {
+    return { state: 'unpaid' };
+  }
+
+  return { state: 'open', address: settings.address };
 }

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { q } from '../lib/db';
+import { updateSettings } from '../lib/settings';
 import { WORLD_LIVE } from '../lib/defaults';
 import {
   INVITES_PER_GUEST,
@@ -22,6 +23,7 @@ import {
   expireStaleCodes,
   flagUnpaidNodes,
   markTicketPaid,
+  addressFor,
 } from '../lib/invites';
 import {
   reset,
@@ -609,4 +611,70 @@ test('a paid seat is never flagged', async () => {
   assert.equal(await flagUnpaidNodes(), 0);
   const rows = await q(`SELECT ticket_status FROM codes WHERE code = $1`, [code]);
   assert.equal(rows[0].ticket_status, 'paid');
+});
+
+// ── the address ──────────────────────────────────────────────────────
+
+const PAST = '2020-01-01T18:00';
+const FUTURE = '2099-01-01T18:00';
+
+/** Put the settings back so one test cannot leak into the next. */
+async function setAddress(address: string, at: string, ticketUrl = '') {
+  const res = await updateSettings({ address, addressAt: at, ticketUrl });
+  assert.equal(res.ok, true, 'updateSettings refused');
+}
+
+test('an unused invitation never gets the address', async () => {
+  await reset(40);
+  await setAddress('1 INGRAHAM ST', PAST);
+  const { invites } = await guest();
+  assert.deepEqual(await addressFor(invites[0].code), { state: 'invalid' });
+});
+
+test('a declined code never gets the address', async () => {
+  await reset(40);
+  await setAddress('1 INGRAHAM ST', PAST);
+  const { invites } = await guest();
+  await declineInvite(invites[0].code);
+  assert.deepEqual(await addressFor(invites[0].code), { state: 'invalid' });
+});
+
+test('an accepted guest gets it once the time has passed', async () => {
+  await reset(40);
+  await setAddress('1 INGRAHAM ST', PAST);
+  const { code } = await guest();
+  assert.deepEqual(await addressFor(code), {
+    state: 'open',
+    address: '1 INGRAHAM ST',
+  });
+});
+
+test('before the drop, an accepted guest is told when, not where', async () => {
+  await reset(40);
+  await setAddress('1 INGRAHAM ST', FUTURE);
+  const { code } = await guest();
+  const res = await addressFor(code);
+  assert.equal(res.state, 'early');
+  assert.equal('address' in res, false, 'the address must not travel');
+});
+
+test('with nothing written down yet it is sealed, not open', async () => {
+  await reset(40);
+  await setAddress('', '');
+  const { code } = await guest();
+  assert.deepEqual(await addressFor(code), { state: 'sealed' });
+});
+
+test('where a ticket is sold, an unpaid seat does not get the address', async () => {
+  await reset(40);
+  await setAddress('1 INGRAHAM ST', PAST, 'https://example.com/tickets');
+  const { code } = await guest();
+  assert.deepEqual(await addressFor(code), { state: 'unpaid' });
+
+  await markTicketPaid(code, 'pi_test_paid');
+  assert.deepEqual(await addressFor(code), {
+    state: 'open',
+    address: '1 INGRAHAM ST',
+  });
+  await setAddress('', '');
 });

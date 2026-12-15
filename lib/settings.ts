@@ -10,6 +10,8 @@ export type Settings = {
   bar: string;
   igHandle: string;
   igUrl: string;
+  address: string;
+  addressAt: string;
   ticketUrl: string;
   /** In cents. `cover` is the copy; this is the charge. */
   ticketPrice: number;
@@ -28,6 +30,8 @@ export const SETTING_FIELDS = [
   'bar',
   'igHandle',
   'igUrl',
+  'address',
+  'addressAt',
   'ticketUrl',
   'startsAt',
   'endsAt',
@@ -36,7 +40,8 @@ export const SETTING_FIELDS = [
 export async function getSettings(): Promise<Settings> {
   const rows = await q(
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
-            s.ig_handle, s.ig_url, s.ticket_url, s.ticket_price,
+            s.ig_handle, s.ig_url, s.address, s.address_at,
+            s.ticket_url, s.ticket_price,
             s.starts_at, s.ends_at,
             (SELECT capacity FROM event_state WHERE id = $1) AS capacity,
             (SELECT capacity FROM event_state WHERE id = $2) AS demo_capacity
@@ -53,6 +58,8 @@ export async function getSettings(): Promise<Settings> {
     bar: String(r.bar ?? ''),
     igHandle: String(r.ig_handle ?? ''),
     igUrl: String(r.ig_url ?? ''),
+    address: String(r.address ?? ''),
+    addressAt: String(r.address_at ?? ''),
     ticketUrl: String(r.ticket_url ?? ''),
     ticketPrice: Number(r.ticket_price ?? 0),
     startsAt: String(r.starts_at ?? ''),
@@ -71,6 +78,8 @@ const COLUMN: Record<string, string> = {
   bar: 'bar',
   igHandle: 'ig_handle',
   igUrl: 'ig_url',
+  address: 'address',
+  addressAt: 'address_at',
   ticketUrl: 'ticket_url',
   startsAt: 'starts_at',
   endsAt: 'ends_at',
@@ -91,6 +100,19 @@ export async function updateSettings(
     const text = String(v).trim();
     // Blank clears it and turns the ticket step off, so it cannot go through
     // the non-empty check below. Validated as a URL only when there is one.
+    // Both may be blank: no address written yet, or written and not released.
+    if (key === 'address') {
+      if (text.length > 300) return { ok: false, error: 'address is too long' };
+      await q(`UPDATE settings SET ${COLUMN[key]} = $1 WHERE id = 1`, [text]);
+      continue;
+    }
+    if (key === 'addressAt') {
+      if (text && !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(text)) {
+        return { ok: false, error: 'addressAt must look like 2026-08-22T18:00' };
+      }
+      await q(`UPDATE settings SET ${COLUMN[key]} = $1 WHERE id = 1`, [text]);
+      continue;
+    }
     if (key === 'ticketUrl') {
       if (text && !/^https?:\/\//i.test(text)) {
         return { ok: false, error: 'ticketUrl must start with http:// or https://' };
