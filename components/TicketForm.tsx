@@ -72,7 +72,7 @@ const APPEARANCE = {
   },
 };
 
-function Inner({ code, onPaid, onMessage }: Omit<Props, 'email'>) {
+function Inner({ code, email, onPaid, onMessage }: Props) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -113,7 +113,16 @@ function Inner({ code, onPaid, onMessage }: Omit<Props, 'email'>) {
 
   return (
     <div>
-      <PaymentElement options={{ layout: 'tabs' }} />
+      <PaymentElement
+        options={{
+          layout: 'tabs',
+          // Belongs here, not on the Elements provider — that takes
+          // clientSecret, appearance, fonts and locale, and silently ignores
+          // anything else, which is why the address the guest typed two steps
+          // ago was not coming through.
+          ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
+        }}
+      />
       <button
         type="button"
         onClick={pay}
@@ -191,15 +200,8 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
   }, [code, onPaid, onMessage]);
 
   const options = useMemo(
-    () =>
-      clientSecret
-        ? {
-            clientSecret,
-            appearance: APPEARANCE,
-            ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
-          }
-        : null,
-    [clientSecret, email]
+    () => (clientSecret ? { clientSecret, appearance: APPEARANCE } : null),
+    [clientSecret]
   );
 
   // Never nothing. A blank space under "CARD DETAILS BELOW" is the one state
@@ -220,7 +222,7 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
 
   return (
     <Elements stripe={getStripe()} options={options}>
-      <Inner code={code} onPaid={onPaid} onMessage={onMessage} />
+      <Inner code={code} email={email} onPaid={onPaid} onMessage={onMessage} />
     </Elements>
   );
 }
