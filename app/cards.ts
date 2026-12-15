@@ -393,7 +393,7 @@ export function ticketLines(s: Settings): Line[] {
     BLANK,
     L(`  COVER: ${s.cover || FALLBACK.cover}`),
     BLANK,
-    L('THE ADDRESS COMES WITH THE TICKET.'),
+    L('THE ADDRESS IS FOR TICKETHOLDERS.'),
     L('NOTHING ELSE UNLOCKS IT.', 'warn'),
     BLANK,
     ...(linkOut
@@ -461,13 +461,15 @@ export function addressLines(a: { state: string; address?: string; at?: string }
   ];
 }
 
-export function revealLines(
-  spotsRemaining: number,
-  capacity: number,
-  s: Settings,
-  demo: boolean,
-  invitedName?: string | null
-): Line[] {
+/**
+ * The invitation, as the cards it is read in. One screen used to carry all of
+ * this, about forty lines that scrolled past before [ACCEPT]; nothing in it
+ * changed, it was only cut where a reader would draw breath.
+ *
+ * Card 3: the invitation itself. The event block is fenced off with rules so
+ * edition, date and place are the brightest lines on the card.
+ */
+export function invitationLines(s: Settings, invitedName?: string | null): Line[] {
   return [
     L('KEY ACCEPTED, DECRYPTING INVITATION ...', 'dim'),
     BLANK,
@@ -480,84 +482,85 @@ export function revealLines(
           BLANK,
         ]
       : []),
-    ...(demo ? DEMO_BANNER : []),
-    /* The event details are the one thing a guest actually needs to carry
-       away, and they were rendering at the same weight as the surrounding
-       machine chatter. Fenced off with rules, and the two lines nobody needs
-       to read twice dropped to `dim`, so edition, date and place are the
-       brightest lines on the screen. Colour cannot do this job here — `warn`
-       is danger only and `cta` belongs to Instagram. */
+    /* `warn` is danger only and `cta` belongs to Instagram, so weight comes
+       from the rules and from dimming everything around them. */
     RULE,
     L(`${EVENT_NAME} — ${s.edition}`),
     // What the night is, in two beats: how it travels, then how it feels.
-    // Kept under the 38-character column limit.
     L("A PARTY YOU CAN'T SEARCH FOR"),
     L('LOSE THE SIGNAL. FOLLOW THE SOUND.'),
-    // Both halves can be blank while a date is still being settled; joining
-    // them unconditionally would render a bare " // ".
+    // Both halves can be blank while a date is still being settled.
     ...dateLine(s),
     L(s.hood),
     RULE,
+  ];
+}
+
+/** Card 4: the door terms, then what the next minute holds. */
+export function planLines(spotsRemaining: number, capacity: number, s: Settings): Line[] {
+  return [
     L(`COVER: ${s.cover || FALLBACK.cover} // BAR: ${s.bar || FALLBACK.bar}`, 'dim'),
     L(`CAPACITY: ${capacity} // SPOTS OPEN: ${spotsRemaining}`, 'dim'),
     L('DJ + ADDRESS: REVEALED ON INSTAGRAM', 'dim'),
     BLANK,
     ...agendaLines(spotsRemaining === 1, !!s.tickets),
-    BLANK,
-    L('KEEP READING', 'dim'),
-    BLANK,
-    /* Punctuation rule for this block, because it was unreadable without one:
-       every sentence ends in a full stop, and a line without one is a
-       sentence still in progress that the next line finishes. Previously the
-       stops fell wherever a line happened to end — "BRING TWO PEOPLE" with
-       no stop, "A FEW DAYS AFTER" with no stop, then a new sentence starting
-       mid-indent — so there was no way to tell a wrapped line from a new
-       thought, and the em dashes spanning three lines made it worse. No
-       sentence here may end anywhere but the end of its last line. */
+  ];
+}
+
+/*
+ * Punctuation rule for the rules, because they were unreadable without one:
+ * every sentence ends in a full stop, and a line without one is a sentence
+ * still in progress that the next line finishes. Hand-broken to stay under
+ * the column: a soft-wrapped line drops to column 0 and loses its indent.
+ * Keep every line here at 38 characters or fewer.
+ */
+
+/** Card 5: what the code is, and what accepting it gives you. */
+export function rules12Lines(): Line[] {
+  return [
     L('THE RULES:'),
     L('1. THIS CODE ADMITS YOU. ONLY YOU.'),
-    // Two invites now, not one. "PICK THE ONE YOU WANT BESIDE YOU" was left
-    // over from the single-invite flow and contradicted the line above it.
     L('2. ACCEPT, AND YOU GET TWO INVITES.'),
     L('   NAME THE TWO YOU WANT BESIDE YOU,'),
     L('   THEN SEND BOTH CODES STRAIGHT'),
     L('   FROM YOUR PHONE.'),
-    // A term of entry, so it sits with the other terms rather than arriving
-    // as a surprise at the door. Body text, not warn — amber is danger only.
-    // Hand-broken to stay under the column: a soft-wrapped line drops to
-    // column 0 and loses its indent, which is how "ONLY," once escaped the
-    // margin. Keep every line here at 38 characters or fewer.
+  ];
+}
+
+/**
+ * Card 5b: the terms of the door. Both sit above [ACCEPT] on purpose: the tap
+ * is the acceptance, so anything we intend to hold someone to at the door has
+ * to have been on screen before it. Body text, not warn — amber is danger only.
+ */
+export function rules34Lines(): Line[] {
+  return [
     L('3. PHONE CAMERAS SEALED AT THE DOOR.'),
     L('   WE SHOOT ON DISPOSABLES.'),
     L("   THE PHOTOS GO UP ON HYPERLINK'S"),
     L('   INSTAGRAM STORIES, A FEW DAYS'),
     L('   AFTER THE PARTY.'),
     L('   NOT INTO IT? LET THE DOOR KNOW.'),
-    // Sits inside the numbered terms rather than on a screen of its own: the
-    // [ACCEPT] tap is the acceptance, so anything we intend to hold someone
-    // to at the door has to be above that tap, not after it.
     L('4. RESPECT THE SPACE AND EACH OTHER.'),
     L('   RACISM, SEXISM, HOMOPHOBIA AND'),
     L('   TRANSPHOBIA GET YOU REMOVED.'),
     L('   NO WARNING, NO REFUND.'),
-    L('5. DECLINE, AND THIS CODE DIES.', 'warn'),
-    // "PERMANENTLY" keeps its beat as a one-word sentence; as the tail of an
-    // em-dash clause broken across three lines it just read as a fragment.
-    L('   PERMANENTLY. IT WILL NEVER OPEN', 'warn'),
-    L('   AGAIN, FOR YOU OR FOR ANYONE.', 'warn'),
-    L('   YOUR SPOT GOES BACK IN THE POOL.', 'warn'),
-    BLANK,
+  ];
+}
+
+/**
+ * Card 6: the decision, and nothing else to read past to reach it. What
+ * declining costs is spelled out on the confirmation, where it is needed.
+ */
+export function acceptLines(): Line[] {
+  return [
     L('THE CHAIN IS THE GUEST LIST.'),
     L('YOU ARE HOLDING A LINK.'),
-    // A norm, not a rule, so it sits outside the numbered block. The pair is
-    // deliberate: one line retires the job, the other retires performing for
-    // the room. Matched construction so it reads as a single statement.
+    // A norm, not a rule, so it sits outside the numbered block. Matched
+    // construction so the pair reads as a single statement.
     L('NOBODY CARES WHAT YOU DO OUT THERE'),
     L('NOBODY CARES WHAT YOU DO IN HERE.'),
     BLANK,
-    // Two taps, no typing. This is a yes or no, and making someone raise a
-    // keyboard to spell ACCEPT was the one place the terminal's conceit cost
-    // the guest something. Stacked rather than side by side so neither is a
+    // Two taps, no typing. Stacked rather than side by side so neither is a
     // mis-tap away from the other on a phone.
     { spans: [{ t: '[ACCEPT]', act: 'accept', cls: 'cta' }] },
     {
@@ -574,6 +577,10 @@ export const CONFIRM_DECLINE: Line[] = [
   BLANK,
   L('FINAL WARNING.', 'warn'),
   L('DECLINING KILLS THIS CODE — PERMANENTLY', 'warn'),
+  // What used to be rule 5, moved to where it is actually decided.
+  L('IT WILL NEVER OPEN AGAIN,', 'warn'),
+  L('FOR YOU OR FOR ANYONE.', 'warn'),
+  L('YOUR SPOT GOES BACK IN THE POOL.', 'warn'),
   L('THERE IS NO SECOND INVITATION.'),
   BLANK,
   // The way out comes first and keeps the button, so the easy tap is the
@@ -612,9 +619,9 @@ export const DECLINED_LINES: Line[] = [
  */
 export function namePromptLines(
   cfg: Settings,
-  invitedName?: string | null,
-  finalSeat = false
+  invitedName?: string | null
 ): Line[] {
+  // No "(NEXT STEPS: …)" footer: the progress strip already says it.
   return [
     BLANK,
     // The one moment the terminal drops its register. Everything up to here
@@ -637,14 +644,6 @@ export function namePromptLines(
           L('FIRST AND LAST', 'dim'),
           L('THIS IS THE NAME ON THE LIST', 'dim'),
           L('NOTHING ELSE IS.', 'dim'),
-        ]),
-    BLANK,
-    // The final seat has nobody to invite, so their one next step is Instagram.
-    ...(finalSeat
-      ? [L('(NEXT STEP: FOLLOW US ON INSTAGRAM)', 'dim')]
-      : [
-          L('(NEXT STEPS: INVITE TWO PEOPLE, THEN', 'dim'),
-          L(' FOLLOW US ON INSTAGRAM)', 'dim'),
         ]),
     BLANK,
   ];
@@ -674,8 +673,12 @@ export function instagramNote(cfg: Settings): Line[] {
     L('REQUEST TO FOLLOW AND WE LET YOU IN'),
     L('FOLLOWING IS MANDATORY.'),
     L('THE ADDRESS IS THE ONLY THING WE'),
-    L('HOLD BACK — WE POST IT THERE, SEEN'),
-    L('ONLY BY PEOPLE WE APPROVED'),
+    // With a ticket on sale the story is seen by ticketholders only, which is
+    // what lets the ticket card say nothing else unlocks it. Both places tell
+    // the same story; the follow requests are approved against the paid list.
+    ...(cfg.tickets
+      ? [L('HOLD BACK — WE POST IT THERE FOR'), L('APPROVED TICKETHOLDERS ONLY.')]
+      : [L('HOLD BACK — WE POST IT THERE, SEEN'), L('ONLY BY PEOPLE WE APPROVED')]),
     L('IT DROPS 48 HOURS BEFORE.'),
     ...(mailBackup
       ? [L('STORY FIRST, EMAIL AFTER.', 'dim')]
@@ -834,19 +837,16 @@ export function inviteStep(inv: Invite, total: number): Line[] {
   ];
 }
 
-export function payoffLines(s: Session, restored = false, animateChain = false): Line[] {
-  // A restored session carries the latest copy the node gave it.
-  const cfg = s.settings ?? FALLBACK;
-  const head: Line[] = [
-    ...(s.demo ? DEMO_BANNER : []),
-    ...(restored
-      ? [
-          L('SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
-          BLANK,
-          L(`YOU ARE ALREADY IN THE CHAIN, ${s.name}.`),
-        ]
-      : [L(`${s.name} — LOGGED.`)]),
-  ];
+export function payoffLines(s: Session, restored = false): Line[] {
+  // The demo world is marked by the screen's amber outline now, not by a
+  // banner typed into every card.
+  const head: Line[] = restored
+    ? [
+        L('SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
+        BLANK,
+        L(`YOU ARE ALREADY IN THE CHAIN, ${s.name}.`),
+      ]
+    : [L(`${s.name} — LOGGED.`)];
 
   // Occupancy, not the chain position. `position` never reuses a number, so
   // once anyone is removed it runs ahead of how full the room actually is —
@@ -863,6 +863,7 @@ export function payoffLines(s: Session, restored = false, animateChain = false):
   // No invitations minted means they took the last seat and the chain ends
   // with them. Keyed off the slot list, not the old single childCode, which
   // is absent on every new session and would send everyone down this branch.
+  // The rest of their closing is finalDoneLines and the cards after it.
   if (s.invites.length === 0) {
     return [
       ...head,
@@ -870,20 +871,6 @@ export function payoffLines(s: Session, restored = false, animateChain = false):
       L('YOU TOOK THE FINAL SPOT.', 'warn'),
       L('THE CHAIN ENDS WITH YOU'),
       L('NO FURTHER INVITATIONS EXIST.'),
-      BLANK,
-      // Repeated on the screen guests come back to.
-      L('PHONE CAMERAS SEALED AT THE DOOR.'),
-      L('WE SHOOT ON DISPOSABLES — STORIES LATER'),
-      BLANK,
-      ...closingDetails(cfg),
-      ...calendarLink(cfg),
-      // The mark and chain name come before the Instagram link, never after;
-      // the Instagram explainer follows the link.
-      ...signOff(s.chain, animateChain),
-      ...instagramLink(cfg),
-      BLANK,
-      ...instagramNote(cfg),
-      BLANK,
     ];
   }
 
@@ -894,14 +881,13 @@ export function payoffLines(s: Session, restored = false, animateChain = false):
     (i) => i.status !== 'unused' || i.invitedName
   );
   const lead: Line[] = touched
-    ? [L('YOUR INVITATIONS STAND AS FOLLOWS.'), BLANK]
+    ? [L('YOUR INVITATIONS STAND AS FOLLOWS.'), BLANK, ...inviteSummary(s.invites)]
     : [
         L('YOU ARE NOW A LINK IN THE CHAIN'),
         L(`YOU ARE OWED ${countWord(n)} INVITATIONS.`),
         BLANK,
         L('ONE CODE EACH. ONE PERSON EACH.'),
         L('WE WILL DO THEM ONE AT A TIME.'),
-        BLANK,
       ];
   return [...head, ...seat, ...lead];
 }
@@ -922,63 +908,80 @@ export function sentLines(invitedName: string, slot?: number): Line[] {
   ];
 }
 
-/**
- * Everything after the send. Held back until they have actually tapped it,
- * so the screen carries one instruction at a time — and so the Instagram
- * link, the only thing here that leaves the page, comes last.
+/*
+ * Everything after the send, as the last cards. Held back until they have
+ * actually sent, so each card carries one thing — and so the Instagram link,
+ * the only thing here that leaves the page, comes last of all.
+ *
+ *   doneLines       card 13  what they have done, and when the night is
+ *   signOff         card 14  the mark settling on the chain's colour
+ *   instagramLines  card 15  the follow, and why it matters
+ *
+ * A bought ticket confirms itself on the ticket card (paidLines), before any
+ * of these, so card 13 stays one screen.
  */
-/**
- * The last screen, which doubles as the payment confirmation when a ticket was
- * bought. One screen rather than two: everything a confirmation owes a guest —
- * what they paid for, when it is, the calendar file, where the address comes
- * from — was already here, and a second screen would have repeated it.
- */
-export function afterSendLines(
-  cfg: Settings,
-  chain?: ChainColor | null,
-  animateChain = false,
-  hold?: number,
-  paid?: { position?: number; email?: string }
-): Line[] {
+
+/** The reminder both closing paths carry. A guest reaches exactly one of
+ *  them, so it still shows once each. */
+const CAMERA_LINES: Line[] = [
+  L('PHONE CAMERAS SEALED AT THE DOOR.'),
+  L('WE SHOOT ON DISPOSABLES — STORIES LATER'),
+];
+
+/** Card 13. */
+export function doneLines(cfg: Settings): Line[] {
   return [
-    BLANK,
-    ...(paid
-      ? [
-          L('> PAYMENT CONFIRMED', 'dim'),
-          BLANK,
-          ...(paid.position
-            ? [L(`  NODE #${String(paid.position).padStart(3, '0')} · CONFIRMED`)]
-            : []),
-          BLANK,
-        ]
-      : []),
     L('BOTH INVITATIONS ARE OUT.'),
     L('THAT IS EVERY ONE YOU GET.'),
     BLANK,
-    // Same reminder on the other closing path. A guest reaches exactly one of
-    // these two, so it still shows once each.
-    L('PHONE CAMERAS SEALED AT THE DOOR.'),
-    L('WE SHOOT ON DISPOSABLES — STORIES LATER'),
+    ...CAMERA_LINES,
     BLANK,
     ...closingDetails(cfg),
     ...calendarLink(cfg),
-    // The mark and chain name come before the Instagram link, never after;
-      // the Instagram explainer follows the link.
-    ...signOff(chain, animateChain, hold),
-    ...instagramLink(cfg),
+  ];
+}
+
+/** Card 13 for the final seat, who had nobody to send. */
+export function finalDoneLines(cfg: Settings): Line[] {
+  return [...CAMERA_LINES, BLANK, ...closingDetails(cfg), ...calendarLink(cfg)];
+}
+
+/**
+ * The ticket card once the charge has settled. Last line dim: the address is
+ * the thing worth fixing a typo over, and this is the last moment doing so is
+ * free.
+ */
+export function paidLines(paid: { position?: number; email?: string }): Line[] {
+  return [
+    L('> PAYMENT CONFIRMED', 'dim'),
     BLANK,
-    ...instagramNote(cfg),
-    BLANK,
-    // Last, and dim: the address is the thing worth fixing a typo over, and
-    // this is the last moment doing so is free.
-    ...(paid?.email
+    ...(paid.position
+      ? [L(`  NODE #${String(paid.position).padStart(3, '0')} · CONFIRMED`), BLANK]
+      : []),
+    ...(paid.email
       ? [
           L(`CONFIRMATION SENT TO ${paid.email.toUpperCase()}`, 'dim'),
           L('CHECK YOUR SPAM FOLDER.', 'dim'),
-          BLANK,
         ]
       : []),
   ];
+}
+
+/** Card 15. The link, then what following is for. */
+export function instagramLines(cfg: Settings): Line[] {
+  return [...instagramLink(cfg), BLANK, ...instagramNote(cfg)];
+}
+
+/** Leading and trailing blanks are the old log's paragraph breaks; a card
+ *  has edges instead, so they go. Waits and the logo are kept. */
+export function trimBlank(lines: Line[]): Line[] {
+  const empty = (l: Line) =>
+    !l.logo && !l.wait && l.spans.every((sp) => sp.t === '');
+  let a = 0;
+  let b = lines.length;
+  while (a < b && empty(lines[a])) a++;
+  while (b > a && empty(lines[b - 1])) b--;
+  return lines.slice(a, b);
 }
 
 /**

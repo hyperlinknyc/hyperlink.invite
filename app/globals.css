@@ -454,3 +454,77 @@ a.cta:active {
     flex: 0 1 auto;
   }
 }
+
+/* ── cards ─────────────────────────────────────────────────────────
+   Each step is its own card. Between two: a brief phosphor flash, the old
+   card fades out, the screen clears, the new one fades in and types. Only
+   the card fades — the progress strip stays put, and the hidden input sits
+   outside the card so nothing ever hides or remounts it (that is what keeps
+   the iOS keyboard). */
+
+.log {
+  /* Sideways moves are ours, for swipe-back; the browser keeps vertical. */
+  touch-action: pan-y;
+}
+
+.card {
+  animation: card-in 250ms ease-out both;
+  transition: opacity 150ms ease-in;
+}
+.card.out {
+  opacity: 0;
+}
+@keyframes card-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--green);
+  opacity: 0;
+  mix-blend-mode: screen;
+  z-index: 3;
+}
+.flash.on {
+  opacity: 0.14;
+}
+.crt.flashing .card {
+  filter: brightness(1.7);
+}
+
+/* Done reading: a tap moves on. */
+.more {
+  color: var(--green);
+  text-shadow: 0 0 6px rgba(62, 230, 62, 0.6);
+  margin-top: 0.75em;
+  animation: blink 1.06s steps(1) infinite;
+}
+
+.back {
+  margin-bottom: 0.75em;
+}
+
+/* The sandbox. A faint amber edge round every card, so a demo pass is never
+   mistaken for the real list, and the banner pinned on the first cards. */
+.crt.demo {
+  box-shadow: inset 0 0 0 1px rgba(255, 179, 64, 0.45),
+    inset 0 0 18px rgba(255, 179, 64, 0.08);
+}
+.banner {
+  flex: none;
+  padding: 8px 16px 0 calc(16px + env(safe-area-inset-left));
+  color: var(--amber);
+  font-size: 0.85em;
+}
+.banner + .log {
+  padding-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card { animation: none; transition: none; }
+  .flash { display: none; }
+  .more { animation: none; }
+}

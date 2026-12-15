@@ -28,7 +28,13 @@ import {
   nodeRevealLines,
   ticketLines,
   addressLines,
-  revealLines,
+  invitationLines,
+  planLines,
+  rules12Lines,
+  rules34Lines,
+  acceptLines,
+  DEMO_BANNER,
+  trimBlank,
   CONFIRM_DECLINE,
   DECLINED_LINES,
   namePromptLines,
@@ -38,7 +44,11 @@ import {
   inviteStep,
   payoffLines,
   sentLines,
-  afterSendLines,
+  doneLines,
+  finalDoneLines,
+  paidLines,
+  signOff,
+  instagramLines,
   type Settings,
   type Invite,
   type Session,
@@ -48,6 +58,8 @@ import {
 
 // Pause before the keyboard rises on its own, so the prompt can be read first.
 const KEYBOARD_DELAY_MS = 1000;
+/** How long the Trace card holds before the invitation comes in. */
+const TRACE_MS = 1200;
 
 type Phase =
   | 'boot'
@@ -66,7 +78,8 @@ type Phase =
 
 
 export default function Home() {
-  const { done, current, busy, typeLines, print, skip } = useTypewriter();
+  const { done, current, busy, cardId, typeLines, print, skip, clear, truncate, count } =
+    useTypewriter();
   const [phase, setPhaseState] = useState<Phase>('boot');
   const phaseRef = useRef<Phase>('boot');
   const setPhase = (p: Phase) => {
@@ -117,10 +130,7 @@ export default function Home() {
   // it, so what the payoff needs has to survive the phase change.
   // Held between typing an address and confirming it.
   const pendingEmailRef = useRef('');
-  const payoffRef = useRef<{ animate: boolean; minted: Invite[] }>({
-    animate: false,
-    minted: [],
-  });
+  const payoffRef = useRef<{ minted: Invite[] }>({ minted: [] });
   const denialsRef = useRef(0);
   const submittingRef = useRef(false);
   // The same guard, but as state, because it has to reach the render: while a
@@ -142,6 +152,170 @@ export default function Home() {
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
   const last4Ref = useRef('');
+
+  // ── cards ──────────────────────────────────────────────────────
+  //
+  // Each step is its own card: the screen clears, flashes, fades in, types,
+  // and waits. Everything in the flow below still decides WHAT to show; this
+  // is only HOW it reaches the screen, so the flow keeps its order, its calls
+  // and its phases exactly.
+  /** A card has finished typing and a tap moves on (the ▼). */
+  const [more, setMore] = useState(false);
+  /** Between cards: no input line may draw while one card fades into the next. */
+  const [switching, setSwitching] = useState(false);
+  /** The card on screen ends in a typed answer. The phase alone cannot say
+   *  so: it is set as a step's card finishes, and during the Trace card and
+   *  the invitation the phase is still the code prompt's. */
+  const [inputCard, setInputCard] = useState(false);
+  const [fading, setFading] = useState(false);
+  const [flash, setFlash] = useState(false);
+  /** The back control, on the cards that have one. */
+  const [backFn, setBackFn] = useState<(() => void) | null>(null);
+  /** The sandbox: amber outline throughout, banner on the first cards. */
+  const [demoWorld, setDemoWorld] = useState(false);
+  const [banner, setBanner] = useState(false);
+  /** Resolves the card that is waiting on a tap. */
+  const tapRef = useRef<(() => void) | null>(null);
+  /** Bumped by every card, so a card overtaken mid-transition stands down. */
+  const cardSeqRef = useRef(0);
+  const shownRef = useRef(false);
+  /** How many lines the card's own copy takes. Echoes and errors print below
+   *  it and are dropped at the next attempt, so a card never piles up. */
+  const baseRef = useRef(0);
+
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+  /**
+   * Wait for the tap that moves on, or for `ms` if given (the Trace card is
+   * the one card that moves by itself). A newer card replacing this one
+   * leaves the wait unresolved, which is what stands it down.
+   */
+  function waitTap(ms?: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      const go = () => {
+        if (tapRef.current !== go) return;
+        if (t) clearTimeout(t);
+        tapRef.current = null;
+        setMore(false);
+        resolve();
+      };
+      tapRef.current = go;
+      if (ms) t = setTimeout(go, ms);
+      else setMore(true);
+    });
+  }
+
+  type CardOpts = {
+    /** 'tap': ▼ and wait. 'auto': move on by itself (Trace). Otherwise the
+     *  card ends in an input or an action, which moves things on itself. */
+    advance?: 'tap' | 'auto';
+    /** The card ends in a typed answer: leave the keyboard where it is. */
+    input?: boolean;
+    /** Already read once: print it whole, and skip the flash. */
+    instant?: boolean;
+    /** A change of state within one step (naming → sending): no flash. */
+    flash?: boolean;
+    back?: () => void;
+    /** Called once the copy is on screen, before any wait for a tap. */
+    onShown?: () => void;
+  };
+
+  /**
+   * Show one card. Resolves once it is on screen and, for a 'tap' card, once
+   * the guest has moved on. Resolves false if a newer card took over first —
+   * the caller then has nothing more to do.
+   */
+  async function showCard(lines: Line[], o: CardOpts = {}): Promise<boolean> {
+    const me = ++cardSeqRef.current;
+    const stale = () => cardSeqRef.current !== me;
+    tapRef.current = null;
+    setMore(false);
+    setBackFn(null);
+    setSwitching(true);
+
+    if (shownRef.current && !reducedMotion()) {
+      if (o.flash !== false && !o.instant) {
+        setFlash(true);
+        await sleep(80);
+        setFlash(false);
+        if (stale()) return false;
+      }
+      setFading(true);
+      await sleep(150);
+      if (stale()) return false;
+    }
+    shownRef.current = true;
+    clear();
+    setFading(false);
+    setInputCard(!!o.input);
+    // A card with nothing to type takes the keyboard away: iOS only closes
+    // one by blurring, and a keyboard left up hides the ▼ and the buttons.
+    // The tap that leaves the card takes focus back silently, so the next
+    // prompt can still raise it.
+    if (!o.input) inputRef.current?.blur();
+    if (o.back) {
+      const back = o.back;
+      setBackFn(() => back);
+    }
+
+    const body = trimBlank(lines);
+    if (o.instant) print(body);
+    else await typeLines(body);
+    if (stale()) return false;
+    baseRef.current = count();
+    setSwitching(false);
+    o.onShown?.();
+
+    if (o.advance) {
+      await waitTap(o.advance === 'auto' ? TRACE_MS : undefined);
+      if (stale()) return false;
+    }
+    return true;
+  }
+
+  /** Set once the guest has accepted or declined: there is no going back
+   *  into the invitation after that, even from a back tap already in flight. */
+  const deckClosedRef = useRef(false);
+  /** A returning guest who has seen the closing cards sees them again, but
+   *  after whatever they still have to do. */
+  const closingOwedRef = useRef(false);
+  /** The invitation board, once it has been on screen this visit. */
+  const summaryShownRef = useRef(false);
+  /** Where the invitations stand, held across the ticket for the Done card. */
+  const closingBoardRef = useRef<Line[]>([]);
+  /** Link-mode ticket: opened once, so the cards move on once. */
+  const ticketOpenedRef = useRef(false);
+
+  /**
+   * Cards 3–6, the only stretch with a way back. Nothing here calls the
+   * server or changes the step — the code has been checked already — so
+   * going back is only ever a redraw. Resolves the first time the last card
+   * (the decision) is on screen.
+   */
+  function runDeck(deck: Line[][], onCard?: (i: number) => void): Promise<void> {
+    deckClosedRef.current = false;
+    let seen = -1;
+    return new Promise<void>((reached) => {
+      const go = async (i: number) => {
+        if (deckClosedRef.current) return;
+        const last = i === deck.length - 1;
+        const instant = i <= seen;
+        onCard?.(i);
+        const ok = await showCard(deck[i], {
+          advance: last ? undefined : 'tap',
+          instant,
+          back: i > 0 ? () => void go(i - 1) : undefined,
+          onShown: () => {
+            seen = Math.max(seen, i);
+            if (last) reached();
+          },
+        });
+        if (ok && !last) void go(i + 1);
+      };
+      void go(0);
+    });
+  }
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://hyperlink.nyc';
@@ -166,18 +340,24 @@ export default function Home() {
           if (status?.settings) settingsRef.current = status.settings;
           const { CHAIN_PALETTE, chainColor } = await import('@/lib/config');
           const chain = chainColor(want.toUpperCase());
-          await typeLines([
+          const cfg = settingsRef.current;
+          const head = [
             L('*** CHAIN PREVIEW — DEV ONLY. ***', 'warn'),
             L('*** NO CODE WAS SPENT. ***', 'warn'),
-            ...(chain
-              ? // A short hold: the preview is for looking at colours, not reading.
-                afterSendLines(settingsRef.current, chain, !reducedMotion(), 1500)
-              : [
-                  BLANK,
-                  L(`NO CHAIN CALLED ${want.toUpperCase()}. TRY:`),
-                  ...CHAIN_PALETTE.map((c) => L(`  /?chainPreview=${c.name}`, 'dim')),
-                ]),
-          ]);
+            BLANK,
+          ];
+          if (chain) {
+            // A short hold: the preview is for looking at colours, not reading.
+            await showCard([...head, ...doneLines(cfg)], { advance: 'tap' });
+            await showCard(signOff(chain, !reducedMotion(), 1500), { advance: 'tap' });
+            await showCard(instagramLines(cfg));
+          } else {
+            await showCard([
+              ...head,
+              L(`NO CHAIN CALLED ${want.toUpperCase()}. TRY:`),
+              ...CHAIN_PALETTE.map((c) => L(`  /?chainPreview=${c.name}`, 'dim')),
+            ]);
+          }
           setPhase('end');
           return;
         }
@@ -276,25 +456,29 @@ export default function Home() {
         }
         saveSession();
 
-        // The final seat mints nothing, so its sign-off is the whole screen.
+        // The board they come back to, as one card: who they are, where the
+        // room stands, and where each invitation got to.
         const closed = saved.invites.length === 0;
-        const animate = closed || saved.inviteSent ? claimChainReveal() : false;
-        await typeLines(payoffLines(saved, true, closed ? animate : false));
+        summaryShownRef.current = saved.invites.some(
+          (i) => i.status !== 'unused' || !!i.invitedName
+        );
+        if (!(await showCard(payoffLines(saved, true), { advance: 'tap' }))) return;
 
+        // The final seat mints nothing, so the closing cards are all that
+        // is left for them.
         if (closed) {
+          await closingCards(saved.settings ?? FALLBACK, { final: true });
           setPhase('end');
           return;
         }
 
-        // Someone who already sent one has seen the closing screen. Print it
-        // again so a returning guest still has the date, the Instagram link
-        // and their chain — but above whatever they still have to do, so the
-        // live task is the thing nearest the input line.
+        // Someone who already sent one has seen the closing cards. They see
+        // them again — the date, their chain, the Instagram link — but after
+        // whatever they still have to do, so the live task comes first and
+        // the one link that leaves the page is still the last thing.
         if (saved.inviteSent) {
           revealedRef.current = true;
-          await typeLines(
-            afterSendLines(saved.settings ?? FALLBACK, saved.chain, animate)
-          );
+          closingOwedRef.current = true;
         }
         await presentStep();
         return;
@@ -304,17 +488,18 @@ export default function Home() {
       // gets validated on its own terms — that's what keeps demo codes usable
       // after the real party has filled, and a real code still hears 'full'.
       if (status?.full && !c) {
-        await typeLines(FULL_LINES);
+        await showCard(FULL_LINES);
         setPhase('end');
         return;
       }
 
       // No boot chatter: the first thing printed is the invitation itself. A
       // link already carries its code, so it just opens; otherwise ask for it.
-      await typeLines(
+      await showCard(
         c
           ? [L('OPENING YOUR INVITATION ...', 'dim')]
-          : accessPrompt(settingsRef.current)
+          : accessPrompt(settingsRef.current),
+        { input: true }
       );
       setPhase('code');
 
@@ -339,6 +524,8 @@ export default function Home() {
     submittingRef.current = true;
     setSubmitting(true);
     setInput('');
+    // The last attempt's echo and error go; the card's own copy stays.
+    truncate(baseRef.current);
     try {
       const p = phaseRef.current; // ref, not closure state — boot autofill calls this
       if (p === 'code') await submitCode(value);
@@ -365,7 +552,7 @@ export default function Home() {
     const res = await api('/api/code', { code: value, last4: last4Ref.current });
     if (res?.result === 'needname') {
       codeRef.current = normalize(value);
-      await typeLines(CLAIM_NAME_PROMPT);
+      await showCard(CLAIM_NAME_PROMPT, { input: true });
       setPhase('claimname');
     } else if (res?.result === 'wrongname') {
       await typeLines([
@@ -374,7 +561,7 @@ export default function Home() {
       ]);
     } else if (res?.result === 'needverify') {
       codeRef.current = normalize(value);
-      await typeLines(VERIFY_PROMPT);
+      await showCard(VERIFY_PROMPT, { input: true });
       setPhase('verify');
     } else if (res?.result === 'wrongphone') {
       await typeLines([
@@ -390,13 +577,14 @@ export default function Home() {
       await showInvitation(res);
       setPhase('decision');
     } else if (res?.result === 'yours') {
-      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
+      await showCard(addressLines(res.address ?? { state: 'sealed' }));
       setPhase('end');
     } else if (res?.result === 'dead') {
-      await typeLines(DEAD_LINES);
-      await typeLines(accessPrompt(settingsRef.current));
+      await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
+        input: true,
+      });
     } else if (res?.result === 'full') {
-      await typeLines(FULL_LINES);
+      await showCard(FULL_LINES);
       setPhase('end');
     } else if (res?.result === 'ratelimited') {
       await typeLines([
@@ -407,7 +595,8 @@ export default function Home() {
       await typeLines(FAULT_LINES);
     } else {
       const msg = DENIALS[Math.min(denialsRef.current++, DENIALS.length - 1)];
-      await typeLines([L(msg, 'warn'), ...accessPrompt(settingsRef.current)]);
+      // The prompt is still on the card above; only the refusal is new.
+      await typeLines([L(msg, 'warn')]);
     }
   }
 
@@ -432,7 +621,7 @@ export default function Home() {
       await showInvitation(res);
       setPhase('decision');
     } else if (res?.result === 'needname') {
-      await typeLines(CLAIM_NAME_PROMPT);
+      await showCard(CLAIM_NAME_PROMPT, { input: true });
       setPhase('claimname');
     } else if (res?.result === 'wrongphone' || res?.result === 'needverify') {
       last4Ref.current = '';
@@ -441,13 +630,15 @@ export default function Home() {
         L('THIS INVITATION BELONGS TO SOMEONE ELSE', 'dim'),
       ]);
     } else if (res?.result === 'yours') {
-      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
+      await showCard(addressLines(res.address ?? { state: 'sealed' }));
       setPhase('end');
     } else if (res?.result === 'dead') {
-      await typeLines(DEAD_LINES);
+      await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
+        input: true,
+      });
       setPhase('code');
     } else if (res?.result === 'full') {
-      await typeLines(FULL_LINES);
+      await showCard(FULL_LINES);
       setPhase('end');
     } else if (res?.result === 'ratelimited') {
       await typeLines([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
@@ -489,13 +680,15 @@ export default function Home() {
         L('IT WAS MEANT FOR SOMEONE ELSE', 'dim'),
       ]);
     } else if (res?.result === 'yours') {
-      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
+      await showCard(addressLines(res.address ?? { state: 'sealed' }));
       setPhase('end');
     } else if (res?.result === 'dead') {
-      await typeLines(DEAD_LINES);
+      await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
+        input: true,
+      });
       setPhase('code');
     } else if (res?.result === 'full') {
-      await typeLines(FULL_LINES);
+      await showCard(FULL_LINES);
       setPhase('end');
     } else if (res?.result === 'ratelimited') {
       await typeLines([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
@@ -509,14 +702,12 @@ export default function Home() {
     print([L(`> ${v}`, 'dim')]);
     if (['ACCEPT', 'A', 'YES', 'Y'].includes(v)) {
       goStep('name');
-      await typeLines(namePromptLines(
-          settingsRef.current,
-          invitedNameRef.current,
-          finalSeatRef.current
-        ));
+      await showCard(namePromptLines(settingsRef.current, invitedNameRef.current), {
+        input: true,
+      });
       setPhase('name');
     } else if (['DECLINE', 'D', 'NO', 'N'].includes(v)) {
-      await typeLines(CONFIRM_DECLINE);
+      await showCard(CONFIRM_DECLINE);
       setPhase('confirmDecline');
     } else {
       await typeLines([L('UNRECOGNIZED — ACCEPT OR DECLINE. THERE IS NO MAYBE.')]);
@@ -527,13 +718,14 @@ export default function Home() {
     const v = value.toUpperCase();
     print([L(`> ${v}`, 'dim')]);
     if (['ACCEPT', 'A', 'YES', 'Y'].includes(v)) {
-      await typeLines([L('RECONSIDERED. WISE.', 'dim')]);
       goStep('name');
-      await typeLines(namePromptLines(
-          settingsRef.current,
-          invitedNameRef.current,
-          finalSeatRef.current
-        ));
+      await showCard(
+        [
+          L('RECONSIDERED. WISE.', 'dim'),
+          ...namePromptLines(settingsRef.current, invitedNameRef.current),
+        ],
+        { input: true }
+      );
       setPhase('name');
       return;
     }
@@ -545,7 +737,7 @@ export default function Home() {
         return;
       }
       setProgress(null);
-      await typeLines(res?.result === 'declined' ? DECLINED_LINES : DEAD_LINES);
+      await showCard(res?.result === 'declined' ? DECLINED_LINES : DEAD_LINES);
       setPhase('end');
       return;
     }
@@ -613,12 +805,18 @@ export default function Home() {
     network?: number;
     lineage?: number[];
   }) {
-    await typeLines(
+    // The sandbox is marked from here on: an amber edge round every card,
+    // and the banner on the first two, where the guest is still deciding
+    // what this is.
+    setDemoWorld(!!res.demo);
+    setBanner(!!res.demo);
+    await showCard(
       nodeRevealLines(
         Array.isArray(res.lineage) ? res.lineage : [],
         Number(res.depth ?? 0),
         Number(res.network ?? 0)
-      )
+      ),
+      { advance: 'auto' }
     );
     // Resolved from the response rather than the ref: this prints the agenda,
     // and a demo code's agenda has a ticket step in it when the live room's
@@ -631,14 +829,15 @@ export default function Home() {
           ticketMode: settingsRef.current.demoTicketMode,
         }
       : settingsRef.current;
-    await typeLines(
-      revealLines(
-        res.spotsRemaining,
-        res.capacity,
-        cfg,
-        !!res.demo,
-        res.invitedName
-      )
+    await runDeck(
+      [
+        invitationLines(cfg, res.invitedName),
+        planLines(res.spotsRemaining, res.capacity, cfg),
+        rules12Lines(),
+        rules34Lines(),
+        acceptLines(),
+      ],
+      (i) => setBanner(!!res.demo && i === 0)
     );
   }
 
@@ -684,15 +883,19 @@ export default function Home() {
       return;
     }
     const sess = sessionRef.current;
-    const { animate, minted } = payoffRef.current;
-    if (sess) {
-      sess.email = typed;
-      saveSession();
-    }
+    const { minted } = payoffRef.current;
+    if (!sess) return;
+    sess.email = typed;
+    saveSession();
     goStep(minted.length === 0 ? 'follow' : 'invite');
-    if (sess) await typeLines(payoffLines(sess, false, animate));
-    if (minted.length === 0) setPhase('end');
-    else await presentStep();
+    if (!(await showCard(payoffLines(sess), { advance: 'tap' }))) return;
+    if (minted.length === 0) {
+      // The final seat: nobody to bring, so straight to the closing cards.
+      await closingCards(cfgNow(), { final: true });
+      setPhase('end');
+    } else {
+      await presentStep();
+    }
   }
 
   /**
@@ -711,14 +914,16 @@ export default function Home() {
     }
     await typeLines([L('CHECKING ...', 'dim')]);
     await api('/api/recover', { email: typed });
-    await typeLines([
-      BLANK,
-      L('IF THAT ADDRESS IS ON THE LIST,'),
-      L('THE WAY BACK IN IS ON ITS WAY.'),
-      L('CHECK YOUR SPAM FOLDER.', 'dim'),
-      BLANK,
-      ...accessPrompt(settingsRef.current),
-    ]);
+    await showCard(
+      [
+        L('IF THAT ADDRESS IS ON THE LIST,'),
+        L('THE WAY BACK IN IS ON ITS WAY.'),
+        L('CHECK YOUR SPAM FOLDER.', 'dim'),
+        BLANK,
+        ...accessPrompt(settingsRef.current),
+      ],
+      { input: true }
+    );
     setPhase('code');
   }
 
@@ -756,17 +961,19 @@ export default function Home() {
     messagesRef.current.set(slot, res.message ?? '');
     saveSession();
 
-    if (res.alreadyNamed) {
-      await typeLines([
-        L(`ALREADY ADDRESSED TO ${named.toUpperCase()}. THAT STANDS.`, 'warn'),
-      ]);
-    }
-
+    // Same card, next state: the naming prompt gives way to the send. No
+    // flash — this is still invite n, not a new step.
     setPhase('end');
-    await typeLines([
-      ...sentLines(named, slot),
-      ...inviteStep(inv, sess.invites.length),
-    ]);
+    await showCard(
+      [
+        ...(res.alreadyNamed
+          ? [L(`ALREADY ADDRESSED TO ${named.toUpperCase()}. THAT STANDS.`, 'warn')]
+          : []),
+        ...sentLines(named, slot),
+        ...inviteStep(inv, sess.invites.length),
+      ],
+      { flash: false }
+    );
   }
 
   /**
@@ -778,23 +985,32 @@ export default function Home() {
    *
    * With nothing left to do, this is where the closing screen comes from.
    */
-  async function presentStep(lead: Line[] = []) {
+  async function presentStep(lead: Line[] = [], o: { flash?: boolean } = {}) {
     const sess = sessionRef.current;
     if (!sess) return;
     const step = nextInvite(sess.invites, !!sess.full);
 
     if (!step) {
-      if (lead.length) await typeLines(lead);
-      if (sess.invites.length) {
-        await typeLines([
-          ...inviteSummary(sess.invites),
-          ...(sess.full
-            ? [L('THE ROOM SEALED — NOTHING LEFT TO SEND.', 'dim'), BLANK]
-            : []),
-        ]);
+      // Where every invitation got to belongs on the Done card, with the
+      // rest of what they have done — unless the board they came back to
+      // has just shown it.
+      const board: Line[] = [
+        ...(sess.invites.length && !summaryShownRef.current
+          ? inviteSummary(sess.invites)
+          : []),
+        ...(sess.invites.length && sess.full
+          ? [L('THE ROOM SEALED — NOTHING LEFT TO SEND.', 'dim'), BLANK]
+          : []),
+      ];
+      if (closingOwedRef.current) {
+        // A returning guest who has been through all this before.
+        closingOwedRef.current = false;
+        await closingCards(sess.settings ?? FALLBACK, { lead: [...lead, ...board] });
+        setPhase('end');
+        return;
       }
       // Not unconditional: the ticket step is still waiting on the guest.
-      const waiting = await revealAfterSend();
+      const waiting = await revealAfterSend(lead, board);
       if (!waiting) setPhase('end');
       return;
     }
@@ -806,11 +1022,10 @@ export default function Home() {
     } else {
       setPhase('end');
     }
-    await typeLines([
-      ...lead,
-      ...inviteSummary(sess.invites),
-      ...inviteStep(step, sess.invites.length),
-    ]);
+    await showCard([...lead, ...inviteStep(step, sess.invites.length)], {
+      input: naming,
+      flash: o.flash,
+    });
   }
 
   /**
@@ -851,20 +1066,42 @@ export default function Home() {
         inv.shared = true;
         sess.inviteSent = true;
         saveSession();
-        print([L(`INVITE ${slot} SENT.`, 'dim')]);
       } catch {
         // Dismissing the sheet lands here too, so stay neutral. Nothing is
         // marked sent, so the same invitation stays in front of them.
+        truncate(baseRef.current);
         print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
         return;
       }
+      // Said on the next card rather than this one, which is about to go.
+      await advance([L(`INVITE ${slot} SENT.`, 'dim'), BLANK]);
     } else {
       // No share sheet (desktop, some in-app browsers) — fall back to copy.
-      await copyInvitation(slot);
-      inv.shared = true;
-      sess.inviteSent = true;
-      saveSession();
+      await copyAndAdvance(slot);
     }
+  }
+
+  /**
+   * Copy one invitation and move on. If the clipboard refuses, the text is
+   * printed for them to send by hand — and the card then waits for a tap
+   * instead of moving on, or the text they need would be cleared away.
+   */
+  async function copyAndAdvance(slot: number) {
+    const sess = sessionRef.current;
+    const inv = sess?.invites.find((i) => i.slot === slot);
+    if (!sess || !inv) return;
+    const copied = await copyInvitation(slot);
+    if (!copied) return;
+    inv.shared = true;
+    sess.inviteSent = true;
+    saveSession();
+    if (copied.ok) {
+      await advance([...copied.lines, BLANK]);
+      return;
+    }
+    truncate(baseRef.current);
+    print(copied.lines);
+    await waitTap();
     await advance();
   }
 
@@ -877,14 +1114,16 @@ export default function Home() {
    * They get a one-line heads-up here so it is not a surprise, and the
    * closing screen prints in full whenever they come back.
    */
-  async function advance() {
+  async function advance(carry: Line[] = []) {
     const sess = sessionRef.current;
     if (!sess) return;
     const more = nextInvite(sess.invites, !!sess.full);
+    // The last one's "sent" needs no saying: the next card opens on the board
+    // that says so.
     await presentStep(
       more
         ? [
-            BLANK,
+            ...carry,
             L('ONE DOWN. ONE TO GO —', 'dim'),
             L('THEN INSTAGRAM, AND YOU ARE DONE.', 'dim'),
             BLANK,
@@ -903,20 +1142,24 @@ export default function Home() {
     if (res?.result === 'reissued') {
       sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
       saveSession();
-      await presentStep([
-        L(
-          res.alreadyLive
-            ? `INVITE ${slot} WAS ALREADY REPLACED.`
-            : `INVITE ${slot} REPLACED.`
-        ),
-        BLANK,
-      ]);
+      // Still this slot's card: the replacement swaps in without a flash.
+      await presentStep(
+        [
+          L(
+            res.alreadyLive
+              ? `INVITE ${slot} WAS ALREADY REPLACED.`
+              : `INVITE ${slot} REPLACED.`
+          ),
+          BLANK,
+        ],
+        { flash: false }
+      );
       return;
     }
     if (res?.result === 'full') {
       sess.full = true;
       saveSession();
-      await presentStep([L('THE ROOM SEALED BEFORE YOU COULD REFILL IT.', 'warn')]);
+      await presentStep([L('THE ROOM SEALED BEFORE YOU COULD REFILL IT.', 'warn'), BLANK]);
       return;
     }
     if (res?.result === 'notdeclined') {
@@ -980,29 +1223,28 @@ export default function Home() {
         chain: res.chain ?? null,
       };
       sessionRef.current = session;
-      const animate = minted.length ? false : claimChainReveal();
       saveSession();
       // The address is asked for before the reveal prints rather than after:
       // it holds the payoff back by one prompt, and it leaves the sign-off
       // path below untouched — the final seat still closes out in payoffLines.
-      payoffRef.current = { animate, minted };
+      payoffRef.current = { minted };
       goStep('email');
-      await typeLines(emailPrompt(cfgNow()));
+      await showCard(emailPrompt(cfgNow()), { input: true });
       setPhase('email');
     } else if (res?.result === 'full') {
       setProgress(null);
-      await typeLines([
+      await showCard([
         L('THE LAST SPOT WAS TAKEN', 'warn'),
         L('WHILE YOU HESITATED.', 'warn'),
         ...FULL_LINES,
       ]);
       setPhase('end');
     } else if (res?.result === 'yours') {
-      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
+      await showCard(addressLines(res.address ?? { state: 'sealed' }));
       setPhase('end');
     } else if (res?.result === 'dead') {
       setProgress(null);
-      await typeLines(DEAD_LINES);
+      await showCard(DEAD_LINES);
       setPhase('end');
     } else if (res?.result === 'badname') {
       await typeLines([L('GIVE ME SOMETHING TO PUT ON THE LIST', 'warn')]);
@@ -1042,20 +1284,26 @@ export default function Home() {
       // gesture — focusing here is silent (inputMode is still 'none') and
       // the keyboard comes up when that flips to 'text' for the prompt.
       inputRef.current?.focus({ preventScroll: true });
+      // No way back into the invitation once it is answered.
+      deckClosedRef.current = true;
       submit('ACCEPT');
       return;
     }
     if (act === 'email-confirm' && phase === 'emailConfirm') {
+      // Off the confirm step at once, so a second tap cannot send it twice.
+      // A failed send puts them back on the prompt.
+      setPhase('end');
       await sendEmail();
       return;
     }
     if (act === 'email-retype' && phase === 'emailConfirm') {
-      await typeLines(emailPrompt(cfgNow()));
+      // The prompt is still on the card; only the confirmation goes.
+      truncate(baseRef.current);
       setPhase('email');
       return;
     }
     if (act === 'recover' && phase === 'code') {
-      await typeLines(RECOVER_PROMPT);
+      await showCard(RECOVER_PROMPT, { input: true });
       setPhase('recover');
       return;
     }
@@ -1066,12 +1314,22 @@ export default function Home() {
       // Stripe export. Saying otherwise on screen would be a guess.
       if (s.ticketMode === 'link' && s.ticketUrl) {
         window.open(s.ticketUrl, '_blank', 'noopener,noreferrer');
-        print([L('TICKET PAGE OPENED IN A NEW TAB', 'dim')]);
       }
-      await closingScreen();
+      // A second tap reopens the page — a tab closed by mistake — but the
+      // cards only move on once.
+      if (ticketOpenedRef.current) return;
+      ticketOpenedRef.current = true;
+      if (s.ticketMode === 'link' && s.ticketUrl) {
+        print([L('TICKET PAGE OPENED IN A NEW TAB', 'dim')]);
+        // They are in another tab now. This card waits for them to come
+        // back and tap, rather than moving on while nobody is looking.
+        await waitTap();
+      }
+      await closingScreen(closingBoardRef.current);
       return;
     }
     if (act === 'decline' && phase === 'decision') {
+      deckClosedRef.current = true;
       submit('DECLINE');
       return;
     }
@@ -1089,20 +1347,19 @@ export default function Home() {
     // an iPhone's address book, but the sheet hands the message to Messages
     // or WhatsApp where the user picks the person from their real contacts.
     // It needs a user gesture, so it runs directly off this tap.
+    //
+    // Focus goes back to the hidden input first, still inside the tap: the
+    // button would otherwise keep it, and the next invitation's prompt could
+    // not raise the keyboard without another tap. It is silent — the input
+    // asks for no keyboard until that prompt is up.
     if (verb === 'share') {
+      inputRef.current?.focus({ preventScroll: true });
       await shareInvite(slot);
       return;
     }
     if (verb === 'copy') {
-      await copyInvitation(slot);
-      const sess = sessionRef.current;
-      if (sess) {
-        const inv = sess.invites.find((i) => i.slot === slot);
-        if (inv) inv.shared = true;
-        sess.inviteSent = true;
-        saveSession();
-      }
-      await advance();
+      inputRef.current?.focus({ preventScroll: true });
+      await copyAndAdvance(slot);
       return;
     }
     if (verb === 'reissue') {
@@ -1123,21 +1380,25 @@ export default function Home() {
    * could mount — the copy promised a form that the phase had already ruled
    * out.
    */
-  async function revealAfterSend(): Promise<boolean> {
+  async function revealAfterSend(lead: Line[] = [], board: Line[] = []): Promise<boolean> {
     if (revealedRef.current) return false;
     revealedRef.current = true;
     // The ticket comes between sending and the sign-off: after the invitations
     // because a forwarded code is worth more than a card, and before the
-    // closing screen because the chain colour settles there — paying is what
+    // closing cards because the chain colour settles there — paying is what
     // the colour is on the far side of.
     if (sessionRef.current?.ticketPaid) paidRef.current = true;
     if (cfgNow().tickets && !paidRef.current) {
+      // The board waits for the Done card; the ticket card is about paying.
+      closingBoardRef.current = board;
       goStep('ticket');
-      await typeLines(ticketLines(cfgNow()));
+      await showCard([...lead, ...ticketLines(cfgNow())]);
+      // After the card is up, not before: the form lives inside the card, and
+      // mounting it on the card that is leaving would start it twice.
       setPhase('ticket');
       return true;
     }
-    await closingScreen();
+    await closingScreen([...lead, ...board]);
     return false;
   }
 
@@ -1146,7 +1407,9 @@ export default function Home() {
    *
    * Guarded, because both the browser's confirmation and the webhook can
    * report it and the screen must only move on once. The phase drops to 'end'
-   * first so the card form unmounts before the sign-off prints over it.
+   * first so the card form unmounts. The confirmation is the ticket card's
+   * own last state — what they paid for, and where the receipt went — and a
+   * tap moves on to the closing cards.
    */
   async function onTicketPaid() {
     if (paidRef.current) return;
@@ -1157,47 +1420,69 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
-    print([L('PAYMENT CONFIRMED', 'dim')]);
-    await closingScreen();
-  }
-
-  /** The Instagram requirement, the date and the sign-off that settles the
-   *  chain colour. Reached once the ticket step is done with, or straight away
-   *  when nothing is being sold. */
-  async function closingScreen() {
-    goStep('follow');
-    const animate = claimChainReveal();
-    const sess = sessionRef.current;
-    await typeLines(
-      afterSendLines(
-        settingsRef.current,
-        sess?.chain,
-        animate,
-        undefined,
-        sess?.ticketPaid
-          ? { position: sess.seat ?? sess.position, email: sess.email }
-          : undefined
-      )
+    const ok = await showCard(
+      paidLines({ position: sess?.seat ?? sess?.position, email: sess?.email }),
+      { advance: 'tap', flash: false }
     );
+    if (ok) await closingScreen(closingBoardRef.current);
   }
 
-  /** Clipboard, with the raw text printed on screen if that is refused too. */
-  async function copyInvitation(slot: number) {
+  /** The closing cards, for a first-time guest. Reached once the ticket step
+   *  is done with, or straight away when nothing is being sold. */
+  async function closingScreen(lead: Line[] = []) {
+    goStep('follow');
+    await closingCards(cfgNow(), { lead });
+  }
+
+  /**
+   * Cards 13–15: what they have done and when the night is; the mark
+   * settling on their chain's colour; then Instagram, last, because it is
+   * the one thing here that leaves the page. The reveal is claimed only as
+   * its card comes up, so a guest who leaves on the Done card still gets to
+   * see the colour travel when they come back.
+   */
+  async function closingCards(
+    cfg: Settings,
+    o: { lead?: Line[]; final?: boolean } = {}
+  ): Promise<void> {
+    const done = o.final ? finalDoneLines(cfg) : doneLines(cfg);
+    if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return;
+    const animate = claimChainReveal();
+    // The ▼ only appears once the label has typed, and the label waits for
+    // the mark to settle — so this card cannot be left before the colour has
+    // been seen.
+    if (!(await showCard(signOff(sessionRef.current?.chain, animate), { advance: 'tap' }))) {
+      return;
+    }
+    await showCard(instagramLines(cfg));
+  }
+
+  /** Clipboard, with the raw text to send by hand if that is refused. */
+  async function copyInvitation(
+    slot: number
+  ): Promise<{ ok: boolean; lines: Line[] } | null> {
     const text = messagesRef.current.get(slot);
-    if (!text) return;
+    if (!text) return null;
     try {
       await navigator.clipboard.writeText(text);
-      print([L('COPIED — PASTE IT INTO A MESSAGE TO THEM', 'dim')]);
+      return { ok: true, lines: [L('COPIED — PASTE IT INTO A MESSAGE TO THEM', 'dim')] };
     } catch {
-      print([
-        L('CLIPBOARD REFUSED — SEND THIS BY HAND:', 'warn'),
-        ...text.split('\n').map((line) => L(line, 'dim')),
-      ]);
+      return {
+        ok: false,
+        lines: [
+          L('CLIPBOARD REFUSED — SEND THIS BY HAND:', 'warn'),
+          ...text.split('\n').map((line) => L(line, 'dim')),
+        ],
+      };
     }
   }
 
   const awaiting =
     !busy &&
+    // Nor while one card gives way to the next, nor on a card that is not
+    // asking for anything.
+    !switching &&
+    inputCard &&
     // Nothing is drawn, and no keystroke is accepted, while a submit is in
     // flight. Clearing the value is not enough on iOS: committing the line
     // can fire one more change event after the clear, which puts what they
@@ -1318,42 +1603,19 @@ export default function Home() {
       onAct={onAct}
       freeze={phase === 'ticket'}
       onSubmit={awaiting ? () => submit(input) : undefined}
-      onTap={() => {
-        skip();
-        // The ghost input sits at the end of the log, so focusing it is also a
-        // request to scroll it into view — which is the whole log's height
-        // away. preventScroll keeps the keyboard behaviour without the jump.
-        //
-        // Skipped outright once a form is on screen: a click lands on a card
-        // field and bubbles up to here, and taking focus back would pull the
-        // caret out of the field the guest just clicked into. Neither of these
-        // phases has another typed prompt coming, so nothing needs the focus.
-        if (phase === 'ticket' || phase === 'end') return;
-        inputRef.current?.focus({ preventScroll: true });
-      }}
-    >
-      {/* The card form, only while the ticket step is live and only when the
-          sale is happening here rather than on the seller's own page. */}
-      {/* The same condition ticketLines branches on, not a stricter one. It
-          tested for 'embedded' exactly while the copy tested for "not link",
-          so any state where the mode was missing or stale printed CARD DETAILS
-          BELOW and then rendered nothing at all. Mounting it on the looser
-          test means the worst case is a form that says why it cannot open,
-          which is a thing a guest can act on. */}
-      {phase === 'ticket' && cfgNow().ticketMode !== 'link' ? (
-        <div style={{ margin: '4px 0 28px' }}>
-          <TicketForm
-            code={codeRef.current}
-            email={sessionRef.current?.email ?? null}
-            onPaid={onTicketPaid}
-            onMessage={(t) => print([L(t, 'warn')])}
-          />
-        </div>
-      ) : null}
-
-      {/* Always mounted so focus (and the open keyboard) survives between
-          prompts; typing is ignored while the terminal is busy. */}
-      <input
+      cardId={cardId}
+      more={more}
+      onBack={backFn}
+      fading={fading}
+      flash={flash}
+      demo={demoWorld}
+      banner={banner ? DEMO_BANNER.slice(0, 2) : null}
+      ghost={
+        // Always mounted so focus (and the open keyboard) survives between
+        // prompts and between cards; typing is ignored while the terminal is
+        // busy. Passed separately so it sits outside the card, which fades
+        // and remounts.
+        <input
           ref={inputRef}
           className="ghost"
           value={awaiting ? input : ''}
@@ -1395,6 +1657,52 @@ export default function Home() {
           enterKeyHint="go"
           aria-label={phase}
         />
+      }
+      onTap={() => {
+        // Still typing: the first tap shows the whole card.
+        if (busy) {
+          skip();
+          return;
+        }
+        // Finished and waiting: the next tap moves on. Focus is taken back
+        // inside the tap, silently, so a prompt on the next card can raise
+        // the keyboard without asking for a tap of its own.
+        if (tapRef.current) {
+          if (phase !== 'ticket') inputRef.current?.focus({ preventScroll: true });
+          tapRef.current();
+          return;
+        }
+        // The ghost input sits at the end of the log, so focusing it is also a
+        // request to scroll it into view — which is the whole log's height
+        // away. preventScroll keeps the keyboard behaviour without the jump.
+        //
+        // Skipped outright once a form is on screen: a click lands on a card
+        // field and bubbles up to here, and taking focus back would pull the
+        // caret out of the field the guest just clicked into. Neither of these
+        // phases has another typed prompt coming, so nothing needs the focus.
+        if (phase === 'ticket' || phase === 'end') return;
+        inputRef.current?.focus({ preventScroll: true });
+      }}
+    >
+      {/* The card form, only while the ticket step is live and only when the
+          sale is happening here rather than on the seller's own page. */}
+      {/* The same condition ticketLines branches on, not a stricter one. It
+          tested for 'embedded' exactly while the copy tested for "not link",
+          so any state where the mode was missing or stale printed CARD DETAILS
+          BELOW and then rendered nothing at all. Mounting it on the looser
+          test means the worst case is a form that says why it cannot open,
+          which is a thing a guest can act on. */}
+      {phase === 'ticket' && cfgNow().ticketMode !== 'link' ? (
+        <div style={{ margin: '4px 0 28px' }}>
+          <TicketForm
+            code={codeRef.current}
+            email={sessionRef.current?.email ?? null}
+            onPaid={onTicketPaid}
+            onMessage={(t) => print([L(t, 'warn')])}
+          />
+        </div>
+      ) : null}
+
     </Screen>
     </>
   );

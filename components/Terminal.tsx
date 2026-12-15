@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Logo } from './Logo';
 
 import { BLANK, GLITCH_LOGO, L, LOGO, type Line, type Progress, type Span } from './lines';
@@ -38,15 +38,28 @@ function ProgressStrip({ step, total }: Progress) {
 }
 
 export function useTypewriter() {
-  const [done, setDone] = useState<Line[]>([]);
+  const [done, setDoneState] = useState<Line[]>([]);
   const [current, setCurrent] = useState<{ line: Line; n: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Bumped by clear(). The Screen keys the card on it, so a new card is a
+   *  fresh mount — its fade-in plays, and nothing (a logo mid-animation
+   *  included) carries over from the card before. */
+  const [cardId, setCardId] = useState(0);
   const skipRef = useRef(false);
+  /** Which card a typing loop belongs to. A loop whose card has been cleared
+   *  stops where it is rather than typing onto the next one. */
+  const genRef = useRef(0);
+  /** `done` as of the last update, readable outside a render. */
+  const doneRef = useRef<Line[]>([]);
+
+  const setDone = useCallback((next: (d: Line[]) => Line[]) => {
+    doneRef.current = next(doneRef.current);
+    setDoneState(doneRef.current);
+  }, []);
 
   const sleep = (ms: number) =>
     new Promise<void>((r) => setTimeout(r, ms));
 
-  /** Append lines with a typewriter reveal. Resolves when finished. */
   /**
    * Pacing. Characters land quickly — the reveal should feel like a machine
    * printing, not like waiting on someone to type. The rhythm comes instead
@@ -58,10 +71,15 @@ export function useTypewriter() {
   const LINE_PAUSE_MS = 22; // between lines inside a paragraph
   const PARA_PAUSE_MS = 480; // at a blank line: one paragraph, one breath
 
+  /** Append lines with a typewriter reveal. Resolves when finished, or as
+   *  soon as the card it was typing onto has been cleared. */
   const typeLines = useCallback(async (lines: Line[]) => {
+    const gen = genRef.current;
+    const stale = () => genRef.current !== gen;
     setBusy(true);
     skipRef.current = false;
     for (const line of lines) {
+      if (stale()) return;
       if (line.wait) {
         await line.wait;
         continue;
@@ -69,11 +87,12 @@ export function useTypewriter() {
       const total = line.spans.reduce((a, s) => a + s.t.length, 0);
       if (total > 0 && !skipRef.current) {
         for (let n = 1; n <= total; n++) {
-          if (skipRef.current) break;
+          if (skipRef.current || stale()) break;
           setCurrent({ line, n });
           await sleep(CHAR_MS + Math.random() * CHAR_JITTER_MS);
         }
       }
+      if (stale()) return;
       setCurrent(null);
       setDone((d) => [...d, line]);
       if (!skipRef.current) {
@@ -81,17 +100,36 @@ export function useTypewriter() {
         await sleep(total === 0 ? PARA_PAUSE_MS : LINE_PAUSE_MS);
       }
     }
-    setBusy(false);
-  }, []);
+    if (!stale()) setBusy(false);
+  }, [setDone]);
 
   /** Append lines instantly (no animation). */
-  const print = useCallback((lines: Line[]) => setDone((d) => [...d, ...lines]), []);
+  const print = useCallback(
+    (lines: Line[]) => setDone((d) => [...d, ...lines]),
+    [setDone]
+  );
   /** Fast-forward the current batch (tap-to-skip). */
   const skip = useCallback(() => {
     skipRef.current = true;
   }, []);
+  /** Empty the screen for the next card, stopping anything still typing. */
+  const clear = useCallback(() => {
+    genRef.current++;
+    skipRef.current = false;
+    setDone(() => []);
+    setCurrent(null);
+    setBusy(false);
+    setCardId((c) => c + 1);
+  }, [setDone]);
+  /** Drop everything after the first n lines of this card. */
+  const truncate = useCallback(
+    (n: number) => setDone((d) => (d.length > n ? d.slice(0, n) : d)),
+    [setDone]
+  );
+  /** How many lines the card holds right now. */
+  const count = useCallback(() => doneRef.current.length, []);
 
-  return { done, current, busy, typeLines, print, skip };
+  return { done, current, busy, cardId, typeLines, print, skip, clear, truncate, count };
 }
 
 function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
@@ -158,9 +196,18 @@ function LineView({
   );
 }
 
+/** Moving further than this between press and release is a drag, not a tap. */
+const TAP_SLOP_PX = 10;
+/** A swipe right this far, and mostly sideways, goes back a card. */
+const SWIPE_PX = 60;
+/** Swipes that start this close to the left edge belong to the browser: iOS
+ *  Safari and Instagram's webview both take them as back or close. */
+const EDGE_PX = 24;
+
 export function Screen({
   done,
   current,
+  cardId,
   inputLine,
   hint,
   progress,
@@ -168,10 +215,19 @@ export function Screen({
   onTap,
   onSubmit,
   children,
+  ghost,
   freeze = false,
+  more = false,
+  onBack,
+  fading = false,
+  flash = false,
+  demo = false,
+  banner,
 }: {
   done: Line[];
   current: { line: Line; n: number } | null;
+  /** Changes once per card. Keys the card, so each one mounts fresh. */
+  cardId: number;
   /** When non-null, render an input line: prompt + typed value + cursor. */
   inputLine: { prompt: string; value: string } | null;
   /** Shown under the input line when the guest may not realise they can type. */
@@ -183,126 +239,56 @@ export function Screen({
   /** Tapped confirm. iOS numeric keypads have no return key, so a visible
    *  control is the only way to submit a phone number or the last-4 code. */
   onSubmit?: () => void;
+  /** Rendered inside the card, after its lines: the ticket form. */
   children?: React.ReactNode;
-  /** Stop following the output. Set while a form is on screen: the guest is
-   *  filling something in, not reading, and anything that changes the log's
-   *  height — a payment iframe loading its tabs, a validation message — would
-   *  otherwise pull the view to the bottom mid-keystroke. */
+  /** The hidden input. Rendered outside the card on purpose: the card is
+   *  keyed and faded, and the input must never be remounted or hidden, or
+   *  iOS takes the keyboard away. */
+  ghost?: React.ReactNode;
+  /** Stop scrolling the view for the guest. Set while a form is on screen:
+   *  the guest is filling something in, and a payment iframe loading its
+   *  tabs must not pull the view about mid-keystroke. */
   freeze?: boolean;
+  /** The card has finished and a tap moves on: show the ▼. */
+  more?: boolean;
+  /** Present only on the cards that can go back. */
+  onBack?: (() => void) | null;
+  /** The card is on its way out. */
+  fading?: boolean;
+  /** The brief phosphor flash between cards. */
+  flash?: boolean;
+  /** The sandbox: an amber outline round every card. */
+  demo?: boolean;
+  /** Lines pinned under the progress strip, outside the card. */
+  banner?: Line[] | null;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
-  // ── following the output, without fighting the reader ─────────────
-  //
-  // Three things can move this log: the copy printing, the guest dragging,
-  // and iOS carrying that drag on as momentum after the finger is gone. The
-  // first must never fight the other two, which is the whole problem here —
-  // writing scrollTop on every printed character while a flick is still
-  // settling is what reads as glitchy.
-  //
-  // So auto-scroll is suppressed for as long as the guest is touching the
-  // screen OR the view is still moving under them, and only resumes once
-  // scrolling has been quiet for a moment. Then the decision is made once,
-  // from where they actually ended up: at the bottom, follow again; anywhere
-  // above it, leave them there.
-  const stickRef = useRef(true);
-  /** A finger is on the screen. */
-  const holdRef = useRef(false);
-  /** The scroll event we are about to cause ourselves — not the guest. */
-  const selfScrollRef = useRef(false);
-  /** The view is moving under the guest: a drag, or momentum after it. */
-  const movingRef = useRef(false);
-  const idleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** How long the view must be still before we call the scroll finished. */
-  const SETTLE_MS = 180;
-  /**
-   * Within this far of the end counts as "at the bottom", and following
-   * resumes. Deliberately about one line rather than four: anything looser
-   * and letting go while reading your way down the last stretch hands the
-   * view back and pulls you the rest of the way, which is the yank this
-   * whole arrangement exists to avoid. Land on the end and it follows; stop
-   * short of it and you keep the view.
-   */
-  const AT_END_PX = 24;
+  // ── scrolling ──────────────────────────────────────────────────────
+  //
+  // The log used to follow every printed character, with a good deal of care
+  // not to fight a guest dragging or a flick still settling. A card is short
+  // and starts from an empty screen, so none of that is needed now: each card
+  // opens at the top, and the only time the view moves on its own is to keep
+  // the line being typed into visible — once the prompt is up, as they type,
+  // and when the keyboard changes the height of the screen.
+  const freezeRef = useRef(freeze);
+  freezeRef.current = freeze;
+  const inputRef = useRef(inputLine);
+  inputRef.current = inputLine;
 
-  const follow = () => {
+  const showInput = () => {
     const el = logRef.current;
-    if (!el) return;
-    if (freeze) return;
-    if (!stickRef.current || holdRef.current || movingRef.current) return;
-    // Already there: assigning anyway is a redundant write every character,
-    // and on iOS a redundant write mid-settle is visible as a stutter.
+    if (!el || freezeRef.current || !inputRef.current) return;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
-    selfScrollRef.current = true;
     el.scrollTop = el.scrollHeight;
   };
 
-  /** Scrolling has stopped. Decide once, from where they actually are. */
-  const settle = () => {
-    idleRef.current = null;
-    movingRef.current = false;
-    const el = logRef.current;
-    if (el) {
-      stickRef.current =
-        el.scrollHeight - el.scrollTop - el.clientHeight < AT_END_PX;
-    }
-    follow();
-  };
+  useLayoutEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = 0;
+  }, [cardId]);
 
-  const waitForStillness = () => {
-    if (idleRef.current) clearTimeout(idleRef.current);
-    idleRef.current = setTimeout(settle, SETTLE_MS);
-  };
-
-  const onScroll = () => {
-    // Our own catch-up scroll is not the guest moving the view.
-    if (selfScrollRef.current) {
-      selfScrollRef.current = false;
-      return;
-    }
-    movingRef.current = true;
-    waitForStillness();
-  };
-
-  // Typing means they are back in the conversation, so follow again.
-  useEffect(() => {
-    stickRef.current = true;
-  }, [inputLine?.value]);
-
-  // Leaving a form hands the view back, but from wherever the guest left it
-  // rather than snapping to the end.
-  useEffect(() => {
-    if (freeze) stickRef.current = false;
-  }, [freeze]);
-
-  useEffect(() => () => {
-    if (idleRef.current) clearTimeout(idleRef.current);
-  }, []);
-
-  // ── holding still to read ──────────────────────────────────────────
-  // A finger resting on the screen is someone reading, so the output stops
-  // moving under them until it lifts — and then until whatever they flicked
-  // has come to rest, rather than snatching the view back mid-momentum.
-  const pressAtRef = useRef(0);
-  const longPressRef = useRef(false);
-  const HOLD_MS = 250;
-
-  const startPress = () => {
-    holdRef.current = true;
-    longPressRef.current = false;
-    pressAtRef.current = Date.now();
-    if (idleRef.current) clearTimeout(idleRef.current);
-  };
-  const endPress = () => {
-    if (!holdRef.current) return;
-    longPressRef.current = Date.now() - pressAtRef.current > HOLD_MS;
-    holdRef.current = false;
-    // Not settle() directly: a flick keeps moving after the finger is gone,
-    // and deciding now would hand the view back while it is still travelling.
-    waitForStillness();
-  };
-
-  useEffect(follow);
+  useEffect(showInput, [inputLine !== null, inputLine?.value, done.length, hint]);
 
   // Track the visual viewport so the terminal shrinks above the on-screen
   // keyboard instead of hiding the prompt behind it.
@@ -311,7 +297,7 @@ export function Screen({
     if (!vv) return;
     const sync = () => {
       document.documentElement.style.setProperty('--vvh', `${vv.height}px`);
-      follow();
+      showInput();
     };
     sync();
     vv.addEventListener('resize', sync);
@@ -325,67 +311,135 @@ export function Screen({
       // nothing left to correct it.
       document.documentElement.style.removeProperty('--vvh');
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ── telling a tap from reading ────────────────────────────────────
+  // A tap moves the card on, so it has to be a tap: a finger resting on the
+  // screen is someone reading, and one that travelled is a scroll or a swipe.
+  const pressRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const notTapRef = useRef(false);
+  const HOLD_MS = 250;
+
+  const startPress = (e: React.PointerEvent) => {
+    pressRef.current = { x: e.clientX, y: e.clientY, at: Date.now() };
+    notTapRef.current = false;
+  };
+  const endPress = (e: React.PointerEvent) => {
+    const p = pressRef.current;
+    if (!p) return;
+    pressRef.current = null;
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    notTapRef.current =
+      Date.now() - p.at > HOLD_MS || Math.hypot(dx, dy) > TAP_SLOP_PX;
+    if (
+      onBack &&
+      dx > SWIPE_PX &&
+      Math.abs(dx) > 2 * Math.abs(dy) &&
+      p.x > EDGE_PX
+    ) {
+      onBack();
+    }
+  };
+  const cancelPress = () => {
+    // The browser took the gesture over (a scroll): whatever it was, it was
+    // not a tap.
+    if (pressRef.current) notTapRef.current = true;
+    pressRef.current = null;
+  };
 
   return (
     <div
-      className="crt"
+      className={`crt${demo ? ' demo' : ''}${flash ? ' flashing' : ''}`}
       onPointerDown={startPress}
       onPointerUp={endPress}
-      onPointerCancel={endPress}
-      onPointerLeave={endPress}
+      onPointerCancel={cancelPress}
       onClick={() => {
-        // A long press is someone reading, not someone asking to skip ahead.
-        if (longPressRef.current) {
-          longPressRef.current = false;
+        if (notTapRef.current) {
+          notTapRef.current = false;
           return;
         }
         onTap?.();
       }}
     >
       {progress && <ProgressStrip {...progress} />}
-      <div className="log" ref={logRef} onScroll={onScroll}>
-        {done.map((line, i) =>
-          line.logo ? (
-            <Logo
-              key={i}
-              chain={line.chain}
-              animate={line.animate}
-              hold={line.hold}
-              glitch={line.glitch}
-              onSettled={line.onSettled}
-            />
-          ) : (
-            <LineView key={i} line={line} onAct={onAct} />
-          )
-        )}
-        {current && <LineView line={current.line} upto={current.n} cursor />}
-        {inputLine && (
-          <div className="line live">
-            <span>{inputLine.prompt}</span>
-            <span>{inputLine.value}</span>
-            <span className="cursor" />
-            {onSubmit && (
+      {banner && banner.length > 0 && (
+        <div className="banner">
+          {banner.map((line, i) => (
+            <LineView key={i} line={line} />
+          ))}
+        </div>
+      )}
+      <div className="log" ref={logRef}>
+        <div
+          key={cardId}
+          className={`card${fading ? ' out' : ''}`}
+        >
+          {onBack && (
+            <div className="line back">
               <span
-                className="act"
+                className="act dim"
                 role="button"
                 tabIndex={0}
-                // pointerdown + preventDefault keeps focus on the hidden input,
-                // so the keyboard does not flap shut on every tap.
-                onPointerDown={(e) => {
-                  e.preventDefault();
+                onClick={(e) => {
                   e.stopPropagation();
-                  onSubmit();
+                  onBack();
                 }}
               >
-                {'  [ENTER]'}
+                {'[ ‹ BACK ]'}
               </span>
-            )}
-          </div>
-        )}
-        {inputLine && hint && <div className="line live-hint">{hint}</div>}
-        {children}
+            </div>
+          )}
+          {done.map((line, i) =>
+            line.logo ? (
+              <Logo
+                key={i}
+                chain={line.chain}
+                animate={line.animate}
+                hold={line.hold}
+                glitch={line.glitch}
+                onSettled={line.onSettled}
+              />
+            ) : (
+              <LineView key={i} line={line} onAct={onAct} />
+            )
+          )}
+          {current && <LineView line={current.line} upto={current.n} cursor />}
+          {inputLine && (
+            <div className="line live">
+              <span>{inputLine.prompt}</span>
+              <span>{inputLine.value}</span>
+              <span className="cursor" />
+              {onSubmit && (
+                <span
+                  className="act"
+                  role="button"
+                  tabIndex={0}
+                  // pointerdown + preventDefault keeps focus on the hidden input,
+                  // so the keyboard does not flap shut on every tap.
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSubmit();
+                  }}
+                >
+                  {'  [ENTER]'}
+                </span>
+              )}
+            </div>
+          )}
+          {inputLine && hint && <div className="line live-hint">{hint}</div>}
+          {children}
+          {more && (
+            <div className="line more" aria-label="Tap to continue">
+              ▼
+            </div>
+          )}
+        </div>
+        {ghost}
       </div>
+      <div className={`flash${flash ? ' on' : ''}`} aria-hidden="true" />
     </div>
   );
 }
