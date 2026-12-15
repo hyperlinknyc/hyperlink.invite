@@ -153,3 +153,36 @@ form needs the domain verified in the **selling** account's dashboard
 Pay generally does not appear inside Instagram's in-app browser — a guest who
 arrives from a story link will be typing a card, which is an argument for the
 acceptance mail, since its link opens in their real browser.
+
+## The address
+
+Two settings in `/admin`:
+
+- **ADDRESS** — the real one. Never shown to anyone holding an unused code,
+  and never before the drop time. `NEIGHBORHD` stays what everyone sees.
+- **ADDR DROP** — `2026-08-22T18:00`, New York time. Blank keeps it sealed.
+
+After that, a guest who enters their own code on the site gets it. That is
+what the link in the Instagram bio is for: someone who lost the story, got a
+new phone or never saw the post can still find out where to go.
+
+Four answers, kept apart so each one tells a guest what to do:
+
+| state | what they get |
+|---|---|
+| `open` | the address |
+| `early` | that it is coming, and when |
+| `unpaid` | that the address comes with the ticket |
+| `sealed` | come back closer to the night |
+
+The demo world never receives the real address — settings are global, so
+without that a sandbox code would reach it, and sandbox codes are the ones
+handed out to show people the flow. Every other gate still applies there, so
+the timing and the paid gate can be exercised; only the string is replaced.
+
+**Where a ticket is being sold, an unpaid seat does not get the address.** It
+is the one thing the money buys, and it is also what makes an unpaid seat
+resolve itself rather than waiting to be revoked by hand.
+
+Entering an accepted code used to answer `DEAD`. It now recognises the guest,
+which is correct whether or not an address is set.

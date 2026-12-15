@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import {
+  addressFor,
   chainLineage,
   codeInfo,
   isFull,
@@ -35,6 +36,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ result: 'full' });
     }
     return NextResponse.json({ result: 'invalid' });
+  }
+
+  // Their own code, after they are in. Checked before the capacity gate: a
+  // sealed room must not stop someone reading the address they already hold a
+  // seat for, and before the 'dead' branch, which used to tell a guest
+  // re-entering their own code that it had expired. This is the path the link
+  // in the Instagram bio lands on once the night is close.
+  if (info.status === 'accepted') {
+    return NextResponse.json({
+      result: 'yours',
+      address: await addressFor(code),
+    });
   }
 
   const state = await worldState(info.world);

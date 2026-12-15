@@ -276,6 +276,13 @@ const SCHEMA: Stmt[] = [
   // being charged here even if a URL is set.
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS ticket_price INT NOT NULL DEFAULT 0`,
 
+  // The address, and when it stops being a secret. Blank address means there
+  // is nothing to release; blank time means it is written down but not out
+  // yet. Kept apart from `hood` deliberately — the neighbourhood is shown to
+  // anyone holding a code, and this is not.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS address_at TEXT NOT NULL DEFAULT ''`,
+
   // Door terms. An existing row takes today's wording (NONE / BYOB), so the
   // deploy changes nothing guests see until you edit them. Blank is refused by
   // updateSettings, so only a never-set row matches the UPDATEs.

@@ -427,6 +427,61 @@ function ticketLines(s: Settings): Line[] {
   ];
 }
 
+/**
+ * What a guest sees when they come back with their own code.
+ *
+ * The refusals are kept apart on purpose: someone who is early, someone who
+ * has not paid and someone for whom nothing has been written down yet each
+ * have to do something different, and one shared "not yet" would send all
+ * three to Instagram to work out which they are.
+ */
+function addressLines(a: { state: string; address?: string; at?: string }): Line[] {
+  if (a.state === 'open') {
+    return [
+      BLANK,
+      L('YOU ARE ON THE LIST.'),
+      BLANK,
+      ...String(a.address ?? '')
+        .split('\n')
+        .map((l) => L(`  ${l.toUpperCase()}`)),
+      BLANK,
+      L('DO NOT POST IT.', 'warn'),
+      L('BRING THE PEOPLE YOU SENT CODES TO.', 'dim'),
+      BLANK,
+    ];
+  }
+  if (a.state === 'unpaid') {
+    return [
+      BLANK,
+      L('YOU ARE ON THE LIST.'),
+      L('YOUR TICKET IS NOT PAID.', 'warn'),
+      BLANK,
+      L('THE ADDRESS COMES WITH THE TICKET.'),
+      L('PAY AND COME BACK HERE.', 'dim'),
+      BLANK,
+    ];
+  }
+  if (a.state === 'early') {
+    return [
+      BLANK,
+      L('YOU ARE ON THE LIST.'),
+      BLANK,
+      L('THE ADDRESS IS NOT OUT YET.'),
+      ...(a.at ? [L(`IT DROPS ${String(a.at).replace('T', ' ')}`, 'dim')] : []),
+      L('COME BACK HERE THEN.', 'dim'),
+      BLANK,
+    ];
+  }
+  return [
+    BLANK,
+    L('YOU ARE ON THE LIST.'),
+    BLANK,
+    L('THE ADDRESS IS NOT SET YET.'),
+    L('COME BACK HERE CLOSER TO THE NIGHT.', 'dim'),
+    BLANK,
+  ];
+}
+
 function revealLines(
   spotsRemaining: number,
   capacity: number,
@@ -1292,6 +1347,9 @@ export default function Home() {
       goStep('accept');
       await showInvitation(res);
       setPhase('decision');
+    } else if (res?.result === 'yours') {
+      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
+      setPhase('end');
     } else if (res?.result === 'dead') {
       await typeLines(DEAD_LINES);
       await typeLines(accessPrompt(settingsRef.current));
@@ -1340,6 +1398,9 @@ export default function Home() {
         L('THAT IS NOT THE PHONE THIS WAS SENT TO.', 'warn'),
         L('THIS INVITATION BELONGS TO SOMEONE ELSE', 'dim'),
       ]);
+    } else if (res?.result === 'yours') {
+      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
+      setPhase('end');
     } else if (res?.result === 'dead') {
       await typeLines(DEAD_LINES);
       setPhase('code');
@@ -1385,6 +1446,9 @@ export default function Home() {
         L('THAT IS NOT THE NAME ON THIS INVITATION.', 'warn'),
         L('IT WAS MEANT FOR SOMEONE ELSE', 'dim'),
       ]);
+    } else if (res?.result === 'yours') {
+      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
+      setPhase('end');
     } else if (res?.result === 'dead') {
       await typeLines(DEAD_LINES);
       setPhase('code');
@@ -1879,6 +1943,9 @@ export default function Home() {
         L('WHILE YOU HESITATED.', 'warn'),
         ...FULL_LINES,
       ]);
+      setPhase('end');
+    } else if (res?.result === 'yours') {
+      await typeLines(addressLines(res.address ?? { state: 'sealed' }));
       setPhase('end');
     } else if (res?.result === 'dead') {
       setProgress(null);
