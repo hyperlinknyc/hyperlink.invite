@@ -178,6 +178,62 @@ const SCHEMA: Stmt[] = [
    UPDATE codes c SET chain_color = t.chain_color
    FROM tree t WHERE c.id = t.id AND c.chain_color IS NULL`,
 
+  // ── the door charge ────────────────────────────────────────────────────
+  // Where this node stands with its ticket. A guest can accept and never pay,
+  // so occupancy and paid headcount are different numbers and both matter:
+  // the admin worklist, the reminder mail and the expiry sweep all read this.
+  // 'unclaimed' is the state every accepted node starts in.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS ticket_status TEXT NOT NULL DEFAULT 'unclaimed'
+     CHECK (ticket_status IN ('unclaimed','paid','refunded','expired'))`,
+  // The join key back to Stripe. Tickets are sold through the venue's account,
+  // so this is the only thing tying a payment row to a node — without it a sale
+  // is an orphan and per-chain conversion cannot be read at all.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS stripe_payment_intent TEXT`,
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`,
+  `CREATE INDEX IF NOT EXISTS codes_ticket_status ON codes (world, ticket_status)`,
+
+  // Why a code stopped being live. 'expired' is the sweep's doing; a decline
+  // the guest actually made leaves this null, so the two never get confused in
+  // admin or in the export.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS declined_reason TEXT`,
+
+  // ── credential ─────────────────────────────────────────────────────────
+  // Blob URL of this node's credential clip, rendered once at accept rather
+  // than per request: generating video in a serverless function on every view
+  // fights the function size limit for no gain, since the clip never changes.
+  // NULL means it has not been rendered yet — the confirmation screen falls
+  // back to the static image, so a failed render never blocks the flow.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS credential_url TEXT`,
+
+  // ── re-entry ───────────────────────────────────────────────────────────
+  // The node's own address, used in mail and anywhere a link has to survive
+  // leaving this browser. Instagram opens links in its own webview, which is a
+  // separate cookie jar, so a saved session is not enough to get someone back
+  // in. Random rather than the position number: positions are sequential and
+  // would let anyone walk the graph by incrementing a URL.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS url_token TEXT`,
+  // Defaulted, not filled by the app: a node minted after this migration ran
+  // still needs an address, and a backfill only ever catches the rows that
+  // existed when it ran. SET DEFAULT separately so a database that already has
+  // the column gets it too — ADD COLUMN IF NOT EXISTS is a no-op there.
+  `ALTER TABLE codes ALTER COLUMN url_token
+     SET DEFAULT md5(random()::text || clock_timestamp()::text || random()::text)`,
+  `UPDATE codes SET url_token = md5(random()::text || clock_timestamp()::text || id::text)
+   WHERE url_token IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_url_token ON codes (url_token)`,
+
+  // ── expiry ─────────────────────────────────────────────────────────────
+  // A code nobody passes on is worth less than one back in the inviter's hands:
+  // a deadline is what gets it sent tonight instead of sitting in a text. When
+  // it lapses the slot frees exactly as a decline frees it, so the reissue path
+  // and the codes_issuer_slot_live index below need no special case.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS code_expires_at TIMESTAMPTZ`,
+  // Same pressure applied to the seat itself: the spot is not held until it is
+  // paid for. Set when a node accepts, cleared when the ticket lands.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS node_expires_at TIMESTAMPTZ`,
+  `CREATE INDEX IF NOT EXISTS codes_expiry_sweep
+     ON codes (status, ticket_status, code_expires_at, node_expires_at)`,
+
   // ── event settings, editable from the admin console ────────────────────
   `CREATE TABLE IF NOT EXISTS settings (
     id INT PRIMARY KEY,
@@ -209,6 +265,17 @@ const SCHEMA: Stmt[] = [
      WHERE id = 1 AND starts_at = '' AND ends_at = ''`,
     [DEFAULTS.startsAt, DEFAULTS.endsAt],
   ],
+  // Where a ticket is bought. Blank is the switch that turns the whole step
+  // off, which is why it is not subject to the non-empty rule the other copy
+  // fields follow. Set but with no Stripe keys present, the terminal links out
+  // to it; with keys, it is the fallback the admin can always fall back to.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS ticket_url TEXT NOT NULL DEFAULT ''`,
+
+  // What the ticket actually costs, in cents, because `cover` is display copy
+  // ("NONE", "$20 // $25 AT DOOR") and cannot be charged. 0 means nothing is
+  // being charged here even if a URL is set.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS ticket_price INT NOT NULL DEFAULT 0`,
+
   // Door terms. An existing row takes today's wording (NONE / BYOB), so the
   // deploy changes nothing guests see until you edit them. Blank is refused by
   // updateSettings, so only a never-set row matches the UPDATEs.

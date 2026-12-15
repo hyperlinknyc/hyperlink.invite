@@ -198,6 +198,7 @@ export function Screen({
   onTap,
   onSubmit,
   children,
+  freeze = false,
 }: {
   done: Line[];
   current: { line: Line; n: number } | null;
@@ -213,6 +214,11 @@ export function Screen({
    *  control is the only way to submit a phone number or the last-4 code. */
   onSubmit?: () => void;
   children?: React.ReactNode;
+  /** Stop following the output. Set while a form is on screen: the guest is
+   *  filling something in, not reading, and anything that changes the log's
+   *  height — a payment iframe loading its tabs, a validation message — would
+   *  otherwise pull the view to the bottom mid-keystroke. */
+  freeze?: boolean;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
   // ── following the output, without fighting the reader ─────────────
@@ -252,6 +258,7 @@ export function Screen({
   const follow = () => {
     const el = logRef.current;
     if (!el) return;
+    if (freeze) return;
     if (!stickRef.current || holdRef.current || movingRef.current) return;
     // Already there: assigning anyway is a redundant write every character,
     // and on iOS a redundant write mid-settle is visible as a stutter.
@@ -291,6 +298,12 @@ export function Screen({
   useEffect(() => {
     stickRef.current = true;
   }, [inputLine?.value]);
+
+  // Leaving a form hands the view back, but from wherever the guest left it
+  // rather than snapping to the end.
+  useEffect(() => {
+    if (freeze) stickRef.current = false;
+  }, [freeze]);
 
   useEffect(() => () => {
     if (idleRef.current) clearTimeout(idleRef.current);

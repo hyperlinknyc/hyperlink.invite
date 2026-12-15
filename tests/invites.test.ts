@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 
 import { q } from '../lib/db';
 import { WORLD_LIVE } from '../lib/defaults';
-import { INVITES_PER_GUEST } from '../lib/config';
+import {
+  INVITES_PER_GUEST,
+  CODE_TTL_HOURS,
+  NODE_TTL_HOURS,
+} from '../lib/config';
 import {
   acceptInvite,
   declineInvite,
@@ -13,6 +17,11 @@ import {
   freeSlots,
   revokeGuest,
   INVITE_COUNT_SQL,
+  setGuestEmail,
+  chainLineage,
+  expireStaleCodes,
+  flagUnpaidNodes,
+  markTicketPaid,
 } from '../lib/invites';
 import {
   reset,
@@ -455,4 +464,149 @@ test('revoking leaves guests they already brought in alone', async () => {
   assert.equal(await statusOf(g.invites[0].code), 'accepted');
   assert.equal(await occupancy(), 1);
   assert.equal(brought.invites.length, INVITES_PER_GUEST);
+});
+
+// ── the address ──────────────────────────────────────────────────────
+
+test('an address attaches to a node that has accepted', async () => {
+  await reset(40);
+  const { code } = await guest();
+  assert.equal(await setGuestEmail(code, 'guest@example.com'), true);
+  const rows = await q(`SELECT email FROM codes WHERE code = $1`, [code]);
+  assert.equal(rows[0].email, 'guest@example.com');
+});
+
+test('an address is refused on a code nobody has accepted', async () => {
+  await reset(40);
+  const code = await seed();
+  assert.equal(await setGuestEmail(code, 'nobody@example.com'), false);
+  const rows = await q(`SELECT email FROM codes WHERE code = $1`, [code]);
+  assert.equal(rows[0].email, null);
+});
+
+test('a second address replaces the first rather than adding a row', async () => {
+  await reset(40);
+  const { code } = await guest();
+  await setGuestEmail(code, 'typo@example.com');
+  await setGuestEmail(code, 'correct@example.com');
+  const rows = await q(`SELECT email FROM codes WHERE code = $1`, [code]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].email, 'correct@example.com');
+});
+
+test('every accepted node starts with an unclaimed ticket', async () => {
+  await reset(40);
+  const { code } = await guest();
+  const rows = await q(`SELECT ticket_status, url_token FROM codes WHERE code = $1`, [
+    code,
+  ]);
+  assert.equal(rows[0].ticket_status, 'unclaimed');
+  // The node's own address has to exist the moment the node does, or the
+  // acceptance mail has nothing to link to.
+  assert.ok(String(rows[0].url_token ?? '').length > 0);
+});
+
+// ── lineage ──────────────────────────────────────────────────────────
+
+test('lineage lists the accepted nodes above a code, origin first', async () => {
+  await reset(40);
+  const seedCode = await seed();
+  const origin = await accept(seedCode, 'ORIGIN');
+  const childCode = origin.invites[0].code;
+  const child = await accept(childCode, 'CHILD');
+  const grandchildCode = child.invites[0].code;
+
+  assert.deepEqual(await chainLineage(grandchildCode), [
+    origin.position,
+    child.position,
+  ]);
+});
+
+test('a seed has nothing above it', async () => {
+  await reset(40);
+  assert.deepEqual(await chainLineage(await seed()), []);
+});
+
+test('lineage skips a code nobody accepted, so it never lists itself', async () => {
+  await reset(40);
+  const { code, invites } = await guest();
+  const rows = await q(`SELECT position FROM codes WHERE code = $1`, [code]);
+  // The holder of an unused invitation is not yet in the graph: their issuer
+  // is the deepest node the trace can show.
+  assert.deepEqual(await chainLineage(invites[0].code), [
+    Number(rows[0].position),
+  ]);
+});
+
+// ── expiry ───────────────────────────────────────────────────────────
+
+/** Push a code's clock back so the sweep sees it as stale. */
+async function ageCode(code: string, hours: number): Promise<void> {
+  await q(
+    `UPDATE codes SET created_at = created_at - ($2 || ' hours')::interval,
+                      decided_at = decided_at - ($2 || ' hours')::interval
+     WHERE code = $1`,
+    [code, String(hours)]
+  );
+}
+
+test('an invitation nobody passed on expires and frees its slot', async () => {
+  await reset(40);
+  const { code, invites } = await guest();
+  await ageCode(invites[0].code, CODE_TTL_HOURS + 1);
+
+  assert.equal(await expireStaleCodes(), 1);
+  assert.equal(await statusOf(invites[0].code), 'declined');
+
+  const rows = await q(`SELECT declined_reason FROM codes WHERE code = $1`, [
+    invites[0].code,
+  ]);
+  assert.equal(rows[0].declined_reason, 'expired');
+
+  // The whole point: the freed slot behaves exactly like a declined one.
+  const res = await reissueInvite(code, invites[0].slot);
+  assert.equal(res.ok, true);
+});
+
+test('a seed is never expired, however old', async () => {
+  await reset(40);
+  const seedCode = await seed();
+  await ageCode(seedCode, CODE_TTL_HOURS * 10);
+  assert.equal(await expireStaleCodes(), 0);
+  assert.equal(await statusOf(seedCode), 'unused');
+});
+
+test('the code sweep leaves accepted guests alone', async () => {
+  await reset(40);
+  const { code } = await guest();
+  await ageCode(code, CODE_TTL_HOURS + 1);
+  await expireStaleCodes();
+  assert.equal(await statusOf(code), 'accepted');
+});
+
+test('a seat that never paid is flagged, not revoked', async () => {
+  await reset(40);
+  const { code } = await guest();
+  const before = await occupancy();
+  await ageCode(code, NODE_TTL_HOURS + 1);
+
+  assert.equal(await flagUnpaidNodes(), 1);
+  const rows = await q(
+    `SELECT ticket_status, status FROM codes WHERE code = $1`,
+    [code]
+  );
+  assert.equal(rows[0].ticket_status, 'expired');
+  // Still in the room. Releasing a seat is a person's call, not a sweep's.
+  assert.equal(rows[0].status, 'accepted');
+  assert.equal(await occupancy(), before);
+});
+
+test('a paid seat is never flagged', async () => {
+  await reset(40);
+  const { code } = await guest();
+  await markTicketPaid(code, 'pi_test_123');
+  await ageCode(code, NODE_TTL_HOURS * 5);
+  assert.equal(await flagUnpaidNodes(), 0);
+  const rows = await q(`SELECT ticket_status FROM codes WHERE code = $1`, [code]);
+  assert.equal(rows[0].ticket_status, 'paid');
 });

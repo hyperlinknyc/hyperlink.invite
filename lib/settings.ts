@@ -10,6 +10,9 @@ export type Settings = {
   bar: string;
   igHandle: string;
   igUrl: string;
+  ticketUrl: string;
+  /** In cents. `cover` is the copy; this is the charge. */
+  ticketPrice: number;
   startsAt: string;
   endsAt: string;
   capacity: number;
@@ -25,6 +28,7 @@ export const SETTING_FIELDS = [
   'bar',
   'igHandle',
   'igUrl',
+  'ticketUrl',
   'startsAt',
   'endsAt',
 ] as const;
@@ -32,7 +36,8 @@ export const SETTING_FIELDS = [
 export async function getSettings(): Promise<Settings> {
   const rows = await q(
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
-            s.ig_handle, s.ig_url, s.starts_at, s.ends_at,
+            s.ig_handle, s.ig_url, s.ticket_url, s.ticket_price,
+            s.starts_at, s.ends_at,
             (SELECT capacity FROM event_state WHERE id = $1) AS capacity,
             (SELECT capacity FROM event_state WHERE id = $2) AS demo_capacity
      FROM settings s WHERE s.id = 1`,
@@ -48,6 +53,8 @@ export async function getSettings(): Promise<Settings> {
     bar: String(r.bar ?? ''),
     igHandle: String(r.ig_handle ?? ''),
     igUrl: String(r.ig_url ?? ''),
+    ticketUrl: String(r.ticket_url ?? ''),
+    ticketPrice: Number(r.ticket_price ?? 0),
     startsAt: String(r.starts_at ?? ''),
     endsAt: String(r.ends_at ?? ''),
     capacity: Number(r.capacity ?? 0),
@@ -64,6 +71,7 @@ const COLUMN: Record<string, string> = {
   bar: 'bar',
   igHandle: 'ig_handle',
   igUrl: 'ig_url',
+  ticketUrl: 'ticket_url',
   startsAt: 'starts_at',
   endsAt: 'ends_at',
 };
@@ -81,6 +89,16 @@ export async function updateSettings(
     const v = patch[key];
     if (v === undefined) continue;
     const text = String(v).trim();
+    // Blank clears it and turns the ticket step off, so it cannot go through
+    // the non-empty check below. Validated as a URL only when there is one.
+    if (key === 'ticketUrl') {
+      if (text && !/^https?:\/\//i.test(text)) {
+        return { ok: false, error: 'ticketUrl must start with http:// or https://' };
+      }
+      if (text.length > 500) return { ok: false, error: 'ticketUrl is too long' };
+      await q(`UPDATE settings SET ${COLUMN[key]} = $1 WHERE id = 1`, [text]);
+      continue;
+    }
     if (key === 'startsAt' || key === 'endsAt') {
       // Blank is allowed: it simply means no calendar file is offered.
       if (text && !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(text)) {
@@ -95,6 +113,16 @@ export async function updateSettings(
       return { ok: false, error: 'igUrl must start with http:// or https://' };
     }
     await q(`UPDATE settings SET ${COLUMN[key]} = $1 WHERE id = 1`, [text]);
+  }
+
+  // Cents, and allowed to be zero — that is how the charge is switched off
+  // without clearing the URL. Not in SETTING_FIELDS because it is a number.
+  if (patch.ticketPrice !== undefined) {
+    const n = Math.floor(Number(patch.ticketPrice));
+    if (!Number.isFinite(n) || n < 0 || n > 1000000) {
+      return { ok: false, error: 'ticketPrice must be between 0 and 1000000 cents' };
+    }
+    await q(`UPDATE settings SET ticket_price = $1 WHERE id = 1`, [n]);
   }
 
   for (const [key, world] of [
