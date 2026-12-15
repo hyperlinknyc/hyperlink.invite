@@ -175,6 +175,11 @@ Four answers, kept apart so each one tells a guest what to do:
 | `unpaid` | that the address comes with the ticket |
 | `sealed` | come back closer to the night |
 
+The demo world never receives the real address — settings are global, so
+without that a sandbox code would reach it, and sandbox codes are the ones
+handed out to show people the flow. Every other gate still applies there, so
+the timing and the paid gate can be exercised; only the string is replaced.
+
 **Where a ticket is being sold, an unpaid seat does not get the address.** It
 is the one thing the money buys, and it is also what makes an unpaid seat
 resolve itself rather than waiting to be revoked by hand.

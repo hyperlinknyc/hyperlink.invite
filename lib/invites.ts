@@ -1203,11 +1203,18 @@ export type AddressState =
  * Every refusal says which gate stopped it, because a guest who is early and
  * a guest who has not paid need to do different things, and a page that
  * cannot tell them apart sends both to Instagram.
+ *
+ * The demo world never receives the real address. Settings are global — there
+ * is one address for the install, not one per world — so without this a
+ * sandbox code reaches it, and sandbox codes are precisely the ones handed
+ * out to show someone how the flow works. Every other gate still applies
+ * there, so the screen and its timing can be exercised; only the string is
+ * replaced.
  */
 export async function addressFor(code: string): Promise<AddressState> {
   const [rows, settings] = await Promise.all([
     q(
-      `SELECT status, ticket_status FROM codes WHERE code = $1`,
+      `SELECT status, ticket_status, world FROM codes WHERE code = $1`,
       [code]
     ),
     getSettings(),
@@ -1230,5 +1237,11 @@ export async function addressFor(code: string): Promise<AddressState> {
     return { state: 'unpaid' };
   }
 
-  return { state: 'open', address: settings.address };
+  return {
+    state: 'open',
+    address:
+      Number(rows[0].world) === WORLD_DEMO
+        ? 'DEMO WORLD — NOT A REAL ADDRESS'
+        : settings.address,
+  };
 }

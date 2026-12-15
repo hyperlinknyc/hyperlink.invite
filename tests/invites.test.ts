@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { q } from '../lib/db';
 import { updateSettings } from '../lib/settings';
-import { WORLD_LIVE } from '../lib/defaults';
+import { WORLD_LIVE, WORLD_DEMO } from '../lib/defaults';
 import {
   INVITES_PER_GUEST,
   CODE_TTL_HOURS,
@@ -24,6 +24,7 @@ import {
   flagUnpaidNodes,
   markTicketPaid,
   addressFor,
+  mintSeedCode,
 } from '../lib/invites';
 import {
   reset,
@@ -676,5 +677,26 @@ test('where a ticket is sold, an unpaid seat does not get the address', async ()
     state: 'open',
     address: '1 INGRAHAM ST',
   });
+  await setAddress('', '');
+});
+
+test('a demo code never reaches the real address', async () => {
+  await setAddress('1 INGRAHAM ST', PAST);
+  // Built the way a sandbox run is: demo seed, demo accept.
+  const seedRes = await mintSeedCode(WORLD_DEMO, {
+    color: 'GREEN',
+    allowDuplicate: true,
+  });
+  assert.equal(seedRes.ok, true);
+  const demoCode = (seedRes as { ok: true; code: string }).code;
+  await acceptInvite(demoCode, 'DEMO GUEST', '');
+
+  const res = await addressFor(demoCode);
+  assert.equal(res.state, 'open');
+  assert.notEqual(
+    'address' in res && res.address,
+    '1 INGRAHAM ST',
+    'the real address must not leave world 1'
+  );
   await setAddress('', '');
 });
