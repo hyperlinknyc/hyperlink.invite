@@ -29,6 +29,7 @@ import {
   contactConfirmLines,
   unpaidTicketLines,
   inviteeConfirmLines,
+  nameConfirmLines,
   alreadySentLines,
   RECOVER_PROMPT,
   accessPrompt,
@@ -81,6 +82,7 @@ type Phase =
   | 'decision'
   | 'confirmDecline'
   | 'name'
+  | 'nameConfirm'
   | 'email'
   | 'instagram'
   | 'emailConfirm'
@@ -99,6 +101,8 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
   accept: ['decision', 'confirmDecline'],
   decline: ['decision'],
   'confirm-decline': ['confirmDecline'],
+  'name-confirm': ['nameConfirm'],
+  'name-retype': ['nameConfirm'],
   'email-confirm': ['emailConfirm'],
   'email-retype': ['emailConfirm'],
   'invitee-confirm': ['inviteeConfirm'],
@@ -189,6 +193,8 @@ export default function Home() {
   // Which invitation the 'invitee' prompt is currently naming.
   const pendingSlotRef = useRef(0);
   const claimNameRef = useRef('');
+  /** The full name read back on the confirm card, sent once it is confirmed. */
+  const pendingNameRef = useRef('');
   const revealedRef = useRef(false);
   /** This visit picked up a saved session rather than a fresh accept. */
   const restoredRef = useRef(false);
@@ -1525,6 +1531,17 @@ export default function Home() {
       ]);
       return;
     }
+    // Read back before it is sent. It goes on the door list as typed, and
+    // accepting cannot be taken back, so a slip here is one the guest is
+    // stuck with at the door.
+    pendingNameRef.current = name;
+    await typeLines(nameConfirmLines(name));
+    setPhase('nameConfirm');
+  }
+
+  /** The name is confirmed: accept the invitation under it. */
+  async function acceptName() {
+    const name = pendingNameRef.current;
     await typeLines([L('TRANSMITTING ...', 'dim')]);
     const res = await api('/api/accept', {
       code: codeRef.current,
@@ -1577,16 +1594,22 @@ export default function Home() {
       await showCard(DEAD_LINES);
       setPhase('end');
     } else if (res?.result === 'badname') {
+      // Back to the prompt: the name itself has to change.
+      truncate(baseRef.current);
       await typeLines([L('GIVE ME SOMETHING TO PUT ON THE LIST', 'warn')]);
+      setPhase('name');
     } else if (res?.result === 'wrongphone') {
       setProgress(null);
       await typeLines([L('THIS INVITATION BELONGS TO SOMEONE ELSE.', 'warn')]);
       setPhase('end');
     } else if (res?.result === 'ratelimited') {
       await typeLines([L('TOO MANY ATTEMPTS — COOL DOWN', 'warn')]);
+      setPhase('nameConfirm');
     } else {
-      // Includes 'error' — stay on the name prompt so they can retransmit.
+      // Includes 'error' — back on the confirm card, so [ CONFIRM ] sends
+      // the same name again without retyping it.
       await typeLines(FAULT_LINES);
+      setPhase('nameConfirm');
     }
   }
 
@@ -1640,6 +1663,23 @@ export default function Home() {
       // No way back into the invitation once it is answered.
       deckClosedRef.current = true;
       submit('ACCEPT');
+      return;
+    }
+    if (act === 'name-confirm') {
+      // Inside the tap: the contact card after this asks them to type, and
+      // iOS only raises a keyboard from a real tap. Silent for now —
+      // inputMode is 'none' until that prompt is up.
+      inputRef.current?.focus({ preventScroll: true });
+      // Off the confirm step at once, so a second tap cannot send it twice.
+      setPhase('end');
+      await acceptName();
+      return;
+    }
+    if (act === 'name-retype') {
+      // Inside the tap, so iOS will raise the keyboard for the prompt.
+      inputRef.current?.focus({ preventScroll: true });
+      truncate(baseRef.current);
+      setPhase('name');
       return;
     }
     if (act === 'email-confirm') {
