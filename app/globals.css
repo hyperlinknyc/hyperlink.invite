@@ -62,12 +62,15 @@ a {
 
 .crt {
   position: fixed;
-  top: 0;
+  /* Top and height track the VISUAL viewport, not the layout viewport. iOS
+     does not shrink the layout viewport for the keyboard, so `inset: 0` would
+     leave the input line stranded underneath it; and when it slides the
+     visible area down to show a focused field (--vvt), a screen pinned at 0
+     would be left behind with black below it. Both kept in sync in
+     Terminal.tsx. */
+  top: var(--vvt, 0px);
   left: 0;
   right: 0;
-  /* Height tracks the VISUAL viewport, not the layout viewport. iOS does not
-     shrink the layout viewport for the keyboard, so `inset: 0` would leave the
-     input line stranded underneath it. --vvh is kept in sync in Terminal.tsx. */
   height: var(--vvh, 100dvh);
   display: flex;
   flex-direction: column;
