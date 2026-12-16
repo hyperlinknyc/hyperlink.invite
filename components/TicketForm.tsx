@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadStripe, type Stripe } from '@stripe/stripe-js';
 import {
   Elements,
@@ -8,6 +8,7 @@ import {
   useElements,
   useStripe,
 } from '@stripe/react-stripe-js';
+import { dollars } from '@/lib/tierMath';
 
 /**
  * The card form, mounted inside the terminal.
@@ -31,11 +32,17 @@ function getStripe(): Promise<Stripe | null> {
   return stripePromise;
 }
 
+/** The tier a paid ticket was bought at, for the confirmation. */
+export type PaidTier = { name: string; price: number } | null;
+
 type Props = {
   code: string;
   /** Prefills Stripe's own address field, so nobody types it twice. */
   email?: string | null;
-  onPaid: () => void;
+  /** A sliding scale is on sale: the guest picks a tier before the card
+   *  form opens, and is charged that tier's price. */
+  tiered?: boolean;
+  onPaid: (tier?: PaidTier) => void;
   onMessage: (text: string) => void;
 };
 
@@ -72,7 +79,13 @@ const APPEARANCE = {
   },
 };
 
-function Inner({ code, email, onPaid, onMessage }: Props) {
+function Inner({
+  code,
+  email,
+  onPaid,
+  onMessage,
+  payLabel = '[ PAY ]',
+}: Omit<Props, 'onPaid' | 'tiered'> & { onPaid: () => void; payLabel?: string }) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -143,7 +156,7 @@ function Inner({ code, email, onPaid, onMessage }: Props) {
           cursor: busy ? 'default' : 'pointer',
         }}
       >
-        {busy ? 'WORKING ...' : '[ PAY ]'}
+        {busy ? 'WORKING ...' : payLabel}
       </button>
     </div>
   );
@@ -162,9 +175,25 @@ const WHY: Record<string, string> = {
   notembedded: 'TICKETS ARE NOT IN EMBEDDED MODE',
   invalid: 'THIS SEAT IS NOT OPEN FOR A TICKET',
   ratelimited: 'TOO MANY ATTEMPTS — COOL DOWN',
+  notier: 'THE PRICES CHANGED — RELOAD THIS PAGE',
 };
 
-export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
+async function post(path: string, body: unknown) {
+  return fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+    .then((res) => res.json())
+    .catch(() => null);
+}
+
+export default function TicketForm(props: Props) {
+  return props.tiered ? <TieredDesk {...props} /> : <SingleDesk {...props} />;
+}
+
+/** One price for everyone: the form opens straight away. */
+function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const asked = useRef(false);
@@ -185,13 +214,7 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
     }
 
     (async () => {
-      const r = await fetch('/api/ticket/intent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
-      })
-        .then((res) => res.json())
-        .catch(() => null);
+      const r = await post('/api/ticket/intent', { code });
       if (r?.result === 'paid') return onPaid();
       if (r?.result === 'ok' && r.clientSecret) {
         setClientSecret(String(r.clientSecret));
@@ -226,7 +249,182 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
 
   return (
     <Elements stripe={getStripe()} options={options}>
-      <Inner code={code} email={email} onPaid={onPaid} onMessage={onMessage} />
+      <Inner code={code} email={email} onPaid={() => onPaid()} onMessage={onMessage} />
     </Elements>
+  );
+}
+
+/** A tier as /api/ticket/tiers returns it. */
+type Offer = {
+  id: number;
+  name: string;
+  blurb: string;
+  price: number;
+  cap: number | null;
+  /** Null when the tier has no limit. */
+  left: number | null;
+  mine: boolean;
+};
+
+/**
+ * The sliding scale: every tier as a button, the limited ones with what is
+ * left, the gone ones shut. Picking one holds a place in it (a limited tier
+ * cannot be sold twice) and opens the card form for exactly that price; the
+ * guest can step back and pick another until they pay.
+ *
+ * The price is never sent from here. The browser names a tier; the server
+ * reads its price and charges that.
+ */
+function TieredDesk({ code, email, onPaid, onMessage }: Props) {
+  const [offers, setOffers] = useState<Offer[] | null>(null);
+  const [holdMinutes, setHoldMinutes] = useState(20);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [holding, setHolding] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<{
+    tier: Offer;
+    clientSecret: string;
+    amount: number;
+  } | null>(null);
+  const asked = useRef(false);
+
+  const fail = useCallback(
+    (why: string) => {
+      setFailed(why);
+      onMessage(why);
+    },
+    [onMessage]
+  );
+
+  const load = useCallback(async () => {
+    const r = await post('/api/ticket/tiers', { code });
+    if (r?.result === 'paid') return onPaid();
+    if (r?.result === 'ok' && Array.isArray(r.tiers)) {
+      setOffers(r.tiers as Offer[]);
+      if (Number(r.holdMinutes)) setHoldMinutes(Number(r.holdMinutes));
+      return;
+    }
+    fail(WHY[r?.result] ?? 'THE TICKET DESK IS NOT ANSWERING');
+  }, [code, onPaid, fail]);
+
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) {
+      fail('NO PUBLISHABLE KEY IN THIS BUILD — REDEPLOY');
+      return;
+    }
+    void load();
+  }, [load, fail]);
+
+  async function pick(t: Offer) {
+    if (holding !== null || t.left === 0) return;
+    setHolding(t.id);
+    setNote(null);
+    const r = await post('/api/ticket/intent', { code, tierId: t.id });
+    setHolding(null);
+    if (r?.result === 'paid') return onPaid();
+    if (r?.result === 'ok' && r.clientSecret) {
+      setChosen({ tier: t, clientSecret: String(r.clientSecret), amount: Number(r.amount ?? t.price) });
+      return;
+    }
+    if (r?.result === 'soldout') {
+      setNote(`${t.name} JUST SOLD OUT — PICK ANOTHER`);
+      await load();
+      return;
+    }
+    setNote(WHY[r?.result] ?? 'THE TICKET DESK IS NOT ANSWERING');
+  }
+
+  const options = useMemo(
+    () => (chosen ? { clientSecret: chosen.clientSecret, appearance: APPEARANCE } : null),
+    [chosen]
+  );
+
+  if (failed) {
+    return <div style={{ color: 'var(--amber)', padding: '8px 0' }}>{`! ${failed}`}</div>;
+  }
+  if (!offers) {
+    return <div style={{ color: 'var(--dim)', padding: '8px 0' }}>OPENING THE TICKET DESK ...</div>;
+  }
+  if (offers.length === 0) {
+    return <div style={{ color: 'var(--amber)', padding: '8px 0' }}>! NO TICKETS ON SALE</div>;
+  }
+
+  if (chosen && options) {
+    const t = chosen.tier;
+    return (
+      <div className="tier-pay">
+        <div className="tier picked" aria-live="polite">
+          <span className="tier-top">
+            <span className="tier-name">{t.name}</span>
+            <span className="tier-price">{dollars(chosen.amount)}</span>
+          </span>
+          {t.cap !== null && (
+            <span className="tier-foot">{`HELD FOR YOU FOR ${holdMinutes} MIN`}</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="tier-change"
+          onClick={(e) => {
+            e.stopPropagation();
+            setChosen(null);
+            setNote(null);
+            void load();
+          }}
+        >
+          ‹ PICK A DIFFERENT TICKET
+        </button>
+        {/* Keyed on the amount too: changing tier changes the same intent's
+            amount, and the form has to be built again to show it. */}
+        <Elements key={`${chosen.clientSecret}:${chosen.amount}`} stripe={getStripe()} options={options}>
+          <Inner
+            code={code}
+            email={email}
+            payLabel={`[ PAY ${dollars(chosen.amount)} ]`}
+            onPaid={() => onPaid({ name: t.name, price: chosen.amount })}
+            onMessage={onMessage}
+          />
+        </Elements>
+      </div>
+    );
+  }
+
+  return (
+    <div className="tiers" role="list">
+      {note && <div className="tier-note">{`! ${note}`}</div>}
+      {offers.map((t) => {
+        const gone = t.left === 0;
+        const busy = holding === t.id;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="listitem"
+            className={`tier${gone ? ' gone' : ''}${t.mine ? ' mine' : ''}${busy ? ' busy' : ''}`}
+            disabled={gone || holding !== null}
+            onClick={(e) => {
+              e.stopPropagation();
+              void pick(t);
+            }}
+          >
+            <span className="tier-top">
+              <span className="tier-name">{t.name}</span>
+              <span className="tier-price">{dollars(t.price)}</span>
+            </span>
+            {t.blurb && <span className="tier-blurb">{t.blurb}</span>}
+            <span className="tier-foot">
+              <span className={gone ? 'warn' : 'dim'}>
+                {gone ? 'SOLD OUT' : t.left !== null ? `${t.left} LEFT` : ''}
+              </span>
+              {!gone && (
+                <span className="tier-go">{busy ? 'HOLDING ...' : t.mine ? 'YOURS — CONTINUE ›' : 'CHOOSE ›'}</span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

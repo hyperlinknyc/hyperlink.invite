@@ -1,6 +1,7 @@
 import { isAuthed } from '@/lib/adminAuth';
 import { allCodes } from '@/lib/invites';
 import { WORLD_LIVE } from '@/lib/defaults';
+import { tierNames } from '@/lib/tiers';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,11 +13,11 @@ function csvField(v: unknown): string {
 export async function GET(req: Request) {
   if (!isAuthed(req)) return new Response('unauthorized', { status: 401 });
   // Live world only — a demo run must never end up on the door list.
-  const codes = await allCodes(WORLD_LIVE);
+  const [codes, tiers] = await Promise.all([allCodes(WORLD_LIVE), tierNames()]);
   // Sorted so the door list reads top-to-bottom in arrival order.
   // chain_color sits beside the name: it is the wristband the door hands out.
   const header =
-    'position,name,chain_color,email,ticket_status,phone,code,status,declined_reason,sms_status,depth,issuer_id,created_at,decided_at';
+    'position,name,chain_color,email,instagram,ticket_status,ticket_tier,ticket_amount,phone,code,status,declined_reason,sms_status,depth,issuer_id,created_at,decided_at';
   const ordered = [...codes].sort((a, b) => {
     // Accepted guests first, in arrival order; everything else after.
     if (a.position != null && b.position != null) return a.position - b.position;
@@ -30,7 +31,10 @@ export async function GET(req: Request) {
       c.guest_name,
       c.chain_color,
       c.email,
+      c.instagram ? `@${c.instagram}` : '',
       c.ticket_status,
+      c.ticket_tier_id != null ? tiers.get(c.ticket_tier_id) ?? '' : '',
+      c.ticket_amount != null ? (c.ticket_amount / 100).toFixed(2) : '',
       c.invitee_phone,
       c.code,
       c.status,

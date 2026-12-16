@@ -1,10 +1,33 @@
 import { getSettings } from '@/lib/settings';
 import { buildIcs } from '@/lib/ical';
+import { normalizeCode, isPlausibleCode } from '@/lib/codes';
+import { codeInfo } from '@/lib/invites';
+import { clientIp, overLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
-// Public: contains the date, hour, and neighborhood only — never the street.
-export async function GET() {
+/**
+ * The calendar file. Contains the date, hour and neighborhood — never the
+ * street.
+ *
+ * With ?c=CODE it is made for one guest and carries their entry code, so the
+ * reminder on their phone is also the way back in. Only an accepted code is
+ * written in: anything else gets the plain file, which is what everyone got
+ * before. Asking with a code counts against the rate limit like any other
+ * code lookup, since a personalised answer says the code is a real seat.
+ */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const raw = url.searchParams.get('c');
+  let code: string | undefined;
+  if (raw) {
+    const c = normalizeCode(raw);
+    if (isPlausibleCode(c) && !(await overLimit(clientIp(req)))) {
+      const info = await codeInfo(c);
+      if (info?.status === 'accepted') code = c;
+    }
+  }
+
   const s = await getSettings();
   const ics = buildIcs({
     edition: s.edition,
@@ -14,6 +37,8 @@ export async function GET() {
     igHandle: s.igHandle,
     startsAt: s.startsAt,
     endsAt: s.endsAt,
+    code,
+    link: code ? `${url.origin}/?c=${code}` : undefined,
   });
   if (!ics) return new Response('calendar not configured', { status: 404 });
 
@@ -21,7 +46,8 @@ export async function GET() {
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
       'Content-Disposition': 'attachment; filename="hyperlink.ics"',
-      'Cache-Control': 'no-store',
+      // Personal now, so never shared out of a cache.
+      'Cache-Control': 'private, no-store',
     },
   });
 }

@@ -4,13 +4,14 @@ import { allCodes, freeSlots, takenChainColors, worldState } from '@/lib/invites
 import { getSettings } from '@/lib/settings';
 import { WORLD_DEMO, WORLD_LIVE } from '@/lib/defaults';
 import { CHAIN_PALETTE } from '@/lib/config';
+import { tierStats } from '@/lib/tiers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   if (!isAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
 
-  const [codes, live, demo, settings, liveTaken, demoTaken, open] =
+  const [codes, live, demo, settings, liveTaken, demoTaken, open, sales] =
     await Promise.all([
       allCodes(),
       worldState(WORLD_LIVE),
@@ -20,7 +21,10 @@ export async function GET(req: Request) {
       takenChainColors(WORLD_DEMO),
       // Declined invitations nobody has refilled — the nudge worklist.
       freeSlots(WORLD_LIVE),
+      // What each tier has sold and is holding, and what the door has taken.
+      tierStats(WORLD_LIVE),
     ]);
+  const tierName = new Map(settings.tiers.map((t) => [t.id, t.name]));
 
   const liveCodes = codes.filter((c) => c.world === WORLD_LIVE);
   const demoCodes = codes.filter((c) => c.world === WORLD_DEMO);
@@ -45,6 +49,11 @@ export async function GET(req: Request) {
       invitedAs: c.invited_name ?? '',
       // Which wristband they get.
       chain: c.chain_color ?? '',
+      // Checked against the follow requests on the private account.
+      instagram: c.instagram ?? '',
+      ticket: c.ticket_status,
+      tier: c.ticket_tier_id != null ? tierName.get(c.ticket_tier_id) ?? '' : '',
+      amount: c.ticket_amount,
     }));
 
   return NextResponse.json({
@@ -70,5 +79,6 @@ export async function GET(req: Request) {
     // Guests who are owed a replacement invitation and do not know it.
     freeSlots: open,
     taken: { live: liveTaken, demo: demoTaken },
+    sales,
   });
 }

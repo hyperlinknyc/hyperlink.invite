@@ -30,9 +30,13 @@ export async function POST(req: Request) {
   }
 
   if (event.type === 'payment_intent.succeeded') {
-    const intent = event.data.object as { id: string; metadata?: { code?: string } };
+    const intent = event.data.object as {
+      id: string;
+      amount?: number;
+      metadata?: { code?: string };
+    };
     const code = intent.metadata?.code;
-    if (code) await markTicketPaid(code, intent.id);
+    if (code) await markTicketPaid(code, intent.id, intent.amount ?? null);
   }
 
   return NextResponse.json({ received: true });

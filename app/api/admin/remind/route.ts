@@ -3,7 +3,7 @@ import { isAuthed } from '@/lib/adminAuth';
 import { q } from '@/lib/db';
 import { WORLD_LIVE } from '@/lib/defaults';
 import { getSettings } from '@/lib/settings';
-import { ticketsOn } from '@/lib/tickets';
+import { priceOf, ticketsOn } from '@/lib/tickets';
 import { guestMailConfigured, sendTicketReminder } from '@/lib/guestmail';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   if (!isAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
 
   const settings = await getSettings();
-  if (!ticketsOn(settings.ticketUrl, settings.ticketPrice)) {
+  if (!ticketsOn(settings.ticketUrl, priceOf(settings))) {
     return NextResponse.json({ ok: false, error: 'no ticket is being sold' });
   }
   if (!guestMailConfigured()) {

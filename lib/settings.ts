@@ -1,5 +1,6 @@
 import { q } from './db';
 import { WORLD_DEMO, WORLD_LIVE } from './defaults';
+import { activeTiers, type Tier } from './tiers';
 
 export type Settings = {
   edition: string;
@@ -13,8 +14,11 @@ export type Settings = {
   address: string;
   addressAt: string;
   ticketUrl: string;
-  /** In cents. `cover` is the copy; this is the charge. */
+  /** In cents. `cover` is the copy; this is the charge. Ignored while any
+   *  tier is on sale — the guest's chosen tier is the charge then. */
   ticketPrice: number;
+  /** The sliding scale, in order. Empty: one price, ticketPrice. */
+  tiers: Tier[];
   startsAt: string;
   endsAt: string;
   capacity: number;
@@ -38,6 +42,7 @@ export const SETTING_FIELDS = [
 ] as const;
 
 export async function getSettings(): Promise<Settings> {
+  const tiersP = activeTiers();
   const rows = await q(
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
             s.ig_handle, s.ig_url, s.address, s.address_at,
@@ -49,6 +54,7 @@ export async function getSettings(): Promise<Settings> {
     [WORLD_LIVE, WORLD_DEMO]
   );
   const r = rows[0] ?? {};
+  const tiers = await tiersP;
   return {
     edition: String(r.edition ?? ''),
     eventDate: String(r.event_date ?? ''),
@@ -62,6 +68,7 @@ export async function getSettings(): Promise<Settings> {
     addressAt: String(r.address_at ?? ''),
     ticketUrl: String(r.ticket_url ?? ''),
     ticketPrice: Number(r.ticket_price ?? 0),
+    tiers,
     startsAt: String(r.starts_at ?? ''),
     endsAt: String(r.ends_at ?? ''),
     capacity: Number(r.capacity ?? 0),

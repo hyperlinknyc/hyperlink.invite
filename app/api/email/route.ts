@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
-import { setGuestEmail, ticketState, tokenForCode } from '@/lib/invites';
+import {
+  setGuestEmail,
+  setGuestInstagram,
+  ticketState,
+  tokenForCode,
+} from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { ticketsOn } from '@/lib/tickets';
+import { priceOf, ticketsOn } from '@/lib/tickets';
 import { sendAcceptance } from '@/lib/guestmail';
+import { normalizeInstagram } from '@/lib/instagram';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +19,14 @@ export const dynamic = 'force-dynamic';
 // bounces — a bounce is visible in Resend, a refused guest just leaves.
 const SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** Attach the address to a node that has already taken its seat. */
+/**
+ * Attach the guest's contact details to a node that has already taken its
+ * seat: the address, the Instagram handle they follow from, or both.
+ *
+ * Both are asked on one card, so they normally arrive together. A guest who
+ * accepted before the handle was asked for comes back and gives the handle
+ * alone, which is why each is optional here as long as one is present.
+ */
 export async function POST(req: Request) {
   if (await overLimit(clientIp(req))) {
     return NextResponse.json({ result: 'ratelimited' }, { status: 429 });
@@ -24,11 +37,20 @@ export async function POST(req: Request) {
   const email = String(body.email ?? '')
     .trim()
     .toLowerCase();
+  const igRaw = String(body.instagram ?? '').trim();
 
   if (!isPlausibleCode(code)) return NextResponse.json({ result: 'invalid' });
-  if (!SHAPE.test(email) || email.length > 254) {
+  if (!email && !igRaw) return NextResponse.json({ result: 'bademail' });
+  if (email && (!SHAPE.test(email) || email.length > 254)) {
     return NextResponse.json({ result: 'bademail' });
   }
+  const instagram = igRaw ? normalizeInstagram(igRaw) : null;
+  if (igRaw && !instagram) return NextResponse.json({ result: 'badinstagram' });
+
+  if (instagram && !(await setGuestInstagram(code, instagram))) {
+    return NextResponse.json({ result: 'invalid' });
+  }
+  if (!email) return NextResponse.json({ result: 'ok', instagram });
 
   const ok = await setGuestEmail(code, email);
   if (!ok) return NextResponse.json({ result: 'invalid' });
@@ -51,10 +73,10 @@ export async function POST(req: Request) {
       eventTime: settings.eventTime,
       hood: settings.hood,
       ticketUnpaid: !!node &&
-        ticketsOn(settings.ticketUrl, settings.ticketPrice, node.world) &&
+        ticketsOn(settings.ticketUrl, priceOf(settings), node.world) &&
         node.status !== 'paid',
     });
   })().catch(() => {});
 
-  return NextResponse.json({ result: 'ok' });
+  return NextResponse.json({ result: 'ok', instagram });
 }

@@ -15,7 +15,7 @@ import {
 import { clientIp, overLimit } from '@/lib/rateLimit';
 import { WORLD_DEMO } from '@/lib/defaults';
 import { getSettings } from '@/lib/settings';
-import { ticketsOn } from '@/lib/tickets';
+import { priceOf, ticketsOn } from '@/lib/tickets';
 import { chainColor } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
     // back with their code before the release still has to be able to pay.
     const unpaid =
       !!ticket &&
-      ticketsOn(settings.ticketUrl, settings.ticketPrice, ticket.world) &&
+      ticketsOn(settings.ticketUrl, priceOf(settings), ticket.world) &&
       ticket.status !== 'paid';
     // Owing a ticket means they never finished. Their screen is rebuilt
     // from the node so it can take them through the rest — the board, any

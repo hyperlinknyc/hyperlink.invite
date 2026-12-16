@@ -191,6 +191,44 @@ const SCHEMA: Stmt[] = [
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS stripe_payment_intent TEXT`,
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`,
   `CREATE INDEX IF NOT EXISTS codes_ticket_status ON codes (world, ticket_status)`,
+  // What was actually charged, in cents. With tiers the price is the guest's
+  // choice, so the door total cannot be read off the settings any more.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS ticket_amount INT`,
+
+  // ── ticket tiers ───────────────────────────────────────────────────────
+  // A sliding scale: each tier is a price a guest may choose, some of them
+  // limited in number. Global, like the rest of the settings; the count of
+  // what each tier has sold is kept per world, so a demo sale never eats a
+  // real discounted ticket. A tier taken off the list is marked inactive
+  // rather than deleted, so a ticket already sold at it keeps its name.
+  `CREATE TABLE IF NOT EXISTS ticket_tiers (
+    id SERIAL PRIMARY KEY,
+    ord INT NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    blurb TEXT NOT NULL DEFAULT '',
+    price INT NOT NULL CHECK (price >= 0),
+    cap INT CHECK (cap IS NULL OR cap >= 0),
+    active BOOLEAN NOT NULL DEFAULT true
+  )`,
+  // The tier a node chose, and its place in that tier's allowance. A limited
+  // tier hands out numbered places 1..cap, and the unique index below allows
+  // one live holder per place — the same trick codes_issuer_slot_live uses
+  // for invitations, and for the same reason: two guests racing for the last
+  // $5 ticket cannot both land, because Postgres refuses the second.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS ticket_tier_id INT`,
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS tier_slot INT`,
+  // When the place was taken. An unpaid hold lapses (TIER_HOLD_MINUTES) so a
+  // guest who picks the last cheap ticket and walks away does not keep it.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS tier_held_at TIMESTAMPTZ`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_tier_slot_live
+     ON codes (world, ticket_tier_id, tier_slot)
+     WHERE tier_slot IS NOT NULL AND status = 'accepted'`,
+
+  // ── instagram ──────────────────────────────────────────────────────────
+  // The handle the guest says they will follow from. The account is private
+  // and follow requests are approved against the list, so this is what lets
+  // a request be matched to a name.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS instagram TEXT`,
 
   // Why a code stopped being live. 'expired' is the sweep's doing; a decline
   // the guest actually made leaves this null, so the two never get confused in

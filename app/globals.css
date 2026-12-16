@@ -525,21 +525,23 @@ a.cta:active {
     0 24px 60px rgba(0, 0, 0, 0.6),
     0 0 0 1px rgba(0, 0, 0, 0.7);
   transition:
-    transform 230ms cubic-bezier(0.2, 0.7, 0.3, 1),
-    opacity 230ms ease-in;
-  touch-action: pan-y;
+    transform 200ms cubic-bezier(0.4, 0, 0.6, 1),
+    opacity 200ms ease-in;
   overflow-wrap: anywhere;
 }
-.card.dragging {
-  transition: none;
-  cursor: grabbing;
-}
-.card.thrown {
-  opacity: 0;
-}
+/* On its way out: on to the next card slides left, back slides right, and
+   anything else fades. Short, so the button feels like it did the moving. */
 .card.out {
   opacity: 0;
   transition: opacity 150ms ease-in;
+}
+.card.out-left {
+  opacity: 0;
+  transform: translateX(-36px);
+}
+.card.out-right {
+  opacity: 0;
+  transform: translateX(36px);
 }
 
 /* The flash between cards, now on the card itself: it arrives lit at the
@@ -572,92 +574,10 @@ a.cta:active {
   to { opacity: 1; }
 }
 
-/* The rest of the deck, peeking out below a card that can be thrown. */
-.stack {
-  position: absolute;
-  inset: 0;
-  border-radius: 14px;
-  border: 1px solid rgba(62, 230, 62, 0.08);
-  background: #090b0a;
-  opacity: 0;
-  transition: opacity 300ms ease, transform 300ms ease;
-  pointer-events: none;
-}
-.stack { transform-origin: 50% 100%; }
-.deck.stacked .stack { opacity: 1; }
-.deck.stacked .stack.s1 { transform: translateY(7px) scale(0.96); }
-.deck.stacked .stack.s2 { transform: translateY(14px) scale(0.92); opacity: 0.55; }
-/* A card that can be thrown is handled, not read closely: no text
-   selection to snag a drag on. Cards that are not throwable (the clipboard
-   fallback, the forms) keep it. */
-.deck.stacked .card {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-
-/* ACCEPT / DECLINE, rising on the decision card as it is dragged. */
-/* Low on the card, over the buttons and clear of the words being decided
-   on — the email address, the invitee's name — which sit higher up. */
-.stamp {
-  position: absolute;
-  bottom: 3.6em;
-  padding: 4px 14px;
-  font-size: 1.5em;
-  background: rgba(11, 13, 12, 0.88);
-  border: 2px solid currentColor;
-  border-radius: 6px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  pointer-events: none;
-  z-index: 2;
-}
-.stamp-right {
-  left: 14px;
-  color: var(--green);
-  transform: rotate(-10deg);
-  text-shadow: 0 0 8px rgba(62, 230, 62, 0.6);
-}
-.stamp-left {
-  right: 14px;
-  color: var(--amber);
-  transform: rotate(10deg);
-}
-
-/* Done reading: says so in words, not just an arrow. */
-.more {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 0.6em;
-  margin-top: 1.1em;
-  padding-top: 0.8em;
-  border-top: 1px solid rgba(62, 230, 62, 0.1);
-  color: var(--green);
-  font-size: 0.85em;
-  letter-spacing: 0.16em;
-  opacity: 0.85;
-}
-.more-arrow {
-  display: inline-block;
-  animation: nudge 1.2s ease-in-out infinite;
-}
-@keyframes nudge {
-  0%, 100% { transform: translateX(0); }
-  50% { transform: translateX(4px); }
-}
-
-.back {
-  margin-bottom: 0.75em;
-}
-
 /* The sandbox: the cards themselves carry a faint amber edge, and the
    banner is pinned above them on the first two. */
 .crt.demo .card {
   border-color: rgba(255, 179, 64, 0.4);
-}
-.crt.demo .stack {
-  border-color: rgba(255, 179, 64, 0.15);
 }
 .banner {
   flex: none;
@@ -668,66 +588,99 @@ a.cta:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .stack { animation: none !important; transition: none !important; }
-  .more-arrow { animation: none; }
+  .card { animation: none !important; transition: none !important; }
+  .nav-arrow { animation: none; }
 }
 
-/* ── decisions ─────────────────────────────────────────────────────
-   On the accept card and the email confirmation, the swipe is the answer.
-   The buttons stay for a mouse or for anyone who would rather tap, but they
-   are set quiet: text, not a lit box. The decline confirmation keeps its
-   buttons — burning a code is never a swipe. */
-.act.quiet {
-  color: var(--dim);
-  text-decoration: underline;
-  text-decoration-color: rgba(130, 130, 126, 0.5);
-  text-underline-offset: 3px;
+/* ── buttons ─────────────────────────────────────────────────────────
+   Every way on is a button you can see. Cards used to be thrown like a
+   dating-app deck, and guests never found the gesture.
+
+   .cta is the action we want tapped (green, lit). .btn2 is the other
+   choice beside it — framed, so it reads as a button, but not lit, so the
+   eye goes to the cta first. */
+.btn2 {
+  display: inline-block;
+  margin: 0.35em 0;
+  padding: 0.75em 1em;
+  color: var(--text);
+  text-decoration: none;
+  border: 1px solid #4a4a47;
+  border-radius: 3px;
 }
-.act.quiet:hover,
-.act.quiet:active {
+.act.btn2:hover,
+.act.btn2:active {
   background: var(--text);
   color: var(--bg);
 }
 
-.deck.decision .more {
-  font-size: 1em;
+/* The foot of a card: BACK on the left where there is one, CONTINUE taking
+   the rest of the row. Tall enough for a thumb, and a real <button>, so a
+   keyboard and a screen reader find it too. */
+.nav {
+  display: flex;
+  gap: 10px;
+  margin-top: 1.2em;
+  padding-top: 0.9em;
+  border-top: 1px solid rgba(62, 230, 62, 0.12);
+}
+.nav-btn {
+  min-height: 46px;
+  padding: 0 1em;
+  font: inherit;
   letter-spacing: 0.12em;
-  opacity: 1;
-  padding-top: 1em;
-  margin-top: 1.4em;
-  border-top-color: rgba(62, 230, 62, 0.25);
-  text-shadow: 0 0 8px rgba(62, 230, 62, 0.45);
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s, transform 0.08s;
 }
-
-/* Let go short of an answer, or told to retype, the card comes home on a
-   spring: unhurried, a touch past centre, then settled — so it reads as
-   "not yet", not as the screen snapping. The preview lean uses the same. */
-.card.peeking,
-.deck.decision .card:not(.dragging):not(.thrown) {
-  transition: transform 0.6s cubic-bezier(0.34, 1.32, 0.5, 1);
+.nav-btn:active {
+  transform: scale(0.97);
 }
-
-/* Carried short of an answer, the stamp is an outline; far enough, solid. */
-.stamp { transition: opacity 0.12s, background 0.12s; }
-.stamp:not(.armed):not(.preview) { border-style: dashed; background: rgba(11, 13, 12, 0.55); }
-.stamp.armed { transform: rotate(-10deg) scale(1.08); }
-.stamp-left.armed { transform: rotate(10deg) scale(1.08); }
-
-.decide { display: inline-flex; gap: 1.6em; align-items: center; }
-.decide-left { color: var(--amber); }
-.decide-right { color: var(--green); }
-.decide-mid { color: var(--dim); font-size: 0.85em; }
-
-.more-arrow.left {
-  animation-name: nudge-left;
+.nav-back {
+  flex: none;
+  color: var(--dim);
+  border: 1px solid #3a3a38;
 }
-@keyframes nudge-left {
+.nav-back:hover,
+.nav-back:active {
+  color: var(--text);
+  border-color: var(--text);
+}
+.nav-next {
+  flex: 1;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6em;
+  color: var(--green);
+  font-weight: 700;
+  border: 1px solid var(--green);
+  text-shadow: 0 0 9px rgba(62, 230, 62, 0.55);
+  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2), inset 0 0 8px rgba(62, 230, 62, 0.08);
+  animation: cta-glow 2.2s ease-in-out infinite;
+}
+.nav-next:hover,
+.nav-next:active {
+  background: var(--green);
+  color: var(--bg);
+  text-shadow: none;
+}
+.nav-btn:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.nav-arrow {
+  display: inline-block;
+  animation: nudge 1.2s ease-in-out infinite;
+}
+@keyframes nudge {
   0%, 100% { transform: translateX(0); }
-  50% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .card.peeking, .deck.decision .card { transition: none !important; }
+  .nav-next { animation: none; }
 }
 
 /* The on-screen enter: a button that looks like one, with a tap area larger
@@ -755,4 +708,113 @@ a.cta:active {
 .act.enter-btn:active {
   background: var(--green);
   color: var(--bg);
+}
+
+/* ── the ticket desk's sliding scale ──────────────────────────────────
+   Each tier is a button the width of the card: name and price on top, what
+   it is for under them, and what is left of it at the foot. A tier that has
+   run out stays on the list, shut, so the scale reads the same for everyone
+   and nobody wonders where the cheap ticket went. */
+.tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 2px 0 6px;
+}
+.tier {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 12px 10px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: rgba(62, 230, 62, 0.02);
+  border: 1px solid #3a3a38;
+  border-radius: 8px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.12s, background 0.12s, transform 0.08s;
+}
+button.tier:hover:not(:disabled),
+button.tier:focus-visible {
+  border-color: var(--green);
+  outline: none;
+}
+button.tier:active:not(:disabled) {
+  transform: scale(0.985);
+  background: rgba(62, 230, 62, 0.08);
+}
+.tier.mine,
+.tier.picked {
+  border-color: var(--green);
+  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2);
+}
+.tier.busy {
+  border-color: var(--green);
+}
+.tier.gone {
+  cursor: default;
+  opacity: 0.45;
+}
+.tier.gone .tier-price {
+  text-decoration: line-through;
+}
+.tier:disabled:not(.gone) {
+  cursor: default;
+}
+.tier-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.tier-price {
+  color: var(--green);
+  white-space: nowrap;
+}
+.tier-blurb {
+  color: var(--dim);
+  font-size: 0.88em;
+  line-height: 1.45;
+}
+.tier-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  font-size: 0.82em;
+  letter-spacing: 0.1em;
+}
+.tier-go {
+  color: var(--green);
+  margin-left: auto;
+}
+.tier-note {
+  color: var(--amber);
+}
+.tier-pay .tier {
+  cursor: default;
+  margin-bottom: 4px;
+}
+.tier-change {
+  margin: 2px 0 14px;
+  padding: 8px 0;
+  font: inherit;
+  font-size: 0.85em;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.tier-change:hover,
+.tier-change:active {
+  color: var(--text);
+}
+
+.tier-row {
+  margin-bottom: 0.6em;
 }

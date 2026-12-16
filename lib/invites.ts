@@ -2,7 +2,7 @@ import { q } from './db';
 import { generateCode } from './codes';
 import { WORLD_DEMO, WORLD_LIVE } from './defaults';
 import { getSettings } from './settings';
-import { ticketsOn } from './tickets';
+import { priceOf, ticketsOn } from './tickets';
 import { nyLocalToUtc } from './ical';
 import {
   CHAIN_PALETTE,
@@ -988,7 +988,10 @@ export type CodeRow = {
   chain_color: string | null;
   slot: number | null;
   email: string | null;
+  instagram: string | null;
   ticket_status: string;
+  ticket_tier_id: number | null;
+  ticket_amount: number | null;
   declined_reason: string | null;
   created_at: string;
   decided_at: string | null;
@@ -998,7 +1001,8 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
   const sql = `SELECT id, code, status, issuer_id, guest_name, guest_phone,
                       invited_name, depth, position, world,
                       invitee_phone, passphrase, sms_status, chain_color,
-                      slot, email, ticket_status, declined_reason,
+                      slot, email, instagram, ticket_status,
+                      ticket_tier_id, ticket_amount, declined_reason,
                       created_at::text, decided_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
@@ -1019,6 +1023,21 @@ export async function setGuestEmail(code: string, email: string): Promise<boolea
      WHERE code = $1 AND status = 'accepted'
      RETURNING id`,
     [code, email]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Record the Instagram handle a guest will follow from. Same rule as the
+ * address: only for a seat that is theirs. Stored bare and lowercase (see
+ * lib/instagram.ts), which is how it is matched against follow requests.
+ */
+export async function setGuestInstagram(code: string, handle: string): Promise<boolean> {
+  const rows = await q(
+    `UPDATE codes SET instagram = $2
+     WHERE code = $1 AND status = 'accepted'
+     RETURNING id`,
+    [code, handle]
   );
   return rows.length > 0;
 }
@@ -1097,17 +1116,21 @@ export async function attachPaymentIntent(
  */
 export async function markTicketPaid(
   code: string,
-  intentId: string
+  intentId: string,
+  /** What Stripe actually charged, in cents. With tiers the price is the
+   *  guest's choice, so it is recorded rather than read off the settings. */
+  amount?: number | null
 ): Promise<boolean> {
   const rows = await q(
     `UPDATE codes
         SET ticket_status = 'paid',
             stripe_payment_intent = $2,
+            ticket_amount = COALESCE($3, ticket_amount),
             paid_at = now(),
             node_expires_at = NULL
       WHERE code = $1 AND status = 'accepted' AND ticket_status <> 'paid'
       RETURNING id`,
-    [code, intentId]
+    [code, intentId, Number.isFinite(amount) ? Number(amount) : null]
   );
   return rows.length > 0;
 }
@@ -1183,10 +1206,12 @@ export async function nodeResume(code: string): Promise<{
   capacity: number;
   chainColor: string | null;
   emailOnFile: boolean;
+  instagramOnFile: boolean;
   epoch: string;
 } | null> {
   const rows = await q(
-    `SELECT guest_name, position, chain_color, world, email IS NOT NULL AS has_email
+    `SELECT guest_name, position, chain_color, world, email IS NOT NULL AS has_email,
+            instagram IS NOT NULL AS has_instagram
      FROM codes WHERE code = $1 AND status = 'accepted'`,
     [code]
   );
@@ -1199,6 +1224,7 @@ export async function nodeResume(code: string): Promise<{
     capacity,
     chainColor: (rows[0].chain_color as string | null) ?? null,
     emailOnFile: !!rows[0].has_email,
+    instagramOnFile: !!rows[0].has_instagram,
     epoch,
   };
 }
@@ -1268,7 +1294,7 @@ export async function addressFor(code: string): Promise<AddressState> {
   // so a demo node can owe a ticket the live room does not sell. Asking the
   // live room's question here let an unpaid demo guest straight through.
   if (
-    ticketsOn(settings.ticketUrl, settings.ticketPrice, Number(rows[0].world)) &&
+    ticketsOn(settings.ticketUrl, priceOf(settings), Number(rows[0].world)) &&
     rows[0].ticket_status !== 'paid'
   ) {
     return { state: 'unpaid' };

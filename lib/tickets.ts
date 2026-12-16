@@ -23,6 +23,21 @@ import { WORLD_LIVE, WORLD_DEMO } from './defaults';
 
 export type TicketMode = 'off' | 'link' | 'embedded';
 
+/**
+ * What a ticket costs as far as the mode is concerned: anything above zero
+ * means something is for sale.
+ *
+ * With tiers on sale the single TICKET $ price stops applying — the guest's
+ * chosen tier is the charge — so the cheapest tier stands in for it. Every
+ * caller of ticketMode and ticketsOn passes this rather than the raw price,
+ * or a tiered install with TICKET $ left at 0 would read as free and hide
+ * the ticket step it is selling.
+ */
+export function priceOf(s: { ticketPrice: number; tiers?: { price: number }[] }): number {
+  const tiers = s.tiers ?? [];
+  return tiers.length ? Math.min(...tiers.map((t) => t.price)) : s.ticketPrice;
+}
+
 export function hasStripeKeys(): boolean {
   return Boolean(
     process.env.STRIPE_SECRET_KEY && process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY

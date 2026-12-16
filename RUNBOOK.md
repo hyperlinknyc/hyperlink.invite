@@ -66,8 +66,28 @@ list. Day-of:
 
 ## Door list
 
-`[EXPORT CSV]` gives you every accepted guest with email, chain position,
-and who invited them — sort by `position` and that's your door list.
+`[EXPORT CSV]` gives you every accepted guest with email, Instagram handle,
+chain position, who invited them, and which ticket they bought for how much
+— sort by `position` and that's your door list.
+
+## Instagram follow requests
+
+Every guest leaves their Instagram handle on the same card as their email
+(pasting a profile link works too; it's cleaned to the bare handle). Guests
+who accepted before this existed are asked for it the next time they enter
+their code. When follow requests pile up:
+
+- `/admin → [COPY IG HANDLES]` copies every handle, one `@handle` per line.
+- The door list shows each guest's handle as a link to their profile, or
+  `NO IG` if they never left one.
+
+## Calendar file
+
+The `>> ADD TO CALENDAR <<` file carries the guest's own entry code and their
+link back in, in the event notes and on the reminder alert. Someone who
+lost the text can open the calendar event and get back in from there. The
+code is only written in for an accepted code; anything else gets the plain
+file.
 
 ## If something breaks
 
@@ -116,7 +136,41 @@ Set in `/admin → EVENT SETTINGS`:
   terminal shows a button that opens that page.
 - **TICKET $** — the charge, in dollars (`20`, `20.00`, `0` for free). Stored
   as cents, because that is what Stripe charges in. `COVER` is display copy
-  only and is never charged; keep the two in step.
+  only and is never charged; keep the two in step. Ignored while ticket
+  tiers are saved.
+
+### Sliding scale (ticket tiers)
+
+`/admin → TICKET TIERS`. Each guest picks one tier on the ticket card and
+Stripe charges that tier's price. The price is always read on the server,
+so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
+
+| tier | price | limit |
+|---|---|---|
+| MORE IS MORE | $35 | none |
+| SUSTAINABILITY | $30 | none |
+| SUGGESTED | $25 | none |
+| ACCESSIBILITY | $20 | 40 |
+| HONOR SYSTEM — NEEDS BASED | $5 | 30 |
+
+Edit names, prices, descriptions and limits, reorder with `[↑] [↓]`, then
+`[SAVE TIERS]`. A blank limit means unlimited. Deleting every tier and
+saving goes back to the single TICKET $ price.
+
+- **Tiers need the card form** (Stripe keys set). In link mode the guest
+  pays on someone else's page, which can't know which tier they chose, so
+  the tiers are not shown there.
+- **Limits count per world.** Demo purchases never use up live places.
+- **A picked limited ticket is held for 20 minutes** while they pay; the
+  card says so. If they leave without paying, the place goes back on sale.
+  A paid place is never released, and revoking a guest frees theirs.
+- **A sold-out tier stays on the card**, marked SOLD OUT, so guests can see
+  the scale. If someone takes the last place while another guest is choosing,
+  the second guest is told and the list refreshes.
+- **The worst-case floor** under the editor assumes every seat at CAPACITY
+  buys the cheapest ticket still available. It shows gross, Stripe fees
+  (2.9% + 30¢ per ticket) and net, and your share at whatever % you type
+  in. Real takings only go up from there.
 
 ### Testing the embedded form
 

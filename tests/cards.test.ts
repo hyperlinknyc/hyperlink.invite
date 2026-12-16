@@ -5,8 +5,10 @@
 //     onto the decline confirmation, the address wording for ticketholders,
 //     and the demo banner taken off the cards (the screen's amber outline and
 //     a pinned banner mark the sandbox instead), and the two buttons put on
-//     one line (the warning on the next) now the swipe is the answer and the buttons are
-//     the quiet way in. Everything else is checked
+//     one line (the warning on the next). Since then: the swipe is gone and
+//     those are real buttons again (same words), and the contact step
+//     asks for the Instagram handle as well as the address, so its line in
+//     the agenda names both. Everything else is checked
 //     against tests/fixtures/copy-before.json, taken from the builders as
 //     they stood before the split.
 //  2. A card fits a phone. Cards are counted in rows at a 360px screen's
@@ -48,11 +50,15 @@ const ADDRESS_SWAPS: [string, string][] = [
   ['ONLY BY PEOPLE WE APPROVED', 'APPROVED TICKETHOLDERS ONLY.'],
 ];
 
+/** The contact step's agenda line, before → after: it asks for the handle too. */
+const EMAIL_STEP: [string, string] = ['LEAVE AN EMAIL', 'LEAVE YOUR EMAIL + INSTAGRAM'];
+
 /** The old copy with exactly the agreed changes applied. */
 function agreed(old: string[], tickets: boolean): string[] {
   const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS]);
   const out = words(old)
     .filter((t) => !gone.has(t))
+    .map((t) => (t.endsWith(EMAIL_STEP[0]) ? t.slice(0, -EMAIL_STEP[0].length) + EMAIL_STEP[1] : t))
     .map((t) => {
       if (!tickets) return t;
       const swap = ADDRESS_SWAPS.find(([from]) => from === t);
@@ -260,5 +266,95 @@ test('the step plan is unchanged by the cards', () => {
 });
 
 test('a card has no blank edges', () => {
-  assert.deepEqual(text(C.trimBlank(C.emailPrompt(SETTINGS.off))), ['THIS IS HOW YOU GET BACK IN.']);
+  assert.deepEqual(text(C.trimBlank(C.emailPrompt(SETTINGS.off))), [
+    'THIS IS HOW YOU GET BACK IN.',
+    'THEN YOUR INSTAGRAM HANDLE.',
+  ]);
 });
+
+// ── buttons, not swipes ──────────────────────────────────────────────
+
+/** Every tappable span on a set of lines, by action. */
+const acts = (ls: Line[]) =>
+  Object.fromEntries(ls.flatMap((l) => l.spans).filter((sp) => sp.act).map((sp) => [sp.act, sp.cls]));
+
+test('every decision is a button you can see', () => {
+  // The lit one is the thing to do; the other choice is framed, not hidden.
+  assert.deepEqual(acts(C.acceptLines()), { accept: 'cta', decline: 'btn2' });
+  assert.deepEqual(acts(C.inviteeConfirmLines('Jo')), { 'invitee-confirm': 'cta', 'invitee-retype': 'btn2' });
+  assert.deepEqual(acts(C.contactConfirmLines({ email: 'a@b.co', instagram: 'jo' })), {
+    'email-confirm': 'cta',
+    'email-retype': 'btn2',
+  });
+  // Nothing is left styled as the swipe's quiet fallback.
+  const all = [
+    ...C.acceptLines(),
+    ...C.inviteeConfirmLines('Jo'),
+    ...C.alreadySentLines(1),
+    ...C.inviteStep({ ...named }, 2),
+  ];
+  assert.ok(all.flatMap((l) => l.spans).every((sp) => sp.cls !== 'quiet'));
+  assert.doesNotMatch(text(all).join(' '), /SWIPE|DRAG/);
+});
+
+// ── the contact card ─────────────────────────────────────────────────
+
+test('the contact card reads both answers back, or only the one asked', () => {
+  const both = words(text(C.contactConfirmLines({ email: 'sam@x.test', instagram: 'sam.r' })));
+  assert.deepEqual(both.slice(0, 3), ['CONFIRM', '  EMAIL      SAM@X.TEST', '  INSTAGRAM  @SAM.R']);
+  const igOnly = words(text(C.contactConfirmLines({ instagram: 'sam.r' })));
+  assert.ok(!igOnly.some((t) => t.includes('EMAIL')));
+  assert.ok(igOnly.includes('  INSTAGRAM  @SAM.R'));
+});
+
+test('the contact card says the handle is coming, and why it is asked', () => {
+  for (const s of Object.values(SETTINGS)) {
+    assert.ok(text(C.emailPrompt(s)).includes('THEN YOUR INSTAGRAM HANDLE.'));
+  }
+  assert.match(text(C.INSTAGRAM_ASK).join(' '), /FOLLOW REQUEST/);
+  assert.equal(C.stepPlan(false, false)[2].label, 'LEAVE YOUR EMAIL + INSTAGRAM');
+});
+
+// ── the calendar carries the code ────────────────────────────────────
+
+test('the calendar link carries the guest\'s own code', () => {
+  const href = (ls: Line[]) => ls.flatMap((l) => l.spans).find((sp) => sp.href?.includes('ical'))?.href;
+  assert.equal(href(C.doneLines(s, 'ABC234')), '/api/ical?c=ABC234');
+  assert.equal(href(C.finalDoneLines(s, 'ABC234')), '/api/ical?c=ABC234');
+  assert.equal(href(C.doneLines(s)), '/api/ical');
+});
+
+// ── the sliding scale ────────────────────────────────────────────────
+
+const tiered = { ...SETTINGS.embedded, ticketTiers: true };
+
+test('a tiered ticket card asks the guest to pick, and promises no single cover', () => {
+  const t = text(C.ticketLines(tiered));
+  assert.ok(t.includes('PAY WHAT YOU CAN — PICK ONE BELOW.'));
+  assert.ok(!t.some((x) => x.includes('COVER:')));
+  assert.ok(!t.includes('CARD DETAILS BELOW.'));
+  // The consequence is said the same way either way.
+  assert.ok(t.includes('THE ADDRESS IS FOR TICKETHOLDERS.'));
+  // Link mode sells on someone else's page: tiers do not apply there.
+  const link = text(C.ticketLines({ ...SETTINGS.link, ticketTiers: true }));
+  assert.ok(link.some((x) => x.includes('COVER:')));
+  assert.ok(link.includes('[ GET YOUR TICKET ]'));
+});
+
+test('a paid tiered ticket says which tier', () => {
+  const t = text(C.paidLines({ position: 7, email: 'a@b.co', tier: { name: 'SUGGESTED', price: 2500 } }));
+  assert.ok(t.includes('  SUGGESTED · $25'));
+});
+
+for (const [name, lines, allowed] of [
+  ['ticket, tiered', C.ticketLines(tiered), BUDGET],
+  ['ticket, tiered, own code', C.unpaidTicketLines(tiered), BUDGET],
+  ['instagram, on return', [...C.resumeInstagramLead('Rivera Sam'), ...C.INSTAGRAM_ASK], BUDGET - 2],
+  ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, L('> @sam'), ...C.contactConfirmLines({ email: 'sam@x.test', instagram: 'sam' })], BUDGET + 4],
+  ['ticket, paid, tiered', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'HONOR SYSTEM — NEEDS BASED', price: 500 } }), BUDGET],
+] as [string, Line[], number][]) {
+  test(`card fits: ${name}`, () => {
+    const r = rows(lines);
+    assert.ok(r <= allowed, `${name} takes ${r} rows, allowed ${allowed}`);
+  });
+}

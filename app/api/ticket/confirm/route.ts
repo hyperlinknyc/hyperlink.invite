@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     .paymentIntents.retrieve(node.intentId)
     .catch(() => null);
   if (intent?.status === 'succeeded') {
-    await markTicketPaid(code, intent.id);
+    await markTicketPaid(code, intent.id, intent.amount);
     return NextResponse.json({ result: 'paid' });
   }
   return NextResponse.json({ result: 'pending', status: intent?.status ?? null });
