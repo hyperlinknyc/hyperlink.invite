@@ -212,6 +212,22 @@ const inputStyle: React.CSSProperties = {
   padding: '1px 2px',
 };
 
+/** "LABEL N · LABEL N", where a phone breaks between pairs, never inside one. */
+function Pairs({ items }: { items: [string, React.ReactNode][] }) {
+  return (
+    <>
+      {items.map(([label, value], i) => (
+        <React.Fragment key={label}>
+          {i > 0 && ' · '}
+          <span className="nw">
+            {label} {value}
+          </span>
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
 export default function Admin() {
   // Before any early return: the login screen is a .crt too, and its one
   // input sits where the keyboard lands.
@@ -688,13 +704,19 @@ export default function Admin() {
                 return (
                   <>
                     {/* Faded once nobody is left in it: the colour is free again. */}
+{' '}
                     <span
-                      className="chip"
+                      className="chip nw"
                       style={{ ...chip(hexOf(node.chain_color)), opacity: live ? 1 : 0.45 }}
                     >
-                      {` ── ${node.chain_color}`}
+                      {`── ${node.chain_color}`}
                     </span>
-                    <span className="dim">{` · ${s.accepted} IN · ${s.open} OPEN`}</span>
+                    <span className="dim">
+                      {' · '}
+                      <span className="nw">{`${s.accepted} IN`}</span>
+                      {' · '}
+                      <span className="nw">{`${s.open} OPEN`}</span>
+                    </span>
                   </>
                 );
               }
@@ -829,7 +851,7 @@ export default function Admin() {
   if (authed === null) {
     return (
       <div className="crt">
-        <div className="log">
+        <div className="log admin">
           <div className="line dim">CONNECTING ...</div>
         </div>
       </div>
@@ -839,7 +861,7 @@ export default function Admin() {
   if (!authed) {
     return (
       <div className="crt">
-        <div className="log">
+        <div className="log admin">
           <div className="line">HYPERLINK CONTROL NODE</div>
           <div className="line dim">OPERATOR ACCESS ONLY.</div>
           <div className="line">&nbsp;</div>
@@ -868,13 +890,20 @@ export default function Admin() {
 
   return (
     <div className="crt">
-      <div className="log">
+      <div className="log admin">
         <div className="line">HYPERLINK CONTROL NODE // LIVE</div>
         {c && (
           <div className="admin-block">
             <div className="line">
-              ACCEPTED {c.accepted}/{c.capacity} · REMAINING {c.remaining} · PENDING{' '}
-              {c.pending} · DECLINED {c.declined} · DEAD {c.dead}
+              <Pairs
+                items={[
+                  ['ACCEPTED', `${c.accepted}/${c.capacity}`],
+                  ['REMAINING', c.remaining],
+                  ['PENDING', c.pending],
+                  ['DECLINED', c.declined],
+                  ['DEAD', c.dead],
+                ]}
+              />
             </div>
           </div>
         )}
@@ -1094,8 +1123,18 @@ export default function Admin() {
             </span>
           </div>
           <div className="line dim">
-            · unused (still works) · ■ accepted · ✗ declined by them ·
-            ⊘ removed by you · † killed / retired when full
+            {[
+              '· unused (still works)',
+              '■ accepted',
+              '✗ declined by them',
+              '⊘ removed by you',
+              '† killed / retired when full',
+            ].map((item, i) => (
+              <React.Fragment key={item}>
+                {i > 0 && '   '}
+                <span className="nw">{item}</span>
+              </React.Fragment>
+            ))}
           </div>
           {state && renderChainSummary(state.codes)}
           {state && state.codes.length > 0 ? (
@@ -1122,8 +1161,15 @@ export default function Admin() {
               </div>
               {d && (
                 <div className="line">
-                  DEMO ACCEPTED {d.accepted}/{d.capacity} · REMAINING {d.remaining} ·
-                  PENDING {d.pending} · DECLINED {d.declined} · DEAD {d.dead}
+                  <Pairs
+                    items={[
+                      ['DEMO ACCEPTED', `${d.accepted}/${d.capacity}`],
+                      ['REMAINING', d.remaining],
+                      ['PENDING', d.pending],
+                      ['DECLINED', d.declined],
+                      ['DEAD', d.dead],
+                    ]}
+                  />
                 </div>
               )}
               <div className="line">

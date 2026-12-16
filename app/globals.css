@@ -1082,6 +1082,53 @@ a.cta:active {
   border: 0;
 }
 
+/* ── admin on a phone ──────────────────────────────────────────────
+   Break between things, never inside one. An [ACTION], a "PENDING 36"
+   pair, or a label and its box stay on one line, and the line breaks
+   between them: before this a phone left "LIMIT" at the end of one line
+   with its box alone on the next, and split "[AIM AT PHONE]" in two. */
+.nw,
+.admin .act {
+  white-space: nowrap;
+}
+.grp {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5em;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+/* Holds a select whose longest option may be wider than a small phone. */
+.grp.shrink {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* Groups that move as one: a tier's price, limit and buttons drop under
+   the name together, and wrap among themselves only if that is too wide. */
+.grps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5em 1em;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* The tier's number in its own column, so every line of the tier lines up
+   under the name however it wraps. */
 .tier-row {
-  margin-bottom: 0.6em;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  margin-bottom: 0.8em;
+}
+.tier-num {
+  flex: 0 0 1.2em;
+}
+.tier-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tier-body .field {
+  margin-bottom: 0.25em;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SPLIT_PCT,
   DEFAULT_VENUE_FIRST_CENTS,
@@ -96,6 +96,38 @@ function presetRows(list: TierDraft[], over: Row[]): Row[] {
     step: str(t.releaseStep),
     per: str(t.releaseEvery),
   }));
+}
+
+/**
+ * A text box as tall as its text, so a long description can be read and
+ * edited on a phone instead of scrolling sideways inside one line. Enter
+ * adds no line break: the description is one line on the card.
+ */
+function Grow(props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [props.value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      {...props}
+      style={{ resize: 'none', overflow: 'hidden', ...props.style }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.preventDefault();
+        props.onKeyDown?.(e);
+      }}
+    />
+  );
 }
 
 /** Back to the saved shape. A field that does not parse is NaN and named. */
@@ -279,32 +311,34 @@ export default function TierEditor({
   }
 
   /** The admin's view of a saved tier: real numbers, which guests never get. */
-  function statLine(r: Row): string | null {
+  /** The numbers under a saved tier, as parts joined by " · ". Each part is
+   *  a few chunks that a phone may break between, never inside. */
+  function statLine(r: Row): string[][] | null {
     const s = r.id ? stat.get(r.id) : undefined;
     if (!s) return null;
-    const parts = [`SOLD ${s.paid}`];
-    if (s.held) parts.push(`HELD ${s.held}`);
+    const parts: string[][] = [[`SOLD ${s.paid}`]];
+    if (s.held) parts.push([`HELD ${s.held}`]);
     if (s.cap !== null && s.cap !== undefined) {
       const saved = r.id ? savedById.get(r.id) : undefined;
       const full = saved?.cap ?? null;
-      let open = `OPEN NOW ${s.cap}`;
+      const open = [`OPEN NOW ${s.cap}`];
       if (full !== null && s.released !== null && s.released !== undefined && s.released < full) {
-        open += ` (${s.released} OF ${full} RELEASED`;
-        if (saved?.releaseEvery && sales) {
-          const next = saved.releaseEvery * (1 + Math.floor(sales.paid / saved.releaseEvery));
-          open += `, NEXT WAVE AT ${next} SOLD`;
-        }
-        open += ')';
+        const next =
+          saved?.releaseEvery && sales
+            ? saved.releaseEvery * (1 + Math.floor(sales.paid / saved.releaseEvery))
+            : null;
+        if (next === null) open.push(`(${s.released} OF ${full} RELEASED)`);
+        else open.push(`(${s.released} OF ${full} RELEASED,`, `NEXT WAVE AT ${next} SOLD)`);
       }
-      if (s.sponsored) open += ` +${s.sponsored} SPONSORED`;
+      if (s.sponsored) open.push(`+${s.sponsored} SPONSORED`);
       parts.push(open);
-      parts.push(`LEFT ${Math.max(0, s.cap - s.paid - s.held)}`);
+      parts.push([`LEFT ${Math.max(0, s.cap - s.paid - s.held)}`]);
     }
-    if (s.opened) parts.push(`OPENED ${s.opened} SPOT${s.opened === 1 ? '' : 'S'}`);
-    if (s.revenue) parts.push(`${dollars(s.revenue)} TAKEN`);
-    if (s.status === 'soon') parts.push('GUESTS SEE: MORE SOON');
-    if (s.status === 'soldout') parts.push('GUESTS SEE: SOLD OUT');
-    return `   ${parts.join(' · ')}`;
+    if (s.opened) parts.push([`OPENED ${s.opened} SPOT${s.opened === 1 ? '' : 'S'}`]);
+    if (s.revenue) parts.push([`${dollars(s.revenue)} TAKEN`]);
+    if (s.status === 'soon') parts.push(['GUESTS SEE:', 'MORE SOON']);
+    if (s.status === 'soldout') parts.push(['GUESTS SEE:', 'SOLD OUT']);
+    return parts;
   }
 
   const netShare = yourShare(floor.net, venueCents, splitNum);
@@ -329,107 +363,136 @@ export default function TierEditor({
         const line = statLine(r);
         return (
           <div key={r.key} className="tier-row">
-            <div className="line field">
-              <span className="dim">{`${i + 1}  `}</span>
-              <input
-                style={{ ...field, flex: '1 1 12em' }}
-                value={r.name}
-                placeholder="NAME"
-                aria-label={`tier ${i + 1} name`}
-                onChange={(e) => set(i, { name: e.target.value })}
-              />
-              <span className="dim">{'  $'}</span>
-              <input
-                style={{ ...field, flex: '0 0 auto', width: '4.5em' }}
-                value={r.price}
-                inputMode="decimal"
-                aria-label={`tier ${i + 1} price in dollars`}
-                onChange={(e) => set(i, { price: e.target.value })}
-              />
-              <span className="dim">{'  LIMIT '}</span>
-              <input
-                style={{ ...field, flex: '0 0 auto', width: '4em' }}
-                value={r.cap}
-                placeholder="∞"
-                inputMode="numeric"
-                aria-label={`tier ${i + 1} limit, blank for unlimited`}
-                onChange={(e) => set(i, { cap: e.target.value })}
-              />{' '}
-              <span className="act" onClick={() => move(i, -1)} aria-label="move up">[↑]</span>
-              <span className="act" onClick={() => move(i, 1)} aria-label="move down">[↓]</span>{' '}
-              <span className="act" onClick={() => remove(i)} aria-label="remove">
-                [×]
-              </span>
-            </div>
-            <div className="line field">
-              <span className="dim">{'   '}</span>
-              <input
-                style={{ ...field, flex: '1 1 20em' }}
-                value={r.blurb}
-                placeholder="WHAT IT IS FOR (shown under the name)"
-                aria-label={`tier ${i + 1} description`}
-                onChange={(e) => set(i, { blurb: e.target.value })}
-              />
-            </div>
-            <div className="line field">
-              <span className="dim">{'   SPONSORS '}</span>
-              <select
-                style={{ ...field, background: 'var(--bg)' }}
-                value={r.sponsors}
-                aria-label={`tier ${i + 1} sponsors`}
-                onChange={(e) =>
-                  set(i, { sponsors: e.target.value, every: e.target.value ? r.every || '2' : '' })
-                }
-              >
-                <option value="">NONE</option>
-                {targets.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {`${rows.indexOf(o) + 1} ${o.name || 'UNNAMED'}`}
-                  </option>
-                ))}
-                {/* Still shown if its limit was cleared, so the save can say why. */}
-                {r.sponsors && !targets.some((o) => o.key === r.sponsors) && (
-                  <option value={r.sponsors}>(NOT A LIMITED TIER)</option>
+            <span className="dim tier-num">{i + 1}</span>
+            <div className="tier-body">
+              <div className="line field">
+                <input
+                  style={{ ...field, flex: '1 1 12em' }}
+                  value={r.name}
+                  placeholder="NAME"
+                  aria-label={`tier ${i + 1} name`}
+                  onChange={(e) => set(i, { name: e.target.value })}
+                />
+                {/* Price, limit and the row buttons travel together: on a
+                    phone they drop under the name as one line. */}
+                <span className="grps">
+                  <span className="grp">
+                    <span className="dim">$</span>
+                    <input
+                      style={{ ...field, flex: '0 0 auto', width: '4.5em' }}
+                      value={r.price}
+                      inputMode="decimal"
+                      aria-label={`tier ${i + 1} price in dollars`}
+                      onChange={(e) => set(i, { price: e.target.value })}
+                    />
+                  </span>
+                  <span className="grp">
+                    <span className="dim">LIMIT</span>
+                    <input
+                      style={{ ...field, flex: '0 0 auto', width: '4em' }}
+                      value={r.cap}
+                      placeholder="∞"
+                      inputMode="numeric"
+                      aria-label={`tier ${i + 1} limit, blank for unlimited`}
+                      onChange={(e) => set(i, { cap: e.target.value })}
+                    />
+                  </span>
+                  <span className="grp">
+                    <span className="act" onClick={() => move(i, -1)} aria-label="move up">[↑]</span>
+                    <span className="act" onClick={() => move(i, 1)} aria-label="move down">[↓]</span>
+                    <span className="act" onClick={() => remove(i)} aria-label="remove">[×]</span>
+                  </span>
+                </span>
+              </div>
+              <div className="line field">
+                <Grow
+                  style={{ ...field, flex: '1 1 20em' }}
+                  value={r.blurb}
+                  placeholder="WHAT IT IS FOR (shown under the name)"
+                  aria-label={`tier ${i + 1} description`}
+                  onChange={(e) => set(i, { blurb: e.target.value.replace(/\s*\n\s*/g, ' ') })}
+                />
+              </div>
+              <div className="line field">
+                <span className="grp shrink">
+                  <span className="dim">SPONSORS</span>
+                  <select
+                    style={{ ...field, background: 'var(--bg)', maxWidth: '100%' }}
+                    value={r.sponsors}
+                    aria-label={`tier ${i + 1} sponsors`}
+                    onChange={(e) =>
+                      set(i, { sponsors: e.target.value, every: e.target.value ? r.every || '2' : '' })
+                    }
+                  >
+                    <option value="">NONE</option>
+                    {targets.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {`${rows.indexOf(o) + 1} ${o.name || 'UNNAMED'}`}
+                      </option>
+                    ))}
+                    {/* Still shown if its limit was cleared, so the save can say why. */}
+                    {r.sponsors && !targets.some((o) => o.key === r.sponsors) && (
+                      <option value={r.sponsors}>(NOT A LIMITED TIER)</option>
+                    )}
+                  </select>
+                </span>
+                {r.sponsors && (
+                  <span className="grp">
+                    <span className="dim">+1 SPOT EVERY</span>
+                    <input
+                      style={{ ...field, flex: '0 0 auto', width: '3em' }}
+                      value={r.every}
+                      inputMode="numeric"
+                      aria-label={`tier ${i + 1} paid tickets per sponsored spot`}
+                      onChange={(e) => set(i, { every: e.target.value })}
+                    />
+                    <span className="dim">PAID</span>
+                  </span>
                 )}
-              </select>
-              {r.sponsors && (
-                <>
-                  <span className="dim">{'  +1 SPOT EVERY '}</span>
-                  <input
-                    style={{ ...field, flex: '0 0 auto', width: '3em' }}
-                    value={r.every}
-                    inputMode="numeric"
-                    aria-label={`tier ${i + 1} paid tickets per sponsored spot`}
-                    onChange={(e) => set(i, { every: e.target.value })}
-                  />
-                  <span className="dim"> PAID</span>
-                </>
-              )}
-              {capped && (
-                <>
-                  <span className="dim">{'   WAVES OF '}</span>
-                  <input
-                    style={{ ...field, flex: '0 0 auto', width: '3em' }}
-                    value={r.step}
-                    placeholder="all"
-                    inputMode="numeric"
-                    aria-label={`tier ${i + 1} spots per wave, blank for all at once`}
-                    onChange={(e) => set(i, { step: e.target.value })}
-                  />
-                  <span className="dim">{' · NEXT EVERY '}</span>
-                  <input
-                    style={{ ...field, flex: '0 0 auto', width: '3em' }}
-                    value={r.per}
-                    placeholder="—"
-                    inputMode="numeric"
-                    aria-label={`tier ${i + 1} tickets sold per new wave`}
-                    onChange={(e) => set(i, { per: e.target.value })}
-                  />
-                  <span className="dim"> SOLD</span>
-                </>
+                {capped && (
+                  <span className="grps">
+                    <span className="grp">
+                      <span className="dim">WAVES OF</span>
+                      <input
+                        style={{ ...field, flex: '0 0 auto', width: '3em' }}
+                        value={r.step}
+                        placeholder="all"
+                        inputMode="numeric"
+                        aria-label={`tier ${i + 1} spots per wave, blank for all at once`}
+                        onChange={(e) => set(i, { step: e.target.value })}
+                      />
+                    </span>
+                    <span className="grp">
+                      <span className="dim">NEXT EVERY</span>
+                      <input
+                        style={{ ...field, flex: '0 0 auto', width: '3em' }}
+                        value={r.per}
+                        placeholder="—"
+                        inputMode="numeric"
+                        aria-label={`tier ${i + 1} tickets sold per new wave`}
+                        onChange={(e) => set(i, { per: e.target.value })}
+                      />
+                      <span className="dim">SOLD</span>
+                    </span>
+                  </span>
+                )}
+              </div>
+              {line && (
+                <div className="line dim">
+                  {line.map((part, k) => (
+                    <React.Fragment key={k}>
+                      {k > 0 && ' · '}
+                      {part.map((chunk, j) => (
+                        <React.Fragment key={j}>
+                          {j > 0 && ' '}
+                          <span className="nw">{chunk}</span>
+                        </React.Fragment>
+                      ))}
+                    </React.Fragment>
+                  ))}
+                </div>
               )}
             </div>
-            {line && <div className="line dim">{line}</div>}
           </div>
         );
       })}
@@ -477,39 +540,47 @@ export default function TierEditor({
             {`WORST CASE, ${capacity} SEATS FULL — EVERYONE TAKES THE CHEAPEST TICKET LEFT:`}
           </div>
           <div className="line">
-            {`GROSS ${dollars(floor.gross)} · STRIPE ~${dollars(floor.fees)} · NET ~${dollars(floor.net)}`}
+            <span className="nw">{`GROSS ${dollars(floor.gross)}`}</span>{' · '}
+            <span className="nw">{`STRIPE ~${dollars(floor.fees)}`}</span>{' · '}
+            <span className="nw">{`NET ~${dollars(floor.net)}`}</span>
           </div>
           <div className="line field">
-            <span>YOUR SHARE </span>
-            <input
-              style={{ ...field, flex: '0 0 auto', width: '3em' }}
-              value={split}
-              inputMode="numeric"
-              aria-label="your share, percent"
-              onChange={(e) => {
-                moneyDirty.current = true;
-                setSplit(e.target.value);
-              }}
-              onBlur={saveMoney}
-              onKeyDown={(e) => e.key === 'Enter' && saveMoney()}
-            />
-            <span>{'%  AFTER VENUE FIRST $'}</span>
-            <input
-              style={{ ...field, flex: '0 0 auto', width: '4.5em' }}
-              value={venue}
-              inputMode="decimal"
-              aria-label="the venue's first cut, in dollars"
-              onChange={(e) => {
-                moneyDirty.current = true;
-                setVenue(e.target.value);
-              }}
-              onBlur={saveMoney}
-              onKeyDown={(e) => e.key === 'Enter' && saveMoney()}
-            />
+            <span className="grp">
+              <span>YOUR SHARE</span>
+              <input
+                style={{ ...field, flex: '0 0 auto', width: '3em' }}
+                value={split}
+                inputMode="numeric"
+                aria-label="your share, percent"
+                onChange={(e) => {
+                  moneyDirty.current = true;
+                  setSplit(e.target.value);
+                }}
+                onBlur={saveMoney}
+                onKeyDown={(e) => e.key === 'Enter' && saveMoney()}
+              />
+              <span>%</span>
+            </span>
+            <span className="grp">
+              <span>AFTER VENUE FIRST $</span>
+              <input
+                style={{ ...field, flex: '0 0 auto', width: '4.5em' }}
+                value={venue}
+                inputMode="decimal"
+                aria-label="the venue's first cut, in dollars"
+                onChange={(e) => {
+                  moneyDirty.current = true;
+                  setVenue(e.target.value);
+                }}
+                onBlur={saveMoney}
+                onKeyDown={(e) => e.key === 'Enter' && saveMoney()}
+              />
+            </span>
           </div>
           <div className="line">
-            {`YOURS = (NET − ${dollars(venueCents)}) × ${splitNum}% = ~${dollars(netShare)}`}
-            <span className="dim">{`  (AGAINST GROSS: ${dollars(grossShare)})`}</span>
+            <span className="nw">{`YOURS = (NET − ${dollars(venueCents)})`}</span>{' '}
+            <span className="nw">{`× ${splitNum}% = ~${dollars(netShare)}`}</span>{' '}
+            <span className="dim nw">{`(AGAINST GROSS: ${dollars(grossShare)})`}</span>
           </div>
           {floor.unsold > 0 && (
             <div className="line warn">
