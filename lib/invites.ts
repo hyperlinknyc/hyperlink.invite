@@ -1171,6 +1171,38 @@ export async function flagUnpaidNodes(
 }
 
 /** The code a node link points at. Null for a token nobody holds. */
+/**
+ * What a returning guest's own screen needs to pick up where they left off,
+ * for a device that kept no session: who they are, their seat, their chain.
+ * Only whether an address is on file, never the address itself — whoever
+ * holds the code would otherwise be handed it.
+ */
+export async function nodeResume(code: string): Promise<{
+  name: string;
+  position: number | null;
+  capacity: number;
+  chainColor: string | null;
+  emailOnFile: boolean;
+  epoch: string;
+} | null> {
+  const rows = await q(
+    `SELECT guest_name, position, chain_color, world, email IS NOT NULL AS has_email
+     FROM codes WHERE code = $1 AND status = 'accepted'`,
+    [code]
+  );
+  if (!rows.length) return null;
+  const world = Number(rows[0].world) as World;
+  const [capacity, epoch] = await Promise.all([capacityOf(world), worldEpoch(world)]);
+  return {
+    name: String(rows[0].guest_name ?? ''),
+    position: rows[0].position === null ? null : Number(rows[0].position),
+    capacity,
+    chainColor: (rows[0].chain_color as string | null) ?? null,
+    emailOnFile: !!rows[0].has_email,
+    epoch,
+  };
+}
+
 export async function codeByToken(token: string): Promise<string | null> {
   if (!/^[a-f0-9]{32}$/.test(token)) return null;
   const rows = await q(`SELECT code FROM codes WHERE url_token = $1`, [token]);
@@ -1232,8 +1264,11 @@ export async function addressFor(code: string): Promise<AddressState> {
     return { state: 'early', at: settings.addressAt };
   }
 
+  // By the node's own world: a test key sells tickets to the sandbox only,
+  // so a demo node can owe a ticket the live room does not sell. Asking the
+  // live room's question here let an unpaid demo guest straight through.
   if (
-    ticketsOn(settings.ticketUrl, settings.ticketPrice) &&
+    ticketsOn(settings.ticketUrl, settings.ticketPrice, Number(rows[0].world)) &&
     rows[0].ticket_status !== 'paid'
   ) {
     return { state: 'unpaid' };

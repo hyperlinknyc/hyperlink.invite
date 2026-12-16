@@ -32,10 +32,11 @@ body {
 
 body {
   color: var(--text);
-  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, 'Cascadia Mono',
-    'Roboto Mono', monospace;
-  font-size: clamp(13px, 3.6vw, 16px);
-  line-height: 1.5;
+  font-family: var(--font-mono), ui-monospace, 'SF Mono', Menlo, Monaco,
+    'Cascadia Mono', 'Roboto Mono', monospace;
+  /* Sized so a card holds 42 columns at any width (see .deck). */
+  font-size: clamp(12.9px, calc((100vw - 42px) / 25.4), 16px);
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
 }
@@ -71,6 +72,9 @@ a {
   display: flex;
   flex-direction: column;
   animation: flicker 4s infinite;
+  /* A low green bloom behind the card, as if lit from the screen itself. */
+  background: radial-gradient(ellipse 80% 55% at 50% 45%, rgba(62, 230, 62, 0.07), transparent 70%),
+    var(--bg);
 }
 
 .crt::before {
@@ -124,27 +128,37 @@ a {
 .progress {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 12px;
-  padding: calc(10px + env(safe-area-inset-top)) 16px 8px
-    calc(16px + env(safe-area-inset-left));
-  border-bottom: 1px solid var(--faint);
-  font-size: 0.85em;
-  letter-spacing: 0.04em;
+  flex-direction: column;
+  gap: 7px;
+  width: min(100%, calc(42ch + 30px));
+  margin: 0 auto;
+  padding: calc(12px + env(safe-area-inset-top)) 6px 4px;
+  font-size: 0.78em;
+  letter-spacing: 0.1em;
   position: relative;
   z-index: 2;
 }
-.progress-bar {
-  color: var(--green);
-  letter-spacing: 0.12em;
+/* One segment per step: filled behind, lit where they are. */
+.progress-segs {
+  display: flex;
+  gap: 4px;
 }
-.progress-off {
-  color: var(--faint);
+.seg {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--faint);
 }
-/* The strip already clears the notch, so the log below it needn't. */
-.progress + .log {
-  padding-top: 12px;
+.seg.on {
+  background: var(--green-deep);
+}
+.seg.now {
+  background: var(--green);
+  box-shadow: 0 0 6px rgba(62, 230, 62, 0.6);
+}
+.progress-text {
+  display: flex;
+  justify-content: space-between;
 }
 
 /* ── log ───────────────────────────────────────────────────────── */
@@ -453,4 +467,257 @@ a.cta:active {
   .field-hint {
     flex: 0 1 auto;
   }
+}
+
+/* ── cards ─────────────────────────────────────────────────────────
+   Each step is a card on a deck. It rises off the deck with a brief
+   phosphor glow round its edge, types, and waits; a tap or a sideways throw
+   sends it off and the next one rises. Still a terminal — monospace, green
+   on black, a cursor — but set as an object in the hand rather than a log
+   scrolling past.
+
+   The card's width is measured in characters, not pixels: the copy is
+   hand-broken for a 40-column line, and a line that soft-wraps drops its
+   indent. So the type scales with the screen and the card holds 42 columns
+   at every width — 13px on a 360px phone, up to 16px on a wide one. */
+
+.log {
+  /* Sideways moves are ours, for throwing the card; vertical stays the
+     browser's, so a long card still scrolls. */
+  touch-action: pan-y;
+  display: flex;
+  flex-direction: column;
+  padding-left: calc(6px + env(safe-area-inset-left));
+  padding-right: calc(6px + env(safe-area-inset-right));
+  /* Extra room below, so a short card sits a little above the middle,
+     where the eye lands. */
+  padding-bottom: calc(28px + 6vh + env(safe-area-inset-bottom));
+  white-space: pre-wrap;
+}
+
+.deck {
+  position: relative;
+  width: min(100%, calc(42ch + 30px));
+  /* Centred both ways when it fits; from the top when it does not. */
+  margin: auto;
+  flex: none;
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  padding: 18px 14px 16px;
+  border: 1px solid rgba(62, 230, 62, 0.16);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(62, 230, 62, 0.035), rgba(62, 230, 62, 0) 40%),
+    #0b0d0c;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.03) inset,
+    0 24px 60px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 0, 0, 0.7);
+  transition:
+    transform 230ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 230ms ease-in;
+  touch-action: pan-y;
+  overflow-wrap: anywhere;
+}
+.card.dragging {
+  transition: none;
+  cursor: grabbing;
+}
+.card.thrown {
+  opacity: 0;
+}
+.card.out {
+  opacity: 0;
+  transition: opacity 150ms ease-in;
+}
+
+/* The flash between cards, now on the card itself: it arrives lit at the
+   edge and settles. */
+.card.arrive-glow {
+  /* backwards, not both: once landed the card must answer to the finger. */
+  animation: card-rise 340ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+.card.arrive-soft {
+  animation: card-fade 220ms ease-out backwards;
+}
+@keyframes card-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.965);
+    border-color: rgba(62, 230, 62, 0.8);
+    box-shadow: 0 0 0 1px rgba(62, 230, 62, 0.5), 0 0 34px rgba(62, 230, 62, 0.35);
+  }
+  35% {
+    opacity: 1;
+    border-color: rgba(62, 230, 62, 0.65);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes card-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* The rest of the deck, peeking out below a card that can be thrown. */
+.stack {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  border: 1px solid rgba(62, 230, 62, 0.08);
+  background: #090b0a;
+  opacity: 0;
+  transition: opacity 300ms ease, transform 300ms ease;
+  pointer-events: none;
+}
+.stack { transform-origin: 50% 100%; }
+.deck.stacked .stack { opacity: 1; }
+.deck.stacked .stack.s1 { transform: translateY(7px) scale(0.96); }
+.deck.stacked .stack.s2 { transform: translateY(14px) scale(0.92); opacity: 0.55; }
+/* A card that can be thrown is handled, not read closely: no text
+   selection to snag a drag on. Cards that are not throwable (the clipboard
+   fallback, the forms) keep it. */
+.deck.stacked .card {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ACCEPT / DECLINE, rising on the decision card as it is dragged. */
+/* Low on the card, over the buttons and clear of the words being decided
+   on — the email address, the invitee's name — which sit higher up. */
+.stamp {
+  position: absolute;
+  bottom: 3.6em;
+  padding: 4px 14px;
+  font-size: 1.5em;
+  background: rgba(11, 13, 12, 0.88);
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  pointer-events: none;
+  z-index: 2;
+}
+.stamp-right {
+  left: 14px;
+  color: var(--green);
+  transform: rotate(-10deg);
+  text-shadow: 0 0 8px rgba(62, 230, 62, 0.6);
+}
+.stamp-left {
+  right: 14px;
+  color: var(--amber);
+  transform: rotate(10deg);
+}
+
+/* Done reading: says so in words, not just an arrow. */
+.more {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6em;
+  margin-top: 1.1em;
+  padding-top: 0.8em;
+  border-top: 1px solid rgba(62, 230, 62, 0.1);
+  color: var(--green);
+  font-size: 0.85em;
+  letter-spacing: 0.16em;
+  opacity: 0.85;
+}
+.more-arrow {
+  display: inline-block;
+  animation: nudge 1.2s ease-in-out infinite;
+}
+@keyframes nudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(4px); }
+}
+
+.back {
+  margin-bottom: 0.75em;
+}
+
+/* The sandbox: the cards themselves carry a faint amber edge, and the
+   banner is pinned above them on the first two. */
+.crt.demo .card {
+  border-color: rgba(255, 179, 64, 0.4);
+}
+.crt.demo .stack {
+  border-color: rgba(255, 179, 64, 0.15);
+}
+.banner {
+  flex: none;
+  padding: 8px 16px 0 calc(16px + env(safe-area-inset-left));
+  color: var(--amber);
+  font-size: 0.85em;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .stack { animation: none !important; transition: none !important; }
+  .more-arrow { animation: none; }
+}
+
+/* ── decisions ─────────────────────────────────────────────────────
+   On the accept card and the email confirmation, the swipe is the answer.
+   The buttons stay for a mouse or for anyone who would rather tap, but they
+   are set quiet: text, not a lit box. The decline confirmation keeps its
+   buttons — burning a code is never a swipe. */
+.act.quiet {
+  color: var(--dim);
+  text-decoration: underline;
+  text-decoration-color: rgba(130, 130, 126, 0.5);
+  text-underline-offset: 3px;
+}
+.act.quiet:hover,
+.act.quiet:active {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.deck.decision .more {
+  font-size: 1em;
+  letter-spacing: 0.12em;
+  opacity: 1;
+  padding-top: 1em;
+  margin-top: 1.4em;
+  border-top-color: rgba(62, 230, 62, 0.25);
+  text-shadow: 0 0 8px rgba(62, 230, 62, 0.45);
+}
+
+/* Let go short of an answer, or told to retype, the card comes home on a
+   spring: unhurried, a touch past centre, then settled — so it reads as
+   "not yet", not as the screen snapping. The preview lean uses the same. */
+.card.peeking,
+.deck.decision .card:not(.dragging):not(.thrown) {
+  transition: transform 0.6s cubic-bezier(0.34, 1.32, 0.5, 1);
+}
+
+/* Carried short of an answer, the stamp is an outline; far enough, solid. */
+.stamp { transition: opacity 0.12s, background 0.12s; }
+.stamp:not(.armed):not(.preview) { border-style: dashed; background: rgba(11, 13, 12, 0.55); }
+.stamp.armed { transform: rotate(-10deg) scale(1.08); }
+.stamp-left.armed { transform: rotate(10deg) scale(1.08); }
+
+.decide { display: inline-flex; gap: 1.6em; align-items: center; }
+.decide-left { color: var(--amber); }
+.decide-right { color: var(--green); }
+.decide-mid { color: var(--dim); font-size: 0.85em; }
+
+.more-arrow.left {
+  animation-name: nudge-left;
+}
+@keyframes nudge-left {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card.peeking, .deck.decision .card { transition: none !important; }
 }

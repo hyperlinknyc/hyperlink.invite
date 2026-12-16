@@ -3,6 +3,8 @@ import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import {
   addressFor,
   chainLineage,
+  ticketState,
+  nodeResume,
   codeInfo,
   isFull,
   worldState,
@@ -12,6 +14,9 @@ import {
 } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 import { WORLD_DEMO } from '@/lib/defaults';
+import { getSettings } from '@/lib/settings';
+import { ticketsOn } from '@/lib/tickets';
+import { chainColor } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,9 +49,31 @@ export async function POST(req: Request) {
   // re-entering their own code that it had expired. This is the path the link
   // in the Instagram bio lands on once the night is close.
   if (info.status === 'accepted') {
+    const [address, ticket, settings] = await Promise.all([
+      addressFor(code),
+      ticketState(code),
+      getSettings(),
+    ]);
+    // Owing a ticket is said apart from the address, because the address
+    // may not be out yet: a guest who left at the payment card and comes
+    // back with their code before the release still has to be able to pay.
+    const unpaid =
+      !!ticket &&
+      ticketsOn(settings.ticketUrl, settings.ticketPrice, ticket.world) &&
+      ticket.status !== 'paid';
+    // Owing a ticket means they never finished. Their screen is rebuilt
+    // from the node so it can take them through the rest — the board, any
+    // invitation still to send, the ticket, their chain's colour — rather
+    // than only to the address.
+    const resume = unpaid ? await nodeResume(code) : null;
     return NextResponse.json({
       result: 'yours',
-      address: await addressFor(code),
+      address,
+      demo: info.world === WORLD_DEMO,
+      unpaid,
+      ...(resume
+        ? { resume: { ...resume, chain: chainColor(resume.chainColor), chainColor: undefined } }
+        : {}),
     });
   }
 

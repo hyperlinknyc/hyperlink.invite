@@ -1,0 +1,39 @@
+import type { ChainColor } from '@/lib/config';
+
+// One visual line of terminal output, built from spans so parts of a line
+// can be links or tappable [ACTIONS]. Kept free of React so the copy can be
+// built and tested outside the browser.
+export type Span = { t: string; href?: string; act?: string; cls?: string };
+/** `logo: true` renders the mark instead of text — it has no characters, so
+ *  it appears at once and takes the paragraph beat that follows a blank. */
+export type Line = {
+  spans: Span[];
+  cls?: string;
+  logo?: boolean;
+  /** Logo only: the chain colour it settles on, and whether it travels there
+   *  from the brand green or simply starts there. */
+  chain?: ChainColor;
+  animate?: boolean;
+  /** Logo only: ms it holds the brand green before it moves. */
+  hold?: number;
+  /** Logo only: play the power-on flash-and-glitch as it appears. */
+  glitch?: boolean;
+  /** Logo only: called once it has reached the chain colour. */
+  onSettled?: () => void;
+  /** Inline colour for the whole line. Only the chain label uses it. */
+  color?: string;
+  /** Not a line: hold here until this resolves. Tapping does not cut it short
+   *  — it is the logo's moment, and the label must not land before it ends. */
+  wait?: Promise<void>;
+};
+
+export const L = (t: string, cls?: string): Line => ({ spans: [{ t }], cls });
+export const BLANK: Line = { spans: [{ t: '' }] };
+export const LOGO: Line = { spans: [{ t: '' }], logo: true };
+export const GLITCH_LOGO: Line = { spans: [{ t: '' }], logo: true, glitch: true };
+
+/** Where a first-time guest is in the flow: step n of total. */
+export type Progress = { step: number; total: number };
+
+/** The plain text of a line, for tests and measuring. */
+export const lineText = (l: Line): string => l.spans.map((s) => s.t).join('');
