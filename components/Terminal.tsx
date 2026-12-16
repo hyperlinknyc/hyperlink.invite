@@ -223,6 +223,8 @@ export type Swipe = {
   stamps?: { left?: string; right?: string };
   /** Shown under the card in place of the generic hint. */
   hint?: string;
+  /** In place of "TAP OR SWIPE TO CONTINUE", keeping the arrow. */
+  label?: string;
 };
 
 /** A phone is tapped and swiped; a computer is clicked and dragged. Read
@@ -231,6 +233,9 @@ const COARSE =
   typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 export const TAP_WORD = COARSE ? 'TAP' : 'CLICK';
 export const SWIPE_WORD = COARSE ? 'SWIPE' : 'DRAG';
+
+/** The one-time swipe nudge has been shown on this page. */
+let nudgedOnce = false;
 
 export function Screen({
   done,
@@ -386,6 +391,23 @@ export function Screen({
       setPeek(null);
     };
   }, [deciding, typed, cardId]);
+
+  // Guests tapped every reading card and never found the swipe. The first
+  // reading card that finishes typing leans over and back once, as if
+  // nudged, so the card reads as something that moves. Once per visit.
+  useEffect(() => {
+    if (deciding || !typed || !more || !swipe || nudgedOnce) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    nudgedOnce = true;
+    const timers = [
+      window.setTimeout(() => setPeek('right'), 500),
+      window.setTimeout(() => setPeek(null), 1150),
+    ];
+    return () => {
+      timers.forEach(clearTimeout);
+      setPeek(null);
+    };
+  }, [deciding, typed, more, swipe, cardId]);
 
   const startPress = (e: React.PointerEvent) => {
     pressRef.current = { x: e.clientX, y: e.clientY, at: Date.now(), id: e.pointerId };
@@ -586,7 +608,8 @@ export function Screen({
                 ) : (
                   <>
                     <span className="more-label">
-                      {swipeable ? `${TAP_WORD} OR ${SWIPE_WORD} TO CONTINUE` : `${TAP_WORD} TO CONTINUE`}
+                      {swipe?.label ??
+                        (swipeable ? `${TAP_WORD} OR ${SWIPE_WORD} TO CONTINUE` : `${TAP_WORD} TO CONTINUE`)}
                     </span>
                     <span className="more-arrow" aria-hidden="true">
                       ›

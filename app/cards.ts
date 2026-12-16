@@ -719,7 +719,7 @@ export function instagramNote(cfg: Settings): Line[] {
  */
 export function instagramLink(cfg: Settings): Line[] {
   return [
-    L('TAP THE GREEN LINK TO FOLLOW'),
+    L('LAST STEP: TAP THE GREEN LINK', 'next'),
     {
       spans: [{ t: '>> OPEN INSTAGRAM <<', href: cfg.igUrl, cls: 'cta' }],
     },
@@ -1018,9 +1018,12 @@ export function paidLines(paid: { position?: number; email?: string }): Line[] {
   ];
 }
 
-/** Card 15. The link, then what following is for. */
+/** The goodbye, on the card that really is the last one. */
+export const SIGN_OFF: Line = L('SEE YOU IN THE DARK.');
+
+/** Card 15. The link, then what following is for, then goodbye. */
 export function instagramLines(cfg: Settings): Line[] {
-  return [...instagramLink(cfg), BLANK, ...instagramNote(cfg)];
+  return [...instagramLink(cfg), BLANK, ...instagramNote(cfg), BLANK, SIGN_OFF];
 }
 
 /** Leading and trailing blanks are the old log's paragraph breaks; a card
@@ -1044,13 +1047,12 @@ export function trimBlank(lines: Line[]): Line[] {
  * brand green, as before.
  */
 export function signOff(chain?: ChainColor | null, animate = false, hold?: number): Line[] {
-  const head: Line[] = [
-    BLANK,
-    L('SEE YOU IN THE DARK.'),
-    L('// EVERY LINK LEADS TO ANOTHER', 'dim'),
-    BLANK,
-  ];
-  if (!chain) return [...head, LOGO, BLANK];
+  // This card used to open on SEE YOU IN THE DARK, and guests took it for the
+  // end and closed the page with Instagram still to come. The goodbye now
+  // closes the Instagram card, and this one says plainly that a step is left.
+  const head: Line[] = [BLANK, L('// EVERY LINK LEADS TO ANOTHER', 'dim'), BLANK];
+  const next = L('ONE LAST STEP ›', 'next');
+  if (!chain) return [...head, LOGO, BLANK, next];
 
   // The name waits for the mark itself to finish, not for a timer: the mark's
   // clock stops while the page is hidden, so a timer would name the colour
@@ -1067,5 +1069,6 @@ export function signOff(chain?: ChainColor | null, animate = false, hold?: numbe
     ...(finished ? [{ spans: [], wait: finished }] : []),
     { spans: [{ t: `// ${chain.name} CHAIN` }], cls: 'chain-label', color: chain.hex },
     BLANK,
+    next,
   ];
 }

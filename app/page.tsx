@@ -11,6 +11,7 @@ import {
   Screen,
   useTypewriter,
   SWIPE_WORD,
+  TAP_WORD,
   type Swipe,
   type SwipeDir,
 } from '@/components/Terminal';
@@ -70,6 +71,8 @@ const KEYBOARD_DELAY_MS = 1000;
 const TRACE_MS = 1200;
 /** How long the chain card stays once its colour has landed. */
 const CHAIN_AUTO_MS = 2600;
+/** Under the colour card: there is one more card, and it matters. */
+const LAST_STEP_LABEL = `${TAP_WORD} FOR THE LAST STEP`;
 
 type Phase =
   | 'boot'
@@ -270,6 +273,8 @@ export default function Home() {
     /** A tap while the card is still coming up counts as moving on, not
      *  only as "show it all" — for a card whose wait is not typing. */
     tapAhead?: boolean;
+    /** In place of "TAP OR SWIPE TO CONTINUE" under the card. */
+    label?: string;
     /** Called once the copy is on screen, before any wait for a tap. */
     onShown?: () => void;
   };
@@ -358,6 +363,7 @@ export default function Home() {
       armSwipe({
         left: () => advanceBy('left'),
         right: () => advanceBy('right'),
+        label: o.label,
       });
     }
     o.onShown?.();
@@ -471,7 +477,7 @@ export default function Home() {
           if (chain) {
             // A short hold: the preview is for looking at colours, not reading.
             await showCard([...head, ...doneLines(cfg)], { advance: 'tap' });
-            await showCard(signOff(chain, !reducedMotion(), 1500), { advance: 'tap' });
+            await showCard(signOff(chain, !reducedMotion(), 1500), { advance: 'tap', label: LAST_STEP_LABEL });
             await showCard(instagramLines(cfg));
           } else {
             await showCard([
@@ -1851,6 +1857,7 @@ export default function Home() {
         advance: 'tap',
         autoMs: CHAIN_AUTO_MS,
         tapAhead: true,
+        label: LAST_STEP_LABEL,
       }))
     ) {
       return;
