@@ -223,6 +223,19 @@ const SCHEMA: Stmt[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS codes_tier_slot_live
      ON codes (world, ticket_tier_id, tier_slot)
      WHERE tier_slot IS NOT NULL AND status = 'accepted'`,
+  // Sponsorship: every `sponsor_every` PAID tickets on this tier add one
+  // place to the cap of tier `sponsors_tier_id` — "two $35 tickets open a $5
+  // one". Counted per world, like everything else about a tier's sales.
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS sponsors_tier_id INT`,
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS sponsor_every INT
+     CHECK (sponsor_every IS NULL OR sponsor_every > 0)`,
+  // Waves: a capped tier releases `release_step` places at first and another
+  // `release_step` each time `release_every` more tickets of any tier are
+  // paid for in that world, up to its cap. Both null: the whole cap at once.
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS release_step INT
+     CHECK (release_step IS NULL OR release_step > 0)`,
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS release_every INT
+     CHECK (release_every IS NULL OR release_every > 0)`,
 
   // ── instagram ──────────────────────────────────────────────────────────
   // The handle the guest says they will follow from. The account is private
@@ -313,6 +326,11 @@ const SCHEMA: Stmt[] = [
   // ("NONE", "$20 // $25 AT DOOR") and cannot be charged. 0 means nothing is
   // being charged here even if a URL is set.
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS ticket_price INT NOT NULL DEFAULT 0`,
+  // The organiser's side of the money, for the admin page's arithmetic only:
+  // their percentage of what is left once Stripe and the venue's first cut
+  // (cents) are paid. Never charged, never shown to a guest.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS split_pct INT NOT NULL DEFAULT 50`,
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_first INT NOT NULL DEFAULT 35000`,
 
   // The address, and when it stops being a secret. Blank address means there
   // is nothing to release; blank time means it is written down but not out

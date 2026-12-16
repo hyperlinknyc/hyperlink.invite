@@ -9,9 +9,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * The sliding scale, as one guest's ticket card shows it: every tier on
- * sale, what is left of the limited ones in their world, and which one they
- * are already holding. Asked for an accepted code only — the prices are not
- * a secret, but how many cheap tickets are left is nobody else's business.
+ * sale, a status for each ('open' | 'limited' | 'soon' | 'soldout'), and
+ * which one they are already holding. No counts and no caps — not even to
+ * this guest; see TierOffer in lib/tiers.ts. Asked for an accepted code only.
  */
 export async function POST(req: Request) {
   if (await overLimit(clientIp(req))) {

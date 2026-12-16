@@ -2,46 +2,127 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  DEFAULT_SPLIT_PCT,
+  DEFAULT_VENUE_FIRST_CENTS,
   SUGGESTED_TIERS,
   dollars,
   floorEstimate,
   validateTiers,
+  yourShare,
   type Tier,
   type TierDraft,
+  type TierStatus,
 } from '@/lib/tierMath';
 
 /** What each tier has done in the live world, from /api/admin/state. */
 export type TierSales = {
-  tiers: { id: number; paid: number; held: number; revenue: number }[];
+  tiers: {
+    id: number;
+    paid: number;
+    held: number;
+    revenue: number;
+    /** Effective cap: released waves + sponsored places. Null: no limit. */
+    cap?: number | null;
+    released?: number | null;
+    sponsored?: number;
+    opened?: number;
+    status?: TierStatus;
+  }[];
   revenue: number;
   paid: number;
 };
 
-/** A row as it is typed: dollars and a blank limit, not cents and null. */
-type Row = { id?: number; name: string; blurb: string; price: string; cap: string };
+/**
+ * A row as it is typed: dollars and blanks, not cents and nulls. `key` is
+ * stable across reordering and is what a sponsorship points at, because a
+ * row added since the last save has no id yet.
+ */
+type Row = {
+  key: string;
+  id?: number;
+  name: string;
+  blurb: string;
+  price: string;
+  cap: string;
+  /** Key of the row this one sponsors, or ''. */
+  sponsors: string;
+  every: string;
+  step: string;
+  per: string;
+};
 
-const toRow = (t: TierDraft): Row => ({
-  id: t.id,
-  name: t.name,
-  blurb: t.blurb,
-  price: (t.price / 100).toFixed(t.price % 100 ? 2 : 0),
-  cap: t.cap === null ? '' : String(t.cap),
-});
+let fresh = 0;
+const newKey = () => `n${++fresh}`;
+const str = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
+const money = (cents: number) => (cents / 100).toFixed(cents % 100 ? 2 : 0);
 
-/** Back to the saved shape. Null price or limit means it did not parse. */
-function fromRow(r: Row): (TierDraft & { bad?: string }) {
-  const price = String(r.price).replace(/[$,\s]/g, '');
-  const cap = String(r.cap).trim();
-  const okPrice = /^\d+(\.\d{1,2})?$/.test(price);
-  const okCap = cap === '' || /^\d+$/.test(cap);
-  return {
-    ...(r.id ? { id: r.id } : {}),
-    name: r.name.trim(),
-    blurb: r.blurb.trim(),
-    price: okPrice ? Math.round(parseFloat(price) * 100) : NaN,
-    cap: cap === '' ? null : okCap ? Number(cap) : NaN,
-    ...(!okPrice ? { bad: 'price must be a dollar amount' } : !okCap ? { bad: 'limit must be blank or a whole number' } : {}),
+const savedRows = (tiers: Tier[]): Row[] =>
+  tiers.map((t) => ({
+    key: `t${t.id}`,
+    id: t.id,
+    name: t.name,
+    blurb: t.blurb,
+    price: money(t.price),
+    cap: str(t.cap),
+    sponsors: t.sponsorsTierId === null ? '' : `t${t.sponsorsTierId}`,
+    every: str(t.sponsorEvery),
+    step: str(t.releaseStep),
+    per: str(t.releaseEvery),
+  }));
+
+/** A preset (sponsorship by index) as rows, keeping the keys and ids of the
+ *  rows it lands on so loading it over saved tiers edits them in place. */
+function presetRows(list: TierDraft[], over: Row[]): Row[] {
+  const keys = list.map((_, i) => over[i]?.key ?? newKey());
+  return list.map((t, i) => ({
+    key: keys[i],
+    ...(over[i]?.id ? { id: over[i].id } : {}),
+    name: t.name,
+    blurb: t.blurb,
+    price: money(t.price),
+    cap: str(t.cap),
+    sponsors: t.sponsors === null || t.sponsors === undefined ? '' : (keys[t.sponsors] ?? ''),
+    every: str(t.sponsorEvery),
+    step: str(t.releaseStep),
+    per: str(t.releaseEvery),
+  }));
+}
+
+/** Back to the saved shape. A field that does not parse is NaN and named. */
+function toDrafts(rows: Row[]): (TierDraft & { bad?: string })[] {
+  const at = new Map(rows.map((r, i) => [r.key, i]));
+  const whole = (v: string) => {
+    const t = v.trim();
+    return t === '' ? null : /^\d+$/.test(t) ? Number(t) : NaN;
   };
+  return rows.map((r) => {
+    const price = String(r.price).replace(/[$,\s]/g, '');
+    const okPrice = /^\d+(\.\d{1,2})?$/.test(price);
+    const cap = whole(r.cap);
+    const every = whole(r.every);
+    const step = whole(r.step);
+    const per = whole(r.per);
+    const sponsors = r.sponsors ? (at.get(r.sponsors) ?? -1) : null;
+    const bad = !okPrice
+      ? 'price must be a dollar amount'
+      : Number.isNaN(cap)
+        ? 'limit must be blank or a whole number'
+        : [every, step, per].some((n) => Number.isNaN(n))
+          ? 'sponsor and wave numbers must be whole numbers'
+          : undefined;
+    return {
+      ...(r.id ? { id: r.id } : {}),
+      name: r.name.trim(),
+      blurb: r.blurb.trim(),
+      price: okPrice ? Math.round(parseFloat(price) * 100) : NaN,
+      cap,
+      sponsors,
+      sponsorEvery: sponsors === null ? null : every,
+      releaseStep: cap === null ? null : step,
+      releaseEvery: cap === null ? null : per,
+      ...(bad ? { bad } : {}),
+    };
+  });
 }
 
 const field: React.CSSProperties = {
@@ -64,11 +145,14 @@ const field: React.CSSProperties = {
  * deleted, so a ticket already sold at it keeps its name in the export.
  *
  * Under the rows is the worst case for a full room — every guest taking the
- * cheapest ticket still available — which is the number the limits should be
- * set against, since the cheap tiers are the only part anyone can hold back.
+ * cheapest ticket still available — and what reaches the organiser from it
+ * once Stripe and the venue's first cut are paid, which is the number the
+ * limits should be set against.
  */
 export default function TierEditor({
   tiers,
+  splitPct,
+  venueFirst,
   sales,
   capacity,
   post,
@@ -76,22 +160,54 @@ export default function TierEditor({
   refresh,
 }: {
   tiers: Tier[];
+  splitPct?: number;
+  venueFirst?: number;
   sales?: TierSales;
   capacity: number;
   post: (path: string, body: unknown) => Promise<{ ok?: boolean; error?: string }>;
   say: (msg: string) => void;
   refresh: () => void;
 }) {
-  const [rows, setRows] = useState<Row[]>(() => tiers.map(toRow));
+  const [rows, setRows] = useState<Row[]>(() => savedRows(tiers));
   const dirty = useRef(false);
-  const [split, setSplit] = useState('50');
 
   // The admin page refreshes every 15 seconds. Half-typed tiers survive it.
   const savedKey = JSON.stringify(tiers);
   useEffect(() => {
-    if (!dirty.current) setRows(tiers.map(toRow));
+    if (!dirty.current) setRows(savedRows(tiers));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedKey]);
+
+  // The split and the venue's cut, saved in settings so they outlive a
+  // reload. Typed freely, saved when the field is left (or on Enter).
+  const [split, setSplit] = useState(str(splitPct ?? DEFAULT_SPLIT_PCT));
+  const [venue, setVenue] = useState(money(venueFirst ?? DEFAULT_VENUE_FIRST_CENTS));
+  const moneyDirty = useRef(false);
+  useEffect(() => {
+    if (moneyDirty.current) return;
+    setSplit(str(splitPct ?? DEFAULT_SPLIT_PCT));
+    setVenue(money(venueFirst ?? DEFAULT_VENUE_FIRST_CENTS));
+  }, [splitPct, venueFirst]);
+
+  const splitNum = Math.min(100, Math.max(0, Math.round(Number(split) || 0)));
+  const venueText = venue.replace(/[$,\s]/g, '');
+  const venueCents = /^\d+(\.\d{1,2})?$/.test(venueText) ? Math.round(parseFloat(venueText) * 100) : 0;
+
+  async function saveMoney() {
+    if (!moneyDirty.current) return;
+    if (!/^\d+(\.\d{1,2})?$/.test(venueText)) {
+      say('REJECTED: VENUE FIRST $ must be a dollar amount, e.g. 350');
+      return;
+    }
+    const res = await post('/api/admin/settings', { splitPct: splitNum, venueFirst: venueCents });
+    if (res.ok) {
+      moneyDirty.current = false;
+      say(`SPLIT SAVED — ${splitNum}% AFTER THE VENUE'S FIRST ${dollars(venueCents)}.`);
+      refresh();
+    } else {
+      say(`REJECTED: ${res.error ?? 'unknown error'}`);
+    }
+  }
 
   const edit = (next: Row[]) => {
     dirty.current = true;
@@ -106,24 +222,33 @@ export default function TierEditor({
     [next[i], next[j]] = [next[j], next[i]];
     edit(next);
   };
+  // A removed tier takes any sponsorship of it along.
+  const remove = (i: number) => {
+    const gone = rows[i].key;
+    edit(
+      rows
+        .filter((_, j) => j !== i)
+        .map((r) => (r.sponsors === gone ? { ...r, sponsors: '', every: '' } : r))
+    );
+  };
 
-  const parsed = rows.map(fromRow);
-  const usable = parsed.filter((t) => Number.isFinite(t.price) && t.cap !== undefined && !Number.isNaN(t.cap));
+  const drafts = toDrafts(rows);
+  const usable = drafts.filter((t) => Number.isFinite(t.price) && !Number.isNaN(t.cap));
   const floor = useMemo(
     () => floorEstimate(usable.map((t) => ({ price: t.price, cap: t.cap })), capacity),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [JSON.stringify(usable), capacity]
   );
-  const share = Math.min(100, Math.max(0, Number(split) || 0)) / 100;
   const stat = new Map((sales?.tiers ?? []).map((s) => [s.id, s]));
+  const savedById = new Map(tiers.map((t) => [t.id, t]));
 
   async function save() {
-    const bad = parsed.findIndex((t) => t.bad);
+    const bad = drafts.findIndex((t) => t.bad);
     if (bad >= 0) {
-      say(`REJECTED: tier ${bad + 1}: ${parsed[bad].bad}`);
+      say(`REJECTED: tier ${bad + 1}: ${drafts[bad].bad}`);
       return;
     }
-    const list = parsed.map(({ bad: _bad, ...t }) => t);
+    const list = drafts.map(({ bad: _bad, ...t }) => t);
     const err = validateTiers(list);
     if (err) {
       say(`REJECTED: ${err}`);
@@ -143,6 +268,38 @@ export default function TierEditor({
     }
   }
 
+  /** The admin's view of a saved tier: real numbers, which guests never get. */
+  function statLine(r: Row): string | null {
+    const s = r.id ? stat.get(r.id) : undefined;
+    if (!s) return null;
+    const parts = [`SOLD ${s.paid}`];
+    if (s.held) parts.push(`HELD ${s.held}`);
+    if (s.cap !== null && s.cap !== undefined) {
+      const saved = r.id ? savedById.get(r.id) : undefined;
+      const full = saved?.cap ?? null;
+      let open = `OPEN NOW ${s.cap}`;
+      if (full !== null && s.released !== null && s.released !== undefined && s.released < full) {
+        open += ` (${s.released} OF ${full} RELEASED`;
+        if (saved?.releaseEvery && sales) {
+          const next = saved.releaseEvery * (1 + Math.floor(sales.paid / saved.releaseEvery));
+          open += `, NEXT WAVE AT ${next} SOLD`;
+        }
+        open += ')';
+      }
+      if (s.sponsored) open += ` +${s.sponsored} SPONSORED`;
+      parts.push(open);
+      parts.push(`LEFT ${Math.max(0, s.cap - s.paid - s.held)}`);
+    }
+    if (s.opened) parts.push(`OPENED ${s.opened} SPOT${s.opened === 1 ? '' : 'S'}`);
+    if (s.revenue) parts.push(`${dollars(s.revenue)} TAKEN`);
+    if (s.status === 'soon') parts.push('GUESTS SEE: MORE SOON');
+    if (s.status === 'soldout') parts.push('GUESTS SEE: SOLD OUT');
+    return `   ${parts.join(' · ')}`;
+  }
+
+  const netShare = yourShare(floor.net, venueCents, splitNum);
+  const grossShare = yourShare(floor.gross, venueCents, splitNum);
+
   return (
     <div className="admin-block">
       <div className="line dim">── TICKET TIERS ─────────────────────</div>
@@ -150,16 +307,18 @@ export default function TierEditor({
         A sliding scale: each guest picks one. While any are saved they replace TICKET $.
         Sold through the card form, so they need Stripe keys — with only a TICKET URL the
         guest pays on that page instead. Blank limit = unlimited. Limits count per world.
+        Guests never see counts: a limited tier says LIMITED, one waiting on a wave or a
+        sponsor says MORE SOON.
       </div>
 
       {rows.length === 0 && <div className="line dim">NO TIERS — ONE PRICE (TICKET $) FOR EVERYONE.</div>}
 
       {rows.map((r, i) => {
-        const s = r.id ? stat.get(r.id) : undefined;
-        const cap = parsed[i].cap;
-        const taken = (s?.paid ?? 0) + (s?.held ?? 0);
+        const capped = r.cap.trim() !== '';
+        const targets = rows.filter((o) => o.key !== r.key && o.cap.trim() !== '');
+        const line = statLine(r);
         return (
-          <div key={r.id ?? `new-${i}`} className="tier-row">
+          <div key={r.key} className="tier-row">
             <div className="line field">
               <span className="dim">{`${i + 1}  `}</span>
               <input
@@ -171,7 +330,7 @@ export default function TierEditor({
               />
               <span className="dim">{'  $'}</span>
               <input
-                style={{ ...field, width: '4.5em' }}
+                style={{ ...field, flex: '0 0 auto', width: '4.5em' }}
                 value={r.price}
                 inputMode="decimal"
                 aria-label={`tier ${i + 1} price in dollars`}
@@ -179,7 +338,7 @@ export default function TierEditor({
               />
               <span className="dim">{'  LIMIT '}</span>
               <input
-                style={{ ...field, width: '4em' }}
+                style={{ ...field, flex: '0 0 auto', width: '4em' }}
                 value={r.cap}
                 placeholder="∞"
                 inputMode="numeric"
@@ -188,7 +347,7 @@ export default function TierEditor({
               />{' '}
               <span className="act" onClick={() => move(i, -1)} aria-label="move up">[↑]</span>
               <span className="act" onClick={() => move(i, 1)} aria-label="move down">[↓]</span>{' '}
-              <span className="act" onClick={() => edit(rows.filter((_, j) => j !== i))} aria-label="remove">
+              <span className="act" onClick={() => remove(i)} aria-label="remove">
                 [×]
               </span>
             </div>
@@ -202,14 +361,65 @@ export default function TierEditor({
                 onChange={(e) => set(i, { blurb: e.target.value })}
               />
             </div>
-            {s && (
-              <div className="line dim">
-                {`   SOLD ${s.paid}`}
-                {s.held ? ` · HELD ${s.held}` : ''}
-                {cap !== null && Number.isFinite(cap) ? ` · LEFT ${Math.max(0, Number(cap) - taken)}` : ''}
-                {s.revenue ? ` · ${dollars(s.revenue)} TAKEN` : ''}
-              </div>
-            )}
+            <div className="line field">
+              <span className="dim">{'   SPONSORS '}</span>
+              <select
+                style={{ ...field, background: 'var(--bg)' }}
+                value={r.sponsors}
+                aria-label={`tier ${i + 1} sponsors`}
+                onChange={(e) =>
+                  set(i, { sponsors: e.target.value, every: e.target.value ? r.every || '2' : '' })
+                }
+              >
+                <option value="">NONE</option>
+                {targets.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {`${rows.indexOf(o) + 1} ${o.name || 'UNNAMED'}`}
+                  </option>
+                ))}
+                {/* Still shown if its limit was cleared, so the save can say why. */}
+                {r.sponsors && !targets.some((o) => o.key === r.sponsors) && (
+                  <option value={r.sponsors}>(NOT A LIMITED TIER)</option>
+                )}
+              </select>
+              {r.sponsors && (
+                <>
+                  <span className="dim">{'  +1 SPOT EVERY '}</span>
+                  <input
+                    style={{ ...field, flex: '0 0 auto', width: '3em' }}
+                    value={r.every}
+                    inputMode="numeric"
+                    aria-label={`tier ${i + 1} paid tickets per sponsored spot`}
+                    onChange={(e) => set(i, { every: e.target.value })}
+                  />
+                  <span className="dim"> PAID</span>
+                </>
+              )}
+              {capped && (
+                <>
+                  <span className="dim">{'   WAVES OF '}</span>
+                  <input
+                    style={{ ...field, flex: '0 0 auto', width: '3em' }}
+                    value={r.step}
+                    placeholder="all"
+                    inputMode="numeric"
+                    aria-label={`tier ${i + 1} spots per wave, blank for all at once`}
+                    onChange={(e) => set(i, { step: e.target.value })}
+                  />
+                  <span className="dim">{' · NEXT EVERY '}</span>
+                  <input
+                    style={{ ...field, flex: '0 0 auto', width: '3em' }}
+                    value={r.per}
+                    placeholder="—"
+                    inputMode="numeric"
+                    aria-label={`tier ${i + 1} tickets sold per new wave`}
+                    onChange={(e) => set(i, { per: e.target.value })}
+                  />
+                  <span className="dim"> SOLD</span>
+                </>
+              )}
+            </div>
+            {line && <div className="line dim">{line}</div>}
           </div>
         );
       })}
@@ -217,7 +427,12 @@ export default function TierEditor({
       <div className="line">
         <span
           className="act"
-          onClick={() => edit([...rows, { name: '', blurb: '', price: '', cap: '' }])}
+          onClick={() =>
+            edit([
+              ...rows,
+              { key: newKey(), name: '', blurb: '', price: '', cap: '', sponsors: '', every: '', step: '', per: '' },
+            ])
+          }
         >
           [+ ADD TIER]
         </span>{' '}
@@ -225,9 +440,7 @@ export default function TierEditor({
           className="act"
           onClick={() => {
             if (rows.length && !window.confirm('Replace the rows above with the suggested sliding scale? Nothing is saved until [SAVE TIERS].')) return;
-            // Keep the ids of rows already saved, in order, so loading the
-            // preset over saved tiers edits them rather than retiring them.
-            edit(SUGGESTED_TIERS.map((t, i) => toRow({ ...t, id: rows[i]?.id })));
+            edit(presetRows(SUGGESTED_TIERS, rows));
             say('SUGGESTED TIERS LOADED — REVIEW, THEN [SAVE TIERS].');
           }}
         >
@@ -240,7 +453,7 @@ export default function TierEditor({
           className="act"
           onClick={() => {
             dirty.current = false;
-            setRows(tiers.map(toRow));
+            setRows(savedRows(tiers));
             say('TIERS REVERTED.');
           }}
         >
@@ -259,14 +472,34 @@ export default function TierEditor({
           <div className="line field">
             <span>YOUR SHARE </span>
             <input
-              style={{ ...field, width: '3em' }}
+              style={{ ...field, flex: '0 0 auto', width: '3em' }}
               value={split}
               inputMode="numeric"
-              aria-label="your share of the net, percent"
-              onChange={(e) => setSplit(e.target.value)}
+              aria-label="your share, percent"
+              onChange={(e) => {
+                moneyDirty.current = true;
+                setSplit(e.target.value);
+              }}
+              onBlur={saveMoney}
+              onKeyDown={(e) => e.key === 'Enter' && saveMoney()}
             />
-            <span>{`% OF NET = ~${dollars(Math.round(floor.net * share))}`}</span>
-            <span className="dim">{` (OF GROSS = ${dollars(Math.round(floor.gross * share))})`}</span>
+            <span>{'%  AFTER VENUE FIRST $'}</span>
+            <input
+              style={{ ...field, flex: '0 0 auto', width: '4.5em' }}
+              value={venue}
+              inputMode="decimal"
+              aria-label="the venue's first cut, in dollars"
+              onChange={(e) => {
+                moneyDirty.current = true;
+                setVenue(e.target.value);
+              }}
+              onBlur={saveMoney}
+              onKeyDown={(e) => e.key === 'Enter' && saveMoney()}
+            />
+          </div>
+          <div className="line">
+            {`YOURS = (NET − ${dollars(venueCents)}) × ${splitNum}% = ~${dollars(netShare)}`}
+            <span className="dim">{`  (AGAINST GROSS: ${dollars(grossShare)})`}</span>
           </div>
           {floor.unsold > 0 && (
             <div className="line warn">
@@ -275,7 +508,9 @@ export default function TierEditor({
           )}
           <div className="line dim">
             Real takings land above this: anyone choosing a higher tier only adds to it.
-            Capacity is the live CAPACITY setting.
+            Waves and sponsored spots don&apos;t change it — in a full room every wave is out,
+            and a sponsored $5 is paid for by the tickets that opened it. Counts the full
+            limits; capacity is the live CAPACITY setting.
           </div>
         </>
       )}

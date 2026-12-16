@@ -821,19 +821,18 @@ a.cta:active {
   font-size: 0.8em;
   letter-spacing: 0.1em;
 }
-/* What is left of a limited tier, as a bar: full when untouched, empty when
-   gone. */
-.tsel-meter {
-  display: block;
-  height: 4px;
-  background: var(--faint);
-  border-radius: 2px;
-  overflow: hidden;
+/* Waiting on the next wave: shut like a sold-out tier, but not struck
+   through, because it is coming back. */
+.tsel-slide.soon .tsel-price {
+  color: var(--dim);
+  text-shadow: none;
 }
-.tsel-meter > span {
-  display: block;
-  height: 100%;
-  background: var(--green);
+.tsel-slide.on.soon {
+  border-color: var(--dim);
+  box-shadow: none;
+}
+.tsel-opened {
+  color: var(--green);
 }
 .tsel-stamp {
   position: absolute;
@@ -845,6 +844,10 @@ a.cta:active {
   font-size: 0.75em;
   letter-spacing: 0.14em;
   transform: rotate(-6deg);
+}
+.tsel-stamp.soon {
+  border-color: var(--dim);
+  color: var(--dim);
 }
 .tsel-locked {
   color: var(--green);
@@ -935,6 +938,14 @@ a.cta:active {
 .tsel-chip.gone {
   color: var(--dim);
   text-decoration: line-through;
+}
+.tsel-chip.soon {
+  color: var(--dim);
+}
+.tsel-chip.soon.on {
+  color: var(--bg);
+  background: var(--dim);
+  border-color: var(--dim);
 }
 .tsel-chip.gone.on {
   color: var(--bg);

@@ -145,13 +145,13 @@ Set in `/admin → EVENT SETTINGS`:
 Stripe charges that tier's price. The price is always read on the server,
 so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
 
-| tier | price | limit |
-|---|---|---|
-| MORE IS MORE | $35 | none |
-| SUSTAINABILITY | $30 | none |
-| SUGGESTED | $25 | none |
-| ACCESSIBILITY | $20 | 40 |
-| HONOR SYSTEM — NEEDS BASED | $5 | 30 |
+| tier | price | limit | waves | sponsors |
+|---|---|---|---|---|
+| MORE IS MORE | $35 | none | — | +1 HONOR spot every 2 paid |
+| SUSTAINABILITY | $30 | none | — | — |
+| SUGGESTED | $25 | none | — | — |
+| ACCESSIBILITY | $20 | 40 | 10 at a time, next every 30 sold | — |
+| HONOR SYSTEM — NEEDS BASED | $5 | 30 | 10 at a time, next every 40 sold | — |
 
 Edit names, prices, descriptions and limits, reorder with `[↑] [↓]`, then
 `[SAVE TIERS]`. A blank limit means unlimited. Deleting every tier and
@@ -164,18 +164,49 @@ saving goes back to the single TICKET $ price.
 - **A picked limited ticket is held for 20 minutes** while they pay; the
   card says so. If they leave without paying, the place goes back on sale.
   A paid place is never released, and revoking a guest frees theirs.
+- **Sponsored spots.** Under a tier, `SPONSORS` picks another limited tier
+  and `+1 SPOT EVERY n PAID` says how many paid tickets of this one open a
+  place in it. With the preset, every 2 paid MORE IS MORE tickets add one $5
+  HONOR place on top of its limit. Only paid tickets count, never holds, and
+  each world counts its own. The guest card shows `<3 N SPOTS OPENED SO FAR`
+  on the sponsoring tier once N is above zero. A tier can't sponsor itself,
+  the target must have a limit, and sponsorship can't go round in a circle.
+- **Waves.** `WAVES OF n · NEXT EVERY m SOLD` releases a limited tier a bit
+  at a time: n places open at the start, and n more each time another m
+  tickets are paid for across the whole event (every tier counts), up to the
+  limit. So a guest arriving late still finds a cheap ticket, instead of the
+  first hour taking them all. Leave both blank to open the whole limit at
+  once. The admin line under each tier shows what's open now, how much of
+  the limit is out and when the next wave lands.
+- **If the open number falls** (a refund or a revoked guest means fewer paid
+  tickets, so fewer waves or sponsored places), nobody who already holds or
+  paid for a place loses it. New guests just can't take one until the
+  number is back above what's taken.
+- **Guests never see counts.** A limited tier says `LIMITED`. One with
+  nothing open now that a later wave or sponsor can still add to says
+  `MORE SOON` and can't be picked. `SOLD OUT` only appears when the full
+  limit is taken and nothing sponsors it. `/admin` still shows the real
+  numbers. (Why: "40 LEFT" tells people there's plenty, and "2 LEFT" sets off
+  a rush on the cheap tickets from people who don't need them.)
 - **Guests browse the tiers as a carousel**: one big tier at a time, with
   the next ones peeking in at the sides. They swipe, tap the ‹ › arrows, or
   tap a price in the row underneath, then press SELECT. Browsing never buys
   anything. **It opens on the middle tier of your list** (SUGGESTED with the
   suggested set), so put the price you want people to see first in the middle.
-- **A sold-out tier stays in the carousel and the price row**, struck through,
-  so guests can see the whole scale. If someone takes the last place while
-  another guest is choosing, the second guest is told and the counts refresh.
+- **A sold-out or MORE SOON tier stays in the carousel and the price row**,
+  stamped and greyed out, so guests can see the whole scale. If someone takes
+  the last place while another guest is choosing, the second guest is told
+  and the tiers refresh.
 - **The worst-case floor** under the editor assumes every seat at CAPACITY
-  buys the cheapest ticket still available. It shows gross, Stripe fees
-  (2.9% + 30¢ per ticket) and net, and your share at whatever % you type
-  in. Real takings only go up from there.
+  buys the cheapest ticket still available, with full limits. It shows gross,
+  Stripe fees (2.9% + 30¢ per ticket) and net. Below it, `YOUR SHARE %` and
+  `AFTER VENUE FIRST $` (default 50% and $350) give
+  `YOURS = (NET − venue first) × share`, with the same sum against gross next
+  to it. Both are saved, and they come back after a reload. With the preset at 200
+  seats: $4,200 gross, ~$4,018 net, so **~$1,834 is yours** at 50% after the
+  venue's $350. Waves and sponsorship don't change that: in a full room every
+  wave is out, and a sponsored $5 place is paid for by the tickets that
+  opened it. Real takings only go up from there.
 
 ### Testing the embedded form
 

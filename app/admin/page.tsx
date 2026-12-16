@@ -57,6 +57,9 @@ type Settings = {
   endsAt: string;
   capacity: number;
   demoCapacity: number;
+  /** The money arithmetic under the tiers. Saved by TierEditor. */
+  splitPct?: number;
+  venueFirst?: number;
 };
 
 type State = {
@@ -559,8 +562,9 @@ export default function Admin() {
       setMsg('REJECTED: TICKET $ must be a dollar amount, e.g. 20 or 20.00');
       return;
     }
-    // Tiers save on their own route; leave them out of this one.
-    const { tiers: _tiers, ...fields } = draft;
+    // Tiers and the money arithmetic save from TierEditor; leave them out of
+    // this one, or a stale copy here would put back what was just changed.
+    const { tiers: _tiers, splitPct: _split, venueFirst: _venue, ...fields } = draft;
     const res = await post('/api/admin/settings', { ...fields, ticketPrice: cents });
     if (res.ok) {
       dirtyRef.current = false;
@@ -998,6 +1002,8 @@ export default function Admin() {
         {state && (
           <TierEditor
             tiers={state.settings.tiers ?? []}
+            splitPct={state.settings.splitPct}
+            venueFirst={state.settings.venueFirst}
             sales={state.sales}
             capacity={state.counts.capacity}
             post={post}

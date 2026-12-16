@@ -8,7 +8,7 @@ import {
   useElements,
   useStripe,
 } from '@stripe/react-stripe-js';
-import { carouselStart, dollars } from '@/lib/tierMath';
+import { carouselStart, dollars, type TierStatus } from '@/lib/tierMath';
 
 /**
  * The card form, mounted inside the terminal.
@@ -254,23 +254,30 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   );
 }
 
-/** A tier as /api/ticket/tiers returns it. */
+/** A tier as /api/ticket/tiers returns it — a status, never a count. */
 type Offer = {
   id: number;
   name: string;
   blurb: string;
   price: number;
-  cap: number | null;
-  /** Null when the tier has no limit. */
-  left: number | null;
+  status: TierStatus;
+  /** On a sponsoring tier: places it has opened so far, when above 0. */
+  opened?: number;
   mine: boolean;
 };
+
+/** Cannot be taken right now: gone for good, or waiting on the next wave. */
+const shut = (t: Offer) => t.status === 'soldout' || t.status === 'soon';
 
 const reducedMotion = () =>
   typeof window !== 'undefined' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** What a screen reader hears after the name and price. */
+const says = (t: { status: TierStatus }) =>
+  t.status === 'soldout' ? ', sold out' : t.status === 'soon' ? ', more soon' : t.status === 'limited' ? ', limited' : '';
 
 /**
  * The sliding scale as a character select: one tier at a time, big, with its
@@ -423,7 +430,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   async function pick(t: Offer) {
-    if (holding !== null || t.left === 0) return;
+    if (holding !== null || shut(t)) return;
     setHolding(t.id);
     setNote(null);
     // The lock-in gets its moment even on a fast connection: the flash is
@@ -439,7 +446,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
       return;
     }
     if (r?.result === 'soldout') {
-      setNote(`${t.name} JUST SOLD OUT — PICK ANOTHER`);
+      setNote(`${t.name} JUST RAN OUT — PICK ANOTHER`);
       await load('stay');
       return;
     }
@@ -470,7 +477,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
             <span className="tier-name">{t.name}</span>
             <span className="tier-price">{dollars(chosen.amount)}</span>
           </span>
-          {t.cap !== null && (
+          {t.status === 'limited' && (
             <span className="tier-foot">{`HELD FOR YOU FOR ${holdMinutes} MIN`}</span>
           )}
         </div>
@@ -505,8 +512,9 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
   }
 
   const cur = offers[Math.min(at, offers.length - 1)];
-  const curGone = cur.left === 0;
+  const curShut = shut(cur);
   const locking = holding !== null;
+  const spots = (n: number) => `${n} SPOT${n === 1 ? '' : 'S'} OPENED SO FAR`;
 
   return (
     <div className="tsel">
@@ -563,7 +571,8 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
           }}
         >
           {offers.map((t, k) => {
-            const gone = t.left === 0;
+            const gone = t.status === 'soldout';
+            const soon = t.status === 'soon';
             const on = k === at;
             return (
               <div
@@ -571,33 +580,32 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
                 id={`tsel-${t.id}`}
                 role="option"
                 aria-selected={on}
-                aria-disabled={gone}
+                aria-disabled={gone || soon}
                 className={
                   'tsel-slide' +
                   (on ? ' on' : '') +
                   (gone ? ' gone' : '') +
+                  (soon ? ' soon' : '') +
                   (t.mine ? ' mine' : '') +
                   (holding === t.id ? ' locked' : '')
                 }
               >
                 {gone && <span className="tsel-stamp">SOLD OUT</span>}
+                {soon && <span className="tsel-stamp soon">MORE SOON</span>}
                 <span className="tsel-price">{dollars(t.price)}</span>
                 <span className="tsel-name">{t.name}</span>
                 {t.blurb && <span className="tsel-blurb">{t.blurb}</span>}
+                {/* A word, never a number: see TierOffer in lib/tiers.ts. */}
                 <span className="tsel-foot">
                   {holding === t.id ? (
                     <span className="tsel-locked">✓ SELECTED</span>
-                  ) : t.cap !== null ? (
-                    <>
-                      <span className="tsel-meter" aria-hidden>
-                        <span style={{ width: `${t.cap ? (100 * (t.left ?? 0)) / t.cap : 0}%` }} />
-                      </span>
-                      <span className={gone ? 'warn' : 'dim'}>
-                        {gone ? 'NONE LEFT' : `${t.left} OF ${t.cap} LEFT`}
-                      </span>
-                    </>
                   ) : (
-                    <span className="dim">NO LIMIT</span>
+                    <>
+                      {t.opened ? <span className="tsel-opened">{`<3 ${spots(t.opened)}`}</span> : null}
+                      {t.status === 'limited' && <span className="dim">LIMITED</span>}
+                      {soon && <span className="dim">MORE SOON</span>}
+                      {gone && <span className="warn">SOLD OUT</span>}
+                    </>
                   )}
                 </span>
               </div>
@@ -639,9 +647,12 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
             key={t.id}
             type="button"
             className={
-              'tsel-chip' + (k === at ? ' on' : '') + (t.left === 0 ? ' gone' : '')
+              'tsel-chip' +
+              (k === at ? ' on' : '') +
+              (t.status === 'soldout' ? ' gone' : '') +
+              (t.status === 'soon' ? ' soon' : '')
             }
-            aria-label={`${t.name}, ${dollars(t.price)}${t.left === 0 ? ', sold out' : ''}`}
+            aria-label={`${t.name}, ${dollars(t.price)}${says(t)}`}
             aria-pressed={k === at}
             onClick={(e) => {
               e.stopPropagation();
@@ -657,7 +668,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
       <button
         type="button"
         className="tsel-go"
-        disabled={curGone || locking}
+        disabled={curShut || locking}
         onClick={(e) => {
           e.stopPropagation();
           void pick(cur);
@@ -665,9 +676,11 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
       >
         {locking
           ? 'LOCKING IN ...'
-          : curGone
+          : cur.status === 'soldout'
             ? 'SOLD OUT — PICK ANOTHER'
-            : cur.mine
+            : cur.status === 'soon'
+              ? 'MORE SOON'
+              : cur.mine
               ? `CONTINUE WITH ${dollars(cur.price)} ›`
               : `SELECT ${dollars(cur.price)} ›`}
       </button>
@@ -675,7 +688,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
         ‹ SWIPE TO SEE EVERY TICKET ›
       </div>
       <span className="sr-only" aria-live="polite">
-        {`${cur.name}, ${dollars(cur.price)}, ${at + 1} of ${offers.length}${curGone ? ', sold out' : ''}`}
+        {`${cur.name}, ${dollars(cur.price)}, ${at + 1} of ${offers.length}${says(cur)}`}
       </span>
     </div>
   );

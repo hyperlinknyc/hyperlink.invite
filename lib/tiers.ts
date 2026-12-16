@@ -17,12 +17,32 @@
 // two people cannot both pay for the last $5 ticket. An unpaid hold lapses
 // after TIER_HOLD_MINUTES; a paid one is kept for good (and only freed if
 // the guest is revoked, since the index only counts accepted nodes).
+//
+// The places 1..N on offer are the tier's EFFECTIVE cap, not its cap: the
+// waves released so far plus the places sponsoring tiers have opened (see
+// effectiveCap in lib/tierMath.ts). It moves with sales. When it rises, new
+// places simply appear. When it falls — a refund or a revoke takes paid
+// tickets away — nobody loses a place they hold or paid for: new holds are
+// refused until the count is back under it.
 
 import { q } from './db';
 import { TIER_HOLD_MINUTES } from './config';
-import { validateTiers, type Tier, type TierDraft } from './tierMath';
+import {
+  effectiveCap,
+  releasedSpots,
+  sponsoredSpots,
+  spotsOpenedBy,
+  tierStatus,
+  validateTiers,
+  type SalesCount,
+  type Tier,
+  type TierDraft,
+  type TierStatus,
+} from './tierMath';
 
-export type { Tier, TierDraft } from './tierMath';
+export type { Tier, TierDraft, TierStatus } from './tierMath';
+
+const intOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 function toTier(r: Record<string, unknown>): Tier {
   return {
@@ -30,7 +50,11 @@ function toTier(r: Record<string, unknown>): Tier {
     name: String(r.name ?? ''),
     blurb: String(r.blurb ?? ''),
     price: Number(r.price ?? 0),
-    cap: r.cap === null || r.cap === undefined ? null : Number(r.cap),
+    cap: intOrNull(r.cap),
+    sponsorsTierId: intOrNull(r.sponsors_tier_id),
+    sponsorEvery: intOrNull(r.sponsor_every),
+    releaseStep: intOrNull(r.release_step),
+    releaseEvery: intOrNull(r.release_every),
   };
 }
 
@@ -38,8 +62,10 @@ function toTier(r: Record<string, unknown>): Tier {
  *  single TICKET $ price applies, as before tiers existed. */
 export async function activeTiers(): Promise<Tier[]> {
   const rows = await q(
-    `SELECT id, name, blurb, price, cap FROM ticket_tiers
-     WHERE active ORDER BY ord, id`
+    `SELECT id, name, blurb, price, cap,
+            sponsors_tier_id, sponsor_every, release_step, release_every
+       FROM ticket_tiers
+      WHERE active ORDER BY ord, id`
   );
   return rows.map(toTier);
 }
@@ -64,13 +90,16 @@ export async function saveTiers(
       String(t.name).trim(),
       String(t.blurb ?? '').trim(),
       Number(t.price),
-      t.cap === null || t.cap === undefined ? null : Number(t.cap),
+      intOrNull(t.cap),
+      intOrNull(t.releaseStep),
+      intOrNull(t.releaseEvery),
     ];
     let id: number | null = null;
     if (t.id) {
       const rows = await q(
         `UPDATE ticket_tiers
-            SET ord = $2, name = $3, blurb = $4, price = $5, cap = $6, active = true
+            SET ord = $2, name = $3, blurb = $4, price = $5, cap = $6,
+                release_step = $7, release_every = $8, active = true
           WHERE id = $1 RETURNING id`,
         [t.id, ...vals]
       );
@@ -78,13 +107,23 @@ export async function saveTiers(
     }
     if (id === null) {
       const rows = await q(
-        `INSERT INTO ticket_tiers (ord, name, blurb, price, cap)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        `INSERT INTO ticket_tiers (ord, name, blurb, price, cap, release_step, release_every)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
         vals
       );
       id = Number(rows[0].id);
     }
     keep.push(id);
+  }
+  // Sponsorship points at another tier of the same list, by position — a
+  // tier added in this save had no id until the loop above gave it one.
+  for (const [i, t] of list.entries()) {
+    const target = t.sponsors === null || t.sponsors === undefined ? null : keep[t.sponsors];
+    await q(`UPDATE ticket_tiers SET sponsors_tier_id = $2, sponsor_every = $3 WHERE id = $1`, [
+      keep[i],
+      target ?? null,
+      target === null ? null : intOrNull(t.sponsorEvery),
+    ]);
   }
   await q(
     `UPDATE ticket_tiers SET active = false
@@ -112,34 +151,76 @@ export async function releaseStaleHolds(): Promise<number> {
   return rows.length;
 }
 
-/** A tier as the guest's ticket card shows it. */
-export type TierOffer = Tier & {
-  /** Places left for this guest to take, counting one they already hold.
-   *  Null when the tier has no limit. */
-  left: number | null;
+/** One world's sales, per tier: paid, held, taken (held + paid), revenue. */
+type WorldCounts = SalesCount & {
+  held: (tierId: number) => number;
+  taken: (tierId: number) => number;
+  revenue: (tierId: number) => number;
+  revenueInWorld: number;
+};
+
+/**
+ * Everything the cap arithmetic needs from one world, in one read. `except`
+ * leaves one guest's own place out of `taken`, so a tier they hold never
+ * reads as full to them.
+ */
+async function worldCounts(world: number, except = ''): Promise<WorldCounts> {
+  const rows = await q(
+    `SELECT ticket_tier_id AS id,
+            count(*) FILTER (WHERE ticket_status = 'paid')::int AS paid,
+            count(*) FILTER (WHERE ticket_status <> 'paid' AND tier_slot IS NOT NULL)::int AS held,
+            count(*) FILTER (WHERE (tier_slot IS NOT NULL OR ticket_status = 'paid')
+                               AND code <> $2)::int AS taken,
+            COALESCE(sum(ticket_amount) FILTER (WHERE ticket_status = 'paid'), 0)::int AS revenue
+       FROM codes
+      WHERE world = $1 AND status = 'accepted'
+      GROUP BY ticket_tier_id`,
+    [world, except]
+  );
+  const by = (k: string) => {
+    const m = new Map(rows.filter((r) => r.id !== null).map((r) => [Number(r.id), Number(r[k])]));
+    return (id: number) => m.get(id) ?? 0;
+  };
+  const total = (k: string) => rows.reduce((n, r) => n + Number(r[k]), 0);
+  return {
+    paid: by('paid'),
+    held: by('held'),
+    taken: by('taken'),
+    revenue: by('revenue'),
+    paidInWorld: total('paid'),
+    revenueInWorld: total('revenue'),
+  };
+}
+
+/**
+ * A tier as the guest's ticket card shows it. No counts: how many cheap
+ * tickets are left — or how many there are at all — is not the guest's
+ * business, and a number on a discount reads either as plenty (take one) or
+ * as scarcity (grab one), both of which push people down the scale.
+ */
+export type TierOffer = {
+  id: number;
+  name: string;
+  blurb: string;
+  /** Cents. */
+  price: number;
+  status: TierStatus;
+  /** On a sponsoring tier: places it has opened so far. Only when above 0. */
+  opened?: number;
   /** This guest is holding it right now. */
   mine: boolean;
 };
 
 /**
- * Every tier on sale, with what is left of each, as one guest sees it.
- *
- * Counted in the guest's own world. A place this guest already holds is not
- * counted against them, so the tier they picked a minute ago never reads as
- * sold out to them.
+ * Every tier on sale as one guest sees it, counted in their own world. A
+ * place this guest already holds is theirs whatever the counts say, so the
+ * tier they picked a minute ago never reads as gone to them.
  */
 export async function tierOffers(code: string, world: number): Promise<TierOffer[]> {
   await releaseStaleHolds();
-  const [tiers, taken, me] = await Promise.all([
+  const [tiers, counts, me] = await Promise.all([
     activeTiers(),
-    q(
-      `SELECT ticket_tier_id AS id, count(*)::int AS n FROM codes
-        WHERE world = $1 AND status = 'accepted' AND ticket_tier_id IS NOT NULL
-          AND (tier_slot IS NOT NULL OR ticket_status = 'paid')
-          AND code <> $2
-        GROUP BY ticket_tier_id`,
-      [world, code]
-    ),
+    worldCounts(world, code),
     q(
       `SELECT ticket_tier_id, tier_slot,
               tier_held_at > now() - ($2 || ' minutes')::interval AS fresh
@@ -147,15 +228,24 @@ export async function tierOffers(code: string, world: number): Promise<TierOffer
       [code, String(TIER_HOLD_MINUTES)]
     ),
   ]);
-  const count = new Map(taken.map((r) => [Number(r.id), Number(r.n)]));
-  const mine = me[0] ?? {};
-  return tiers.map((t) => ({
-    ...t,
-    left: t.cap === null ? null : Math.max(0, t.cap - (count.get(t.id) ?? 0)),
-    mine:
-      Number(mine.ticket_tier_id) === t.id &&
-      (t.cap === null ? !!mine.fresh : mine.tier_slot !== null && mine.tier_slot !== undefined),
-  }));
+  const held = me[0] ?? {};
+  return tiers.map((t) => {
+    const mine =
+      Number(held.ticket_tier_id) === t.id &&
+      (t.cap === null ? !!held.fresh : held.tier_slot !== null && held.tier_slot !== undefined);
+    const status: TierStatus =
+      mine && t.cap !== null ? 'limited' : tierStatus(t, tiers, counts, counts.taken(t.id));
+    const opened = spotsOpenedBy(t, counts.paid);
+    return {
+      id: t.id,
+      name: t.name,
+      blurb: t.blurb,
+      price: t.price,
+      status,
+      ...(opened > 0 ? { opened } : {}),
+      mine,
+    };
+  });
 }
 
 export type HoldResult =
@@ -190,14 +280,58 @@ export async function holdTier(code: string, tier: Tier): Promise<HoldResult> {
     return rows.length ? { ok: true } : refusal(code);
   }
 
+  // Already holding a place in this tier: it stays theirs, and the clock on
+  // it restarts. Checked before the cap, because the cap may have dropped
+  // below the places already out since they took this one — and a dropping
+  // cap only ever refuses new holds, it never takes one back.
+  const kept = await q(
+    `UPDATE codes SET tier_held_at = now()
+      WHERE code = $1 AND status = 'accepted' AND ticket_status <> 'paid'
+        AND ticket_tier_id = $2 AND tier_slot IS NOT NULL
+      RETURNING id`,
+    [code, tier.id]
+  );
+  if (kept.length) return { ok: true };
+
   // Two guests can pick the same free place in the same instant; the index
   // refuses the second, and trying again finds the next place or none.
+  //
+  // The effective cap is worked out inside the same statement that takes
+  // the place, from the sales as that statement sees them — never counted
+  // first and written after. It is effectiveCap() from lib/tierMath.ts in
+  // SQL: the released waves, LEAST(cap, step × (1 + paid in world ÷ every)),
+  // plus ⌊paid ÷ every⌋ for each tier that sponsors this one. A test keeps
+  // the two in step.
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const rows = await q(
         `WITH me AS (
            SELECT id, world FROM codes
             WHERE code = $1 AND status = 'accepted' AND ticket_status <> 'paid'
+         ),
+         tier AS (
+           SELECT cap, release_step, release_every FROM ticket_tiers
+            WHERE id = $2 AND active AND cap IS NOT NULL
+         ),
+         paid AS (
+           SELECT x.ticket_tier_id AS tier_id, count(*)::int AS n
+             FROM codes x, me
+            WHERE x.world = me.world AND x.status = 'accepted' AND x.ticket_status = 'paid'
+            GROUP BY x.ticket_tier_id
+         ),
+         bonus AS (
+           SELECT COALESCE(sum(COALESCE(p.n, 0) / s.sponsor_every), 0)::int AS n
+             FROM ticket_tiers s LEFT JOIN paid p ON p.tier_id = s.id
+            WHERE s.active AND s.sponsors_tier_id = $2 AND s.sponsor_every > 0
+         ),
+         eff AS (
+           SELECT CASE
+                    WHEN tier.release_step > 0 AND tier.release_every > 0 THEN
+                      LEAST(tier.cap, tier.release_step *
+                        (1 + (SELECT COALESCE(sum(n), 0)::int FROM paid) / tier.release_every))
+                    ELSE tier.cap
+                  END + bonus.n AS n
+             FROM tier, bonus
          ),
          taken AS (
            SELECT count(*)::int AS n FROM codes x, me
@@ -206,7 +340,7 @@ export async function holdTier(code: string, tier: Tier): Promise<HoldResult> {
               AND (x.tier_slot IS NOT NULL OR x.ticket_status = 'paid')
          ),
          free AS (
-           SELECT s FROM me, generate_series(1, $3::int) AS s
+           SELECT s FROM me, eff, generate_series(1, eff.n) AS s
             WHERE NOT EXISTS (
               SELECT 1 FROM codes x
                WHERE x.world = me.world AND x.ticket_tier_id = $2
@@ -216,10 +350,10 @@ export async function holdTier(code: string, tier: Tier): Promise<HoldResult> {
          )
          UPDATE codes c
             SET ticket_tier_id = $2, tier_slot = free.s, tier_held_at = now()
-           FROM me, free, taken
-          WHERE c.id = me.id AND taken.n < $3
+           FROM me, free, taken, eff
+          WHERE c.id = me.id AND taken.n < eff.n
           RETURNING c.tier_slot`,
-        [code, tier.id, tier.cap]
+        [code, tier.id]
       );
       return rows.length ? { ok: true } : refusal(code);
     } catch (e) {
@@ -237,8 +371,23 @@ async function refusal(code: string): Promise<HoldResult> {
   return { ok: false, reason: 'soldout' };
 }
 
-/** Per tier, for the admin page: what has sold, what is held, what it took. */
-export type TierStat = { id: number; paid: number; held: number; revenue: number };
+/** Per tier, for the admin page: what has sold, what is held, what it took,
+ *  and — for a limited tier — what it may hold right now and why. */
+export type TierStat = {
+  id: number;
+  paid: number;
+  held: number;
+  revenue: number;
+  /** Effective cap: released + sponsored. Null for no limit. */
+  cap: number | null;
+  /** Places the waves have let out so far (the whole cap without waves). */
+  released: number | null;
+  /** Places opened on this tier by the tiers that sponsor it. */
+  sponsored: number;
+  /** On a sponsoring tier, places it has opened elsewhere. */
+  opened: number;
+  status: TierStatus;
+};
 
 export async function tierStats(world: number): Promise<{
   tiers: TierStat[];
@@ -247,32 +396,21 @@ export async function tierStats(world: number): Promise<{
   paid: number;
 }> {
   await releaseStaleHolds();
-  const [rows, total] = await Promise.all([
-    q(
-      `SELECT ticket_tier_id AS id,
-              count(*) FILTER (WHERE ticket_status = 'paid')::int AS paid,
-              count(*) FILTER (WHERE ticket_status <> 'paid' AND tier_slot IS NOT NULL)::int AS held,
-              COALESCE(sum(ticket_amount) FILTER (WHERE ticket_status = 'paid'), 0)::int AS revenue
-         FROM codes
-        WHERE world = $1 AND status = 'accepted' AND ticket_tier_id IS NOT NULL
-        GROUP BY ticket_tier_id`,
-      [world]
-    ),
-    q(
-      `SELECT count(*)::int AS paid, COALESCE(sum(ticket_amount), 0)::int AS revenue
-         FROM codes WHERE world = $1 AND status = 'accepted' AND ticket_status = 'paid'`,
-      [world]
-    ),
-  ]);
+  const [tiers, c] = await Promise.all([activeTiers(), worldCounts(world)]);
   return {
-    tiers: rows.map((r) => ({
-      id: Number(r.id),
-      paid: Number(r.paid),
-      held: Number(r.held),
-      revenue: Number(r.revenue),
+    tiers: tiers.map((t) => ({
+      id: t.id,
+      paid: c.paid(t.id),
+      held: c.held(t.id),
+      revenue: c.revenue(t.id),
+      cap: effectiveCap(t, tiers, c),
+      released: releasedSpots(t, c.paidInWorld),
+      sponsored: t.cap === null ? 0 : sponsoredSpots(t.id, tiers, c.paid),
+      opened: spotsOpenedBy(t, c.paid),
+      status: tierStatus(t, tiers, c, c.taken(t.id)),
     })),
-    revenue: Number(total[0]?.revenue ?? 0),
-    paid: Number(total[0]?.paid ?? 0),
+    revenue: c.revenueInWorld,
+    paid: c.paidInWorld,
   };
 }
 
