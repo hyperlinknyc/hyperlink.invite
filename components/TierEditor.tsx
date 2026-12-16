@@ -9,6 +9,7 @@ import {
   dollars,
   floorEstimate,
   validateTiers,
+  wavePrice,
   yourShare,
   type Tier,
   type TierDraft,
@@ -31,6 +32,8 @@ export type TierSales = {
   }[];
   revenue: number;
   paid: number;
+  /** Of `paid`, the tickets that open waves: at the wave price or more. */
+  wavePaid: number;
 };
 
 /**
@@ -331,6 +334,11 @@ export default function TierEditor({
     }
   }
 
+  /** What a ticket must cost to open a wave: as saved, for the sales line,
+   *  and as typed, for the wave fields. */
+  const savedBar = wavePrice(tiers);
+  const bar = wavePrice(usable);
+
   /** The admin's view of a saved tier: real numbers, which guests never get.
    *  Parts are joined by " · "; each is a few chunks that a phone may break
    *  between, never inside. */
@@ -346,10 +354,16 @@ export default function TierEditor({
       if (full !== null && s.released !== null && s.released !== undefined && s.released < full) {
         const next =
           saved?.releaseEvery && sales
-            ? saved.releaseEvery * (1 + Math.floor(sales.paid / saved.releaseEvery))
+            ? saved.releaseEvery * (1 + Math.floor(sales.wavePaid / saved.releaseEvery))
             : null;
-        if (next === null) open.push(`(${s.released} OF ${full} RELEASED)`);
-        else open.push(`(${s.released} OF ${full} RELEASED,`, `NEXT WAVE AT ${next} SOLD)`);
+        if (next === null || !sales) open.push(`(${s.released} OF ${full} RELEASED)`);
+        else
+          open.push(
+            `(${s.released} OF ${full} RELEASED,`,
+            `NEXT WAVE AT ${next}`,
+            `${savedBar === null ? 'PAID' : `PAID AT ${dollars(savedBar)}+`},`,
+            `${sales.wavePaid} SO FAR)`
+          );
       }
       if (s.sponsored) open.push(`+${s.sponsored} SPONSORED`);
       parts.push(open);
@@ -373,7 +387,9 @@ export default function TierEditor({
         Sold through the card form, so they need Stripe keys — with only a TICKET URL the
         guest pays on that page instead. Blank limit = unlimited. Limits count per world.
         Guests never see counts: a limited tier says LIMITED, one waiting on a wave or a
-        sponsor says MORE SOON.
+        sponsor says MORE SOON. Only tickets at the cheapest unlimited price or more open a
+        wave{bar === null ? '' : ` (${dollars(bar)} and up)`}: the cheap tiers never open each
+        other.
       </div>
 
       {rows.length === 0 && <div className="line dim">NO TIERS — ONE PRICE (TICKET $) FOR EVERYONE.</div>}
@@ -516,10 +532,12 @@ export default function TierEditor({
                         value={r.per}
                         placeholder="—"
                         inputMode="numeric"
-                        aria-label={`tier ${i + 1} tickets sold per new wave`}
+                        aria-label={`tier ${i + 1} tickets paid${bar === null ? '' : ` at ${dollars(bar)} or more`} per new wave`}
                         onChange={(e) => set(i, { per: e.target.value })}
                       />
-                      <span className="dim">SOLD</span>
+                      <span className="dim">
+                        {bar === null ? 'SOLD' : `SOLD AT ${dollars(bar)}+`}
+                      </span>
                     </span>
                   </span>
                 )}
@@ -648,7 +666,7 @@ export default function TierEditor({
           )}
           <div className="line dim">
             Real takings land above this: anyone choosing a higher tier only adds to it.
-            Waves and sponsored spots don&apos;t change it — in a full room every wave is out,
+            Waves and sponsored spots can&apos;t lower it — a wave only holds cheap spots back,
             and a sponsored $5 is paid for by the tickets that opened it. Counts the full
             limits; capacity is the live CAPACITY setting.
           </div>

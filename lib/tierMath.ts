@@ -22,8 +22,9 @@ export type Tier = {
   sponsorsTierId: number | null;
   sponsorEvery: number | null;
   /** Waves, for a capped tier: `releaseStep` places at first, and another
-   *  `releaseStep` every `releaseEvery` tickets paid in the world (any
-   *  tier), up to the cap. Both null: the whole cap is on sale at once. */
+   *  `releaseStep` every `releaseEvery` tickets paid in the world at the
+   *  wave price or more (see wavePrice), up to the cap. Both null: the
+   *  whole cap is on sale at once. */
   releaseStep: number | null;
   releaseEvery: number | null;
   /** Extra invitations a guest gets once this ticket is paid. 0: none. */
@@ -69,7 +70,9 @@ export const MIN_TIER_CENTS = 50;
  * See floorEstimate and yourShare.
  *
  * Waves and sponsorship do not change that worst case. Waves only hold the
- * cheap places back while the room fills; in a full room they are all out.
+ * cheap places back while the room fills, and only tickets at $25 or more
+ * open them: the last $5 wave needs 80 of those, the last $20 one 90, and a
+ * full room has at least 130. In a full room they are all out.
  * A sponsored $5 place is paid for: two $35 tickets plus one $5 ticket come
  * to $75, the same as three tickets at $25, so it loses nothing against the
  * suggested price. Nor do the extra invitations on the top two tiers: each
@@ -218,22 +221,45 @@ export function validateTiers(list: TierDraft[]): string | null {
 // These are the rule; holdTier in lib/tiers.ts repeats it in SQL so a place
 // is checked and taken in one statement, and a test holds the two together.
 
-/** Paid tickets in one world: per tier, and across all of them. */
+/** Paid tickets in one world: per tier, and the ones that open waves. */
 export type SalesCount = {
   paid: (tierId: number) => number;
-  /** Every paid ticket in the world, whatever tier (or none) it was on. */
-  paidInWorld: number;
+  /** Paid tickets in the world that open waves: see opensWaves. */
+  wavePaid: number;
 };
 
+/**
+ * The least a ticket must cost to open a wave: the price of the cheapest
+ * tier with no limit — SUGGESTED, $25, on the scale above. The cheap tiers
+ * are the limited ones, and they open as the room fills with people paying
+ * the full price, not with each other. Null when every tier is limited:
+ * there is no full price, so every paid ticket counts.
+ */
+export function wavePrice(tiers: Pick<Tier, 'price' | 'cap'>[]): number | null {
+  const full = tiers.filter((t) => t.cap === null).map((t) => t.price);
+  return full.length ? Math.min(...full) : null;
+}
+
+/**
+ * Whether a paid ticket at `price` cents counts towards the waves, against
+ * the bar wavePrice sets. A ticket with no tier (sold at the one TICKET $
+ * before tiers were saved) counts: it was nobody's discount. holdTier and
+ * worldCounts in lib/tiers.ts say the same in SQL.
+ */
+export function opensWaves(price: number | null, bar: number | null): boolean {
+  return bar === null || price === null || price >= bar;
+}
+
 /** Places a limited tier has released so far: its whole cap, or as many
- *  waves as the room has paid for. Null for a tier with no limit. */
+ *  waves as the room has paid for at the wave price or more. Null for a
+ *  tier with no limit. */
 export function releasedSpots(
   t: Pick<Tier, 'cap' | 'releaseStep' | 'releaseEvery'>,
-  paidInWorld: number
+  wavePaid: number
 ): number | null {
   if (t.cap === null) return null;
   if (!t.releaseStep || !t.releaseEvery) return t.cap;
-  const waves = 1 + Math.floor(Math.max(0, paidInWorld) / t.releaseEvery);
+  const waves = 1 + Math.floor(Math.max(0, wavePaid) / t.releaseEvery);
   return Math.min(t.cap, t.releaseStep * waves);
 }
 
@@ -262,7 +288,7 @@ export function sponsoredSpots(
  *  a tier with no limit. Sponsored places come on top of the cap — they are
  *  paid for by the sponsoring tickets, so they are not the cap's to hold. */
 export function effectiveCap(t: Tier, tiers: Tier[], sales: SalesCount): number | null {
-  const released = releasedSpots(t, sales.paidInWorld);
+  const released = releasedSpots(t, sales.wavePaid);
   return released === null ? null : released + sponsoredSpots(t.id, tiers, sales.paid);
 }
 
@@ -281,7 +307,7 @@ export function tierStatus(t: Tier, tiers: Tier[], sales: SalesCount, taken: num
   const eff = effectiveCap(t, tiers, sales);
   if (eff === null) return 'open';
   if (taken < eff) return 'limited';
-  const moreWaves = (releasedSpots(t, sales.paidInWorld) ?? 0) < (t.cap ?? 0);
+  const moreWaves = (releasedSpots(t, sales.wavePaid) ?? 0) < (t.cap ?? 0);
   const fed = tiers.some((s) => s.sponsorsTierId === t.id && !!s.sponsorEvery);
   return moreWaves || fed ? 'soon' : 'soldout';
 }

@@ -27,6 +27,9 @@ import {
   startTier,
   TAGLINE_MAX,
   yourShare,
+  wavePrice,
+  opensWaves,
+  releasedSpots,
   type TierDraft,
 } from '../lib/tierMath';
 import { POST as tiersRoute } from '../app/api/ticket/tiers/route';
@@ -535,16 +538,45 @@ test('sponsorship adds 1 spot per 2 paid tickets and ignores holds', async () =>
 
 // ── waves ────────────────────────────────────────────────────────────
 
-test('waves release on the paid count, across every tier', async () => {
+test('the wave price is the cheapest tier with no limit', () => {
+  assert.equal(wavePrice(SUGGESTED_TIERS), 2500);
+  // Every tier limited: no full price, so nothing is held to one.
+  assert.equal(wavePrice([{ price: 500, cap: 30 }, { price: 2000, cap: 40 }]), null);
+  assert.equal(opensWaves(2500, 2500), true);
+  assert.equal(opensWaves(3500, 2500), true);
+  assert.equal(opensWaves(2000, 2500), false);
+  assert.equal(opensWaves(500, 2500), false);
+  assert.equal(opensWaves(500, null), true);
+  // A ticket with no tier, sold at the one TICKET $ before tiers.
+  assert.equal(opensWaves(null, 2500), true);
+});
+
+test('with the suggested set, a full room has every wave out', () => {
+  // 200 seats, and at most 30 + 40 on the limited tiers: at least 130 paid
+  // at $25 or more, which is past the last wave of both ($5 at 80, $20 at 90).
+  const fullPrice = 200 - 30 - 40;
+  for (const t of SUGGESTED_TIERS.filter((x) => x.cap !== null)) {
+    const tier = { cap: t.cap, releaseStep: t.releaseStep ?? null, releaseEvery: t.releaseEvery ?? null };
+    assert.equal(releasedSpots(tier, fullPrice), t.cap, t.name);
+    // And before any: only the first wave.
+    assert.equal(releasedSpots(tier, 0), t.releaseStep, t.name);
+  }
+});
+
+test('waves open on tickets at the full price or more, never on the cheap ones', async () => {
   await fresh();
   const t = await scale([
-    { name: 'FULL', price: 2500, cap: null },
     { name: 'WAVE', price: 500, cap: 5, releaseStep: 2, releaseEvery: 3 },
+    { name: 'CHEAP', price: 2000, cap: 20 },
+    { name: 'FULL', price: 2500, cap: null },
+    // Limited, but dearer than the full price: it counts.
+    { name: 'VIP', price: 5000, cap: 5 },
   ]);
   const wavers = await Promise.all(['W1', 'W2', 'W3', 'W4', 'W5', 'W6'].map((n) => guest(n)));
   const hold = (i: number) => holdTier(wavers[i].code, t.WAVE);
   /** The effective cap as tierMath reckons it, which the claim SQL must match. */
-  const cap = async () => (await tierStats(WORLD_LIVE)).tiers.find((x) => x.id === t.WAVE.id)!.cap;
+  const stat = async () => (await tierStats(WORLD_LIVE)).tiers.find((x) => x.id === t.WAVE.id)!;
+  const cap = async () => (await stat()).cap;
 
   // Nothing paid yet: the first wave, 2.
   assert.equal(await cap(), 2);
@@ -552,19 +584,50 @@ test('waves release on the paid count, across every tier', async () => {
   assert.deepEqual(await hold(2), { ok: false, reason: 'soldout' });
   assert.equal((await offer(wavers[2].code, 'WAVE')).status, 'soon');
 
-  // Three paid on another tier: the second wave, 4.
-  for (const n of ['P1', 'P2', 'P3']) await paidOn(t.FULL, n);
+  // Three paid below $25 — both $5 holders and a $20 — open nothing.
+  for (const w of wavers.slice(0, 2)) await markTicketPaid(w.code, `pi_${w.code}`, t.WAVE.price);
+  await paidOn(t.CHEAP, 'C1');
+  assert.equal(await cap(), 2);
+  assert.deepEqual(await hold(2), { ok: false, reason: 'soldout' });
+  const s = await tierStats(WORLD_LIVE);
+  assert.deepEqual([s.paid, s.wavePaid], [3, 0]);
+
+  // Three at $25 or more — two FULL and a VIP: the second wave, 4.
+  await paidOn(t.FULL, 'P1');
+  await paidOn(t.FULL, 'P2');
+  await paidOn(t.VIP, 'V1');
   assert.equal(await cap(), 4);
   assert.deepEqual([await hold(2), await hold(3)], [{ ok: true }, { ok: true }]);
   assert.deepEqual(await hold(4), { ok: false, reason: 'soldout' });
 
-  // Three more: 6 would be the third wave, but the cap is 5.
-  for (const n of ['P4', 'P5', 'P6']) await paidOn(t.FULL, n);
+  // Two more at $25 and one with no tier at all (the old one price): 6
+  // would be the third wave, but the cap is 5.
+  await paidOn(t.FULL, 'P3');
+  await paidOn(t.FULL, 'P4');
+  const flat = await guest('FLAT');
+  await markTicketPaid(flat.code, `pi_${flat.code}`, 2500);
+  assert.equal((await tierStats(WORLD_LIVE)).wavePaid, 6);
   assert.equal(await cap(), 5);
   assert.deepEqual(await hold(4), { ok: true });
   assert.deepEqual(await hold(5), { ok: false, reason: 'soldout' });
   // Every wave is out and nothing sponsors it: gone for good.
   assert.equal((await offer(wavers[5].code, 'WAVE')).status, 'soldout');
+});
+
+test('with every tier limited, every paid ticket opens waves', async () => {
+  await fresh();
+  const t = await scale([
+    { name: 'WAVE', price: 500, cap: 4, releaseStep: 1, releaseEvery: 2 },
+    { name: 'CAPPED', price: 2500, cap: 10 },
+  ]);
+  const a = await paidOn(t.WAVE, 'A');
+  const g = await guest('G');
+  assert.deepEqual(await holdTier(g.code, t.WAVE), { ok: false, reason: 'soldout' });
+  await paidOn(t.CAPPED, 'B');
+  // A's $5 and B's $25: two paid, the second wave.
+  assert.equal((await tierStats(WORLD_LIVE)).wavePaid, 2);
+  assert.deepEqual(await holdTier(g.code, t.WAVE), { ok: true });
+  assert.notEqual((await tierOf(a.code)).tier_slot, null);
 });
 
 test('two guests racing for the last released spot: only one gets it', async () => {
@@ -593,16 +656,19 @@ test('a dropping effective cap never strips a paid holder', async () => {
     { name: 'FULL', price: 2500, cap: null },
     { name: 'WAVE', price: 500, cap: 10, releaseStep: 1, releaseEvery: 2 },
   ]);
-  // A pays on WAVE (1 paid: 1 released). P1, P2 pay on FULL (3 paid: 2).
-  // B pays on WAVE (4 paid: 3). C picks WAVE and has not paid yet.
+  // Only FULL opens waves. A pays on WAVE (1 released). P1, P2 pay on FULL
+  // (2 at full price: 2 released). B pays on WAVE. P3, P4 pay on FULL (4: 3
+  // released). C picks WAVE and has not paid yet.
   const a = await paidOn(t.WAVE, 'A');
   const p1 = await paidOn(t.FULL, 'P1');
   const p2 = await paidOn(t.FULL, 'P2');
   const b = await paidOn(t.WAVE, 'B');
+  await paidOn(t.FULL, 'P3');
+  await paidOn(t.FULL, 'P4');
   const c = await guest('C');
   assert.deepEqual(await holdTier(c.code, t.WAVE), { ok: true });
 
-  // P1 is refunded and P2 removed: 2 paid in the world, so 2 released —
+  // P1 is refunded and P2 removed: 2 left at full price, so 2 released —
   // and three people already hold a place.
   await q(`UPDATE codes SET ticket_status = 'refunded' WHERE code = $1`, [p1.code]);
   await revokeGuest(p2.code);

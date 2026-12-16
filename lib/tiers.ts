@@ -162,8 +162,20 @@ type WorldCounts = SalesCount & {
   held: (tierId: number) => number;
   taken: (tierId: number) => number;
   revenue: (tierId: number) => number;
+  /** Every paid ticket in the world, whatever tier (or none) it was on. */
+  paidInWorld: number;
   revenueInWorld: number;
 };
+
+/**
+ * wavePrice and opensWaves from lib/tierMath.ts, in SQL: `bar` is the price
+ * of the cheapest active tier with no limit (null when every tier has one),
+ * and a paid ticket opens waves when its tier costs at least that, or it has
+ * no tier, or there is no bar. `t` is the ticket's tier, LEFT JOINed so a
+ * retired tier still has its price and a ticket with none still counts.
+ */
+const WAVE_BAR = `SELECT min(price) AS p FROM ticket_tiers WHERE active AND cap IS NULL`;
+const OPENS_WAVES = (t: string) => `(bar.p IS NULL OR ${t}.price IS NULL OR ${t}.price >= bar.p)`;
 
 /**
  * Everything the cap arithmetic needs from one world, in one read. `except`
@@ -172,15 +184,19 @@ type WorldCounts = SalesCount & {
  */
 async function worldCounts(world: number, except = ''): Promise<WorldCounts> {
   const rows = await q(
-    `SELECT ticket_tier_id AS id,
-            count(*) FILTER (WHERE ticket_status = 'paid')::int AS paid,
-            count(*) FILTER (WHERE ticket_status <> 'paid' AND tier_slot IS NOT NULL)::int AS held,
-            count(*) FILTER (WHERE (tier_slot IS NOT NULL OR ticket_status = 'paid')
-                               AND code <> $2)::int AS taken,
-            COALESCE(sum(ticket_amount) FILTER (WHERE ticket_status = 'paid'), 0)::int AS revenue
-       FROM codes
-      WHERE world = $1 AND status = 'accepted'
-      GROUP BY ticket_tier_id`,
+    `WITH bar AS (${WAVE_BAR})
+     SELECT c.ticket_tier_id AS id,
+            count(*) FILTER (WHERE c.ticket_status = 'paid')::int AS paid,
+            count(*) FILTER (WHERE c.ticket_status = 'paid' AND ${OPENS_WAVES('t')})::int AS wave_paid,
+            count(*) FILTER (WHERE c.ticket_status <> 'paid' AND c.tier_slot IS NOT NULL)::int AS held,
+            count(*) FILTER (WHERE (c.tier_slot IS NOT NULL OR c.ticket_status = 'paid')
+                               AND c.code <> $2)::int AS taken,
+            COALESCE(sum(c.ticket_amount) FILTER (WHERE c.ticket_status = 'paid'), 0)::int AS revenue
+       FROM codes c
+       CROSS JOIN bar
+       LEFT JOIN ticket_tiers t ON t.id = c.ticket_tier_id
+      WHERE c.world = $1 AND c.status = 'accepted'
+      GROUP BY c.ticket_tier_id`,
     [world, except]
   );
   const by = (k: string) => {
@@ -194,6 +210,7 @@ async function worldCounts(world: number, except = ''): Promise<WorldCounts> {
     taken: by('taken'),
     revenue: by('revenue'),
     paidInWorld: total('paid'),
+    wavePaid: total('wave_paid'),
     revenueInWorld: total('revenue'),
   };
 }
@@ -312,9 +329,9 @@ export async function holdTier(code: string, tier: Tier): Promise<HoldResult> {
   // The effective cap is worked out inside the same statement that takes
   // the place, from the sales as that statement sees them — never counted
   // first and written after. It is effectiveCap() from lib/tierMath.ts in
-  // SQL: the released waves, LEAST(cap, step × (1 + paid in world ÷ every)),
-  // plus ⌊paid ÷ every⌋ for each tier that sponsors this one. A test keeps
-  // the two in step.
+  // SQL: the released waves, LEAST(cap, step × (1 + paid at the wave price
+  // or more ÷ every)), plus ⌊paid ÷ every⌋ for each tier that sponsors this
+  // one. A test keeps the two in step.
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const rows = await q(
@@ -326,10 +343,15 @@ export async function holdTier(code: string, tier: Tier): Promise<HoldResult> {
            SELECT cap, release_step, release_every FROM ticket_tiers
             WHERE id = $2 AND active AND cap IS NOT NULL
          ),
+         bar AS (${WAVE_BAR}),
          paid AS (
-           SELECT x.ticket_tier_id AS tier_id, count(*)::int AS n
-             FROM codes x, me
-            WHERE x.world = me.world AND x.status = 'accepted' AND x.ticket_status = 'paid'
+           SELECT x.ticket_tier_id AS tier_id, count(*)::int AS n,
+                  count(*) FILTER (WHERE ${OPENS_WAVES('pt')})::int AS w
+             FROM codes x
+             JOIN me ON x.world = me.world
+             CROSS JOIN bar
+             LEFT JOIN ticket_tiers pt ON pt.id = x.ticket_tier_id
+            WHERE x.status = 'accepted' AND x.ticket_status = 'paid'
             GROUP BY x.ticket_tier_id
          ),
          bonus AS (
@@ -341,7 +363,7 @@ export async function holdTier(code: string, tier: Tier): Promise<HoldResult> {
            SELECT CASE
                     WHEN tier.release_step > 0 AND tier.release_every > 0 THEN
                       LEAST(tier.cap, tier.release_step *
-                        (1 + (SELECT COALESCE(sum(n), 0)::int FROM paid) / tier.release_every))
+                        (1 + (SELECT COALESCE(sum(w), 0)::int FROM paid) / tier.release_every))
                     ELSE tier.cap
                   END + bonus.n AS n
              FROM tier, bonus
@@ -407,6 +429,8 @@ export async function tierStats(world: number): Promise<{
   /** Everything paid in this world, tiers or not, in cents. */
   revenue: number;
   paid: number;
+  /** Of `paid`, the tickets that open waves (see wavePrice). */
+  wavePaid: number;
 }> {
   await releaseStaleHolds();
   const [tiers, c] = await Promise.all([activeTiers(), worldCounts(world)]);
@@ -417,13 +441,14 @@ export async function tierStats(world: number): Promise<{
       held: c.held(t.id),
       revenue: c.revenue(t.id),
       cap: effectiveCap(t, tiers, c),
-      released: releasedSpots(t, c.paidInWorld),
+      released: releasedSpots(t, c.wavePaid),
       sponsored: t.cap === null ? 0 : sponsoredSpots(t.id, tiers, c.paid),
       opened: spotsOpenedBy(t, c.paid),
       status: tierStatus(t, tiers, c, c.taken(t.id)),
     })),
     revenue: c.revenueInWorld,
     paid: c.paidInWorld,
+    wavePaid: c.wavePaid,
   };
 }
 

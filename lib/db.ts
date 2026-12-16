@@ -236,8 +236,9 @@ const SCHEMA: Stmt[] = [
   `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS sponsor_every INT
      CHECK (sponsor_every IS NULL OR sponsor_every > 0)`,
   // Waves: a capped tier releases `release_step` places at first and another
-  // `release_step` each time `release_every` more tickets of any tier are
-  // paid for in that world, up to its cap. Both null: the whole cap at once.
+  // `release_step` each time `release_every` more tickets at the full price
+  // or above are paid for in that world, up to its cap (wavePrice in
+  // lib/tierMath.ts says which). Both null: the whole cap at once.
   `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS release_step INT
      CHECK (release_step IS NULL OR release_step > 0)`,
   `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS release_every INT

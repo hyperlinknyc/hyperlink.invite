@@ -168,8 +168,8 @@ so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
 
 | tier | price | short line | limit | waves | sponsors | extra invites |
 |---|---|---|---|---|---|---|
-| HONOR SYSTEM — NEEDS BASED | $5 | FOR ANYONE SHORT ON FUNDS · LIMITED | 30 | 10 at a time, next every 40 sold | — | — |
-| ACCESSIBILITY | $20 | THE SAME NIGHT, FOR A LITTLE LESS | 40 | 10 at a time, next every 30 sold | — | — |
+| HONOR SYSTEM — NEEDS BASED | $5 | FOR ANYONE SHORT ON FUNDS · LIMITED | 30 | 10 at a time, next every 40 sold at $25+ | — | — |
+| ACCESSIBILITY | $20 | THE SAME NIGHT, FOR A LITTLE LESS | 40 | 10 at a time, next every 30 sold at $25+ | — | — |
 | SUGGESTED | $25 | COVERS YOUR NIGHT | none | — | — | — |
 | BRING ONE MORE | $30 | EVERY 4 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 4 paid | 1 |
 | PAY IT FORWARD | $35 | EVERY 2 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 2 paid | 1 |
@@ -231,17 +231,25 @@ matching rows by name, never by position.
     chain like any other.
   - What a guest was promised is fixed when they open the card form, so
     editing the tier afterwards doesn't take it away from someone mid-payment.
-- **Waves.** `WAVES OF n · NEXT EVERY m SOLD` releases a limited tier a bit
-  at a time: n places open at the start, and n more each time another m
-  tickets are paid for across the whole event (every tier counts), up to the
-  limit. So a guest arriving late still finds a cheap ticket, instead of the
-  first hour taking them all. Leave both blank to open the whole limit at
-  once. The admin line under each tier shows what's open now, how much of
-  the limit is out and when the next wave lands.
-- **If the open number falls** (a refund or a revoked guest means fewer paid
-  tickets, so fewer waves or sponsored places), nobody who already holds or
-  paid for a place loses it. New guests just can't take one until the
-  number is back above what's taken.
+- **Waves.** `WAVES OF n · NEXT EVERY m SOLD AT $25+` releases a limited
+  tier a bit at a time: n places open at the start, and n more each time
+  another m tickets are paid for at full price or more, up to the limit. So a
+  guest arriving late still finds a cheap ticket, instead of the first hour
+  taking them all. Leave both blank to open the whole limit at once.
+  - **Only full-price tickets open waves.** "Full price" is the cheapest tier
+    with no limit — SUGGESTED, $25, with the suggested set — so $25, $30 and
+    $35 tickets count, and $5 and $20 ones don't: the cheap tiers open as the
+    room fills with people paying the full price, never with each other. (If
+    every tier has a limit there's no full price, and every ticket counts.)
+  - With the suggested set, the second and third $5 waves open at 40 and 80
+    tickets paid at $25 or more, and the $20 ones at 30, 60 and 90. A full
+    room has at least 130 of those, so every wave is out by then.
+  - The admin line under each tier shows what's open now, how much of the
+    limit is out, and how many full-price tickets the next wave needs.
+- **If the open number falls** (a refund or a revoked guest means fewer
+  paid full-price tickets, so fewer waves or sponsored places), nobody who
+  already holds or paid for a place loses it. New guests just can't take
+  one until the number is back above what's taken.
 - **Guests never see counts.** A limited tier says `LIMITED`. One with
   nothing open now that a later wave or sponsor can still add to says
   `MORE SOON` and can't be picked. `SOLD OUT` only appears when the full
