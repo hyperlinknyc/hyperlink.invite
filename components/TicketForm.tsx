@@ -32,6 +32,35 @@ function getStripe(): Promise<Stripe | null> {
   return stripePromise;
 }
 
+/**
+ * The desk's first request, started early.
+ *
+ * Opening the desk was a relay: the ticket card typed out, then the form
+ * mounted and asked our server for a payment, and only once that came back
+ * could Stripe build its fields. (Stripe's own script is not a leg of it:
+ * @stripe/stripe-js starts downloading it as soon as this file is imported.)
+ * The page calls this as the ticket card starts typing, so the request runs
+ * while the guest reads, and the desk takes the answer when it mounts instead
+ * of asking a second time.
+ */
+const early = new Map<string, ReturnType<typeof post>>();
+const earlyKey = (path: string, code: string) => `${path}|${code}`;
+
+export function warmTicketDesk(code: string, tiered: boolean): void {
+  if (!code || !process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) return;
+  const path = tiered ? '/api/ticket/tiers' : '/api/ticket/intent';
+  const key = earlyKey(path, code);
+  if (!early.has(key)) early.set(key, post(path, { code }));
+}
+
+/** The early answer to this request, used once; otherwise a fresh request. */
+function firstAsk(path: string, code: string): ReturnType<typeof post> {
+  const key = earlyKey(path, code);
+  const pending = early.get(key);
+  early.delete(key);
+  return pending ?? post(path, { code });
+}
+
 /** The tier a paid ticket was bought at, for the confirmation. */
 export type PaidTier = { name: string; price: number } | null;
 
@@ -306,7 +335,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
     }
 
     (async () => {
-      const r = await post('/api/ticket/intent', { code });
+      const r = await firstAsk('/api/ticket/intent', code);
       if (r?.result === 'paid') return onPaid();
       if (r?.result === 'ok' && r.clientSecret) {
         setAmount(Number(r.amount ?? 0));
@@ -462,8 +491,9 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
   );
 
   const load = useCallback(
-    async (land: 'start' | 'stay') => {
-      const r = await post('/api/ticket/tiers', { code });
+    async (land: 'start' | 'stay', first = false) => {
+      // Only the first load may use the early answer; a reload is for news.
+      const r = await (first ? firstAsk('/api/ticket/tiers', code) : post('/api/ticket/tiers', { code }));
       if (r?.result === 'paid') return onPaid();
       if (r?.result === 'ok' && Array.isArray(r.tiers)) {
         const list = r.tiers as Offer[];
@@ -484,7 +514,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
       fail('NO PUBLISHABLE KEY IN THIS BUILD — REDEPLOY');
       return;
     }
-    void load('start');
+    void load('start', true);
   }, [load, fail]);
 
   const slides = () =>

@@ -6,6 +6,7 @@
 type Row = Record<string, unknown>;
 type Stmt = string | [string, unknown[]];
 
+import { createHash } from 'node:crypto';
 import { DEFAULTS, WORLD_LIVE, WORLD_DEMO } from './defaults';
 import { CHAIN_PALETTE, CHAIN_RENAMED } from './config';
 
@@ -394,13 +395,57 @@ async function rawQuery(text: string, params: unknown[] = []): Promise<Row[]> {
   return (await db.query(text, params)).rows as Row[];
 }
 
+/**
+ * A fingerprint of SCHEMA exactly as this build would run it — the statements
+ * and the values bound into them (palette, renames, defaults) — so any change
+ * to what would run gives a new one.
+ */
+const SCHEMA_ID = createHash('sha256').update(JSON.stringify(SCHEMA)).digest('hex').slice(0, 16);
+
+/**
+ * Whether this exact SCHEMA has already been run against this database.
+ *
+ * Running it costs one round trip per statement — seventy-odd, one after the
+ * other — and a serverless instance runs it on its first request. Every route
+ * is its own function, so after a deploy or a few idle minutes the ticket desk
+ * was often the request that paid for all of it, while a guest watched
+ * OPENING THE TICKET DESK. Every statement is idempotent and only ever fills
+ * what is missing, so once a version has run, running it again changes
+ * nothing: one lookup stands in for the lot. A new SCHEMA (a deploy that
+ * changes it) has a new fingerprint and runs in full once.
+ *
+ * A database with no record table yet (first boot, or one wiped down to
+ * nothing) reads as not applied, which is the safe answer.
+ */
+async function schemaApplied(): Promise<boolean> {
+  try {
+    const rows = await rawQuery(`SELECT 1 FROM schema_applied WHERE id = $1`, [SCHEMA_ID]);
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function ensureSchema(): Promise<void> {
   if (!g.__hl_schema_ready) {
     g.__hl_schema_ready = (async () => {
+      if (await schemaApplied()) return;
       for (const stmt of SCHEMA) {
         if (typeof stmt === 'string') await rawQuery(stmt);
         else await rawQuery(stmt[0], stmt[1]);
       }
+      // Written only once every statement has gone through: a run that fails
+      // halfway records nothing, and the next instance runs it all again.
+      await rawQuery(
+        `CREATE TABLE IF NOT EXISTS schema_applied (
+           id TEXT PRIMARY KEY,
+           applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+         )`
+      );
+      await rawQuery(
+        `INSERT INTO schema_applied (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`,
+        [SCHEMA_ID]
+      );
     })().catch((e) => {
       g.__hl_schema_ready = undefined; // allow retry on next request
       throw e;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import TicketForm, { type Paid } from '@/components/TicketForm';
+import TicketForm, { type Paid, warmTicketDesk } from '@/components/TicketForm';
 import type { ChainColor } from '@/lib/config';
 import {
   BLANK,
@@ -140,6 +140,13 @@ export default function Home() {
       : c;
   };
   const ticketsOn = () => !!cfgNow().tickets;
+  /** Start the ticket desk loading while its card types: see warmTicketDesk.
+   *  The same test as the form's mount, so nothing is fetched for a desk
+   *  that is not going to open here. */
+  const warmDesk = () => {
+    const s = cfgNow();
+    if (s.ticketMode !== 'link') warmTicketDesk(codeRef.current, !!s.ticketTiers);
+  };
   // The strip is for a first pass only; a returning guest never sees it,
   // even when the steps they are dealt carry on from where they left off.
   const goStep = (key: StepKey) =>
@@ -709,6 +716,7 @@ export default function Home() {
       demoRef.current = !!res.demo;
       setDemoWorld(!!res.demo);
       addressAfterPayRef.current = true;
+      warmDesk();
       await showCard(unpaidTicketLines(cfgNow()));
       setPhase('ticket');
       return;
@@ -1831,6 +1839,9 @@ export default function Home() {
       // The board waits for the Done card; the ticket card is about paying.
       closingBoardRef.current = board;
       goStep('ticket');
+      // The desk's request and Stripe's script start now, while this card
+      // types; the form itself still mounts only once the card is up.
+      warmDesk();
       await showCard([...lead, ...ticketLines(cfgNow())]);
       // After the card is up, not before: the form lives inside the card, and
       // mounting it on the card that is leaving would start it twice.
