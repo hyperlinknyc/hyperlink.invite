@@ -729,7 +729,12 @@ export function instagramLink(cfg: Settings): Line[] {
 /** The calendar link, offered only when there is a real datetime behind it. */
 export function calendarLink(cfg: Settings): Line[] {
   return cfg.hasCalendar
-    ? [{ spans: [{ t: '>> ADD TO CALENDAR <<', href: '/api/ical', cls: 'cta' }] }]
+    ? [
+        // Guests read past a bare button and tapped on; the instruction sits
+        // right above it, as it does for Instagram.
+        L('SAVE THE DATE: TAP THE GREEN LINK', 'next'),
+        { spans: [{ t: '>> ADD TO CALENDAR <<', href: '/api/ical', cls: 'cta' }] },
+      ]
     : [];
 }
 

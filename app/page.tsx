@@ -1843,7 +1843,9 @@ export default function Home() {
     o: { lead?: Line[]; final?: boolean } = {}
   ): Promise<void> {
     const done = o.final ? finalDoneLines(cfg) : doneLines(cfg);
-    if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return;
+    // With a calendar link on the card, the way on asks whether it was used.
+    const label = cfg.hasCalendar ? `ADDED IT? ${TAP_WORD} TO CONTINUE` : undefined;
+    if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap', label }))) return;
     const animate = claimChainReveal();
     // The ▼ only appears once the label has typed, and the label waits for
     // the mark to settle — so this card cannot be left before the colour has

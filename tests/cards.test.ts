@@ -75,6 +75,8 @@ function lastStep(old: string[]): string[] {
   if (label >= 0) out.splice(label + 1, 0, 'ONE LAST STEP ›');
   const tap = out.indexOf('TAP THE GREEN LINK TO FOLLOW');
   if (tap >= 0) out[tap] = 'LAST STEP: TAP THE GREEN LINK';
+  const cal = out.indexOf('>> ADD TO CALENDAR <<');
+  if (cal >= 0) out.splice(cal, 0, 'SAVE THE DATE: TAP THE GREEN LINK');
   return [...out, 'SEE YOU IN THE DARK.'];
 }
 
@@ -227,8 +229,9 @@ const CARDS: [string, Line[], number][] = [
   ['invite, sending', [...C.sentLines('Jo', 1), ...C.inviteStep(named, 2)], BUDGET + 1],
   ['ticket, link', C.ticketLines(SETTINGS.link), BUDGET],
   ['ticket, paid', C.paidLines({ position: 7, email: 'sam@example.test' }), BUDGET],
-  // Known: the invitation board sits on top of this one, as agreed.
-  ['done', [...C.inviteSummary([{ ...named, shared: true }, { ...inv, slot: 2, invitedName: 'Ana', shared: true }]), ...C.doneLines(s)], BUDGET + 2],
+  // Known: the invitation board sits on top of this one, as agreed, and the
+  // calendar link has its instruction above it since guests skipped it.
+  ['done', [...C.inviteSummary([{ ...named, shared: true }, { ...inv, slot: 2, invitedName: 'Ana', shared: true }]), ...C.doneLines(s)], BUDGET + 3],
   ['final done', C.finalDoneLines(s), BUDGET],
   ['chain', C.signOff(CHAIN, false), BUDGET],
   // Known: one over. The goodbye closes this card now, so it is not
