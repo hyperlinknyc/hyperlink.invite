@@ -309,6 +309,38 @@ export function dollars(cents: number): string {
   })}`;
 }
 
+/** One line of the order summary above PAY. `note` is a dim second line. */
+export type OrderLine = { label: string; note?: string; amount: number };
+
+/**
+ * What the guest is about to pay for, line by line, for the summary between
+ * the card fields and PAY — the check a checkout gives you before the button,
+ * so nobody is charged for something they did not see.
+ *
+ * The total is the intent's own amount, the number Stripe will charge, and
+ * never a sum done here. The lines are shown only when they add up to it: a
+ * summary whose items disagree with its total is worse than none, so if the
+ * two ever drift apart the guest sees the total alone, which is the one figure
+ * that is certainly right.
+ */
+export function orderSummary(o: {
+  /** The tier's name, on a sliding scale. */
+  tier?: string | null;
+  /** Cents for the ticket itself. */
+  ticket: number;
+  /** Cents for the camera; 0 when it is not in the order. */
+  camera: number;
+  /** Cents on the intent: everything above, as Stripe will charge it. */
+  total: number;
+}): { lines: OrderLine[]; total: number } {
+  const lines: OrderLine[] = [
+    { label: 'TICKET', ...(o.tier ? { note: o.tier } : {}), amount: o.ticket },
+  ];
+  if (o.camera > 0) lines.push({ label: 'DISPOSABLE CAMERA', amount: o.camera });
+  const sum = lines.reduce((n, l) => n + l.amount, 0);
+  return { lines: o.ticket > 0 && sum === o.total ? lines : [], total: o.total };
+}
+
 /**
  * Which tier the carousel opens on.
  *

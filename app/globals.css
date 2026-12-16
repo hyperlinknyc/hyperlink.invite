@@ -1133,6 +1133,70 @@ a.cta:active {
   color: var(--dim);
 }
 
+/* The order, between the card fields and PAY. Plain rows under a dashed
+   rule, no box: it is a receipt to read, not another thing to tap, and a box
+   here would look like one. The total is the only green, the same figure as
+   the button under it. */
+.order {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--faint);
+  transition: opacity 0.15s;
+}
+.order.working {
+  opacity: 0.4;
+}
+.order-head {
+  margin-bottom: 10px;
+  font-size: 0.82em;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+.order-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  letter-spacing: 0.04em;
+}
+.order-row + .order-row {
+  margin-top: 8px;
+}
+.order-label {
+  min-width: 0;
+}
+.order-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.82em;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+.order-amount {
+  white-space: nowrap;
+}
+.order-total {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--faint);
+  font-weight: 700;
+}
+.order-total.alone {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.order-total .order-amount {
+  color: var(--green);
+}
+.order-to {
+  margin-top: 10px;
+  font-size: 0.82em;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
