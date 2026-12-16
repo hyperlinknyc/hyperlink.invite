@@ -106,8 +106,10 @@ function CameraAddon({
         </span>
         <span className="addon-price">{`+${dollars(addon.price)}`}</span>
       </span>
-      <span className="addon-blurb">PHONES GET SEALED AT THE DOOR.</span>
-      <span className="addon-blurb">SHOOT YOUR OWN NIGHT — YOURS TO KEEP.</span>
+      {/* House cameras go round for everyone, free. Said first, so nobody
+          buys this thinking it is the only way to take a photo. */}
+      <span className="addon-blurb">HOUSE CAMERAS ARE FREE ALL NIGHT.</span>
+      <span className="addon-blurb">THIS ONE GOES HOME WITH YOU.</span>
     </button>
   );
 }
