@@ -886,6 +886,28 @@ export function inviteSummary(invites: Invite[]): Line[] {
  * live invitations side by side turned the payoff into a choice.
  */
 /**
+ * Under the guest's own name prompt, once a name is typed. It goes on the
+ * door list as typed, and accepting cannot be taken back, so it is read back
+ * before anything is sent.
+ */
+export function nameConfirmLines(name: string): Line[] {
+  return [
+    BLANK,
+    L(`CONFIRM  ${name.toUpperCase()}`),
+    L('THIS GOES ON THE DOOR LIST,', 'dim'),
+    L('SO CHECK THE SPELLING.', 'dim'),
+    BLANK,
+    {
+      spans: [
+        { t: '[ CONFIRM ]', act: 'name-confirm', cls: 'cta' },
+        { t: '  OR ', cls: 'dim' },
+        { t: '[ RETYPE ]', act: 'name-retype', cls: 'btn2' },
+      ],
+    },
+  ];
+}
+
+/**
  * Under the naming prompt, once a name is typed. The name is the challenge
  * the invitee answers to get in, so it is read back before it is bound.
  */
