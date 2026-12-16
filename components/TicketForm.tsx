@@ -35,6 +35,13 @@ function getStripe(): Promise<Stripe | null> {
 /** The tier a paid ticket was bought at, for the confirmation. */
 export type PaidTier = { name: string; price: number } | null;
 
+/** What the guest came away with, for the confirmation card. */
+export type Paid = {
+  tier?: PaidTier;
+  /** The disposable camera, in cents, when one was bought with the ticket. */
+  camera?: number | null;
+};
+
 type Props = {
   code: string;
   /** Prefills Stripe's own address field, so nobody types it twice. */
@@ -42,9 +49,70 @@ type Props = {
   /** A sliding scale is on sale: the guest picks a tier before the card
    *  form opens, and is charged that tier's price. */
   tiered?: boolean;
-  onPaid: (tier?: PaidTier) => void;
+  onPaid: (paid?: Paid) => void;
   onMessage: (text: string) => void;
 };
+
+/**
+ * The disposable camera, as the card form offers it: its price, whether the
+ * charge includes it, and the way to change that. `toggle` asks the server to
+ * change the intent's amount and resolves true once it has.
+ */
+type Addon = {
+  price: number;
+  on: boolean;
+  toggle: (on: boolean) => Promise<boolean>;
+};
+
+/**
+ * The add-on, above the card fields: one line to tick, its price, and what it
+ * is. Unticked until the guest ticks it — a pre-ticked extra on a payment
+ * screen reads as a trick, and this flow cannot afford to look like one.
+ *
+ * Decided before the card is typed, but it can be changed after: the amount
+ * moves on the same intent and the form is told (fetchUpdates), so nothing
+ * typed is lost.
+ */
+function CameraAddon({
+  addon,
+  working,
+  disabled,
+  onFlip,
+}: {
+  addon: Addon;
+  working: boolean;
+  disabled: boolean;
+  onFlip: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={addon.on}
+      aria-busy={working}
+      disabled={disabled}
+      className={'addon' + (addon.on ? ' on' : '') + (working ? ' working' : '')}
+      onClick={(e) => {
+        e.stopPropagation();
+        onFlip();
+      }}
+    >
+      <span className="addon-top">
+        <span>
+          <span className="addon-box" aria-hidden>
+            {working ? '[·]' : addon.on ? '[■]' : '[ ]'}
+          </span>
+          {addon.on ? ' DISPOSABLE CAMERA ADDED' : ' ADD A DISPOSABLE CAMERA'}
+        </span>
+        <span className="addon-price">{`+${dollars(addon.price)}`}</span>
+      </span>
+      {/* House cameras go round for everyone, free. Said first, so nobody
+          buys this thinking it is the only way to take a photo. */}
+      <span className="addon-blurb">HOUSE CAMERAS ARE FREE ALL NIGHT.</span>
+      <span className="addon-blurb">THIS ONE GOES HOME WITH YOU.</span>
+    </button>
+  );
+}
 
 const APPEARANCE = {
   theme: 'night' as const,
@@ -85,13 +153,30 @@ function Inner({
   onPaid,
   onMessage,
   payLabel = '[ PAY ]',
-}: Omit<Props, 'onPaid' | 'tiered'> & { onPaid: () => void; payLabel?: string }) {
+  addon,
+}: Omit<Props, 'onPaid' | 'tiered'> & {
+  onPaid: () => void;
+  payLabel?: string;
+  addon?: Addon | null;
+}) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
+  /** The amount is being changed: paying now could charge the old one. */
+  const [working, setWorking] = useState(false);
+
+  async function flip() {
+    if (!addon || busy || working) return;
+    setWorking(true);
+    const ok = await addon.toggle(!addon.on);
+    // The intent's amount has moved; the form asks Stripe for it, so Apple
+    // Pay's sheet shows the new total and nothing typed is cleared.
+    if (ok && elements) await elements.fetchUpdates().catch(() => null);
+    setWorking(false);
+  }
 
   async function pay() {
-    if (!stripe || !elements || busy) return;
+    if (!stripe || !elements || busy || working) return;
     setBusy(true);
     // No redirect: the terminal is the confirmation screen, and sending a
     // guest to a Stripe return URL would drop them out of the flow at the one
@@ -126,6 +211,9 @@ function Inner({
 
   return (
     <div>
+      {addon && addon.price > 0 ? (
+        <CameraAddon addon={addon} working={working} disabled={busy} onFlip={flip} />
+      ) : null}
       <PaymentElement
         options={{
           layout: 'tabs',
@@ -143,20 +231,20 @@ function Inner({
       <button
         type="button"
         onClick={pay}
-        disabled={busy || !stripe}
+        disabled={busy || working || !stripe}
         style={{
           marginTop: 16,
           width: '100%',
           padding: '12px 0',
           background: 'transparent',
-          color: busy ? 'var(--dim)' : 'var(--green)',
+          color: busy || working ? 'var(--dim)' : 'var(--green)',
           border: '1px solid currentColor',
           font: 'inherit',
           letterSpacing: '0.08em',
           cursor: busy ? 'default' : 'pointer',
         }}
       >
-        {busy ? 'WORKING ...' : payLabel}
+        {busy ? 'WORKING ...' : working ? 'UPDATING THE TOTAL ...' : payLabel}
       </button>
     </div>
   );
@@ -196,6 +284,10 @@ export default function TicketForm(props: Props) {
 function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** The total on the intent, camera included, for the PAY button. */
+  const [amount, setAmount] = useState(0);
+  const [cameraPrice, setCameraPrice] = useState(0);
+  const [camera, setCamera] = useState(false);
   const asked = useRef(false);
 
   useEffect(() => {
@@ -217,6 +309,9 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
       const r = await post('/api/ticket/intent', { code });
       if (r?.result === 'paid') return onPaid();
       if (r?.result === 'ok' && r.clientSecret) {
+        setAmount(Number(r.amount ?? 0));
+        setCameraPrice(Number(r.cameraPrice ?? 0));
+        setCamera(!!r.camera);
         setClientSecret(String(r.clientSecret));
         return;
       }
@@ -229,6 +324,30 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   const options = useMemo(
     () => (clientSecret ? { clientSecret, appearance: APPEARANCE } : null),
     [clientSecret]
+  );
+
+  /** Tick or untick the camera: the same intent, a new amount. */
+  const toggle = useCallback(
+    async (on: boolean) => {
+      const r = await post('/api/ticket/intent', { code, camera: on });
+      if (r?.result === 'paid') {
+        onPaid();
+        return false;
+      }
+      if (r?.result === 'ok' && r.clientSecret) {
+        setAmount(Number(r.amount ?? 0));
+        setCamera(!!r.camera);
+        setCameraPrice(Number(r.cameraPrice ?? 0));
+        // Normally the same intent with a new amount. If Stripe would not
+        // change it, the server opened a new one: the form is keyed on the
+        // secret, so it rebuilds on that rather than paying a cancelled one.
+        setClientSecret(String(r.clientSecret));
+        return true;
+      }
+      onMessage(WHY[r?.result] ?? 'COULD NOT CHANGE THE TOTAL — TRY AGAIN');
+      return false;
+    },
+    [code, onPaid, onMessage]
   );
 
   // Never nothing. A blank space under "CARD DETAILS BELOW" is the one state
@@ -248,8 +367,15 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   }
 
   return (
-    <Elements stripe={getStripe()} options={options}>
-      <Inner code={code} email={email} onPaid={() => onPaid()} onMessage={onMessage} />
+    <Elements key={clientSecret} stripe={getStripe()} options={options}>
+      <Inner
+        code={code}
+        email={email}
+        payLabel={amount > 0 ? `[ PAY ${dollars(amount)} ]` : undefined}
+        addon={cameraPrice > 0 ? { price: cameraPrice, on: camera, toggle } : null}
+        onPaid={() => onPaid({ camera: camera ? cameraPrice : null })}
+        onMessage={onMessage}
+      />
     </Elements>
   );
 }
@@ -305,8 +431,15 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
   const [chosen, setChosen] = useState<{
     tier: Offer;
     clientSecret: string;
+    /** The total on the intent, camera included. */
     amount: number;
+    /** What the tier itself costs. */
+    ticketAmount: number;
+    cameraPrice: number;
   } | null>(null);
+  /** The camera is ticked. Kept across a change of tier, so going back to
+   *  pick a different ticket does not quietly drop it. */
+  const [camera, setCamera] = useState(false);
   /** The tier centred in the carousel. */
   const [at, setAt] = useState(0);
   /** Gone once they have moved it — by then they know it moves. */
@@ -436,13 +569,20 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
     // The lock-in gets its moment even on a fast connection: the flash is
     // the confirmation that this one, and not its neighbour, was taken.
     const [r] = await Promise.all([
-      post('/api/ticket/intent', { code, tierId: t.id }),
+      post('/api/ticket/intent', { code, tierId: t.id, camera }),
       reducedMotion() ? null : sleep(420),
     ]);
     setHolding(null);
     if (r?.result === 'paid') return onPaid();
     if (r?.result === 'ok' && r.clientSecret) {
-      setChosen({ tier: t, clientSecret: String(r.clientSecret), amount: Number(r.amount ?? t.price) });
+      setCamera(!!r.camera);
+      setChosen({
+        tier: t,
+        clientSecret: String(r.clientSecret),
+        amount: Number(r.amount ?? t.price),
+        ticketAmount: Number(r.ticketAmount ?? t.price),
+        cameraPrice: Number(r.cameraPrice ?? 0),
+      });
       return;
     }
     if (r?.result === 'soldout') {
@@ -453,9 +593,44 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
     setNote(WHY[r?.result] ?? 'THE TICKET DESK IS NOT ANSWERING');
   }
 
+  // On the secret alone: the camera changes the amount on the same intent,
+  // and rebuilding the options for that would rebuild the card form with it.
+  const chosenSecret = chosen?.clientSecret ?? null;
   const options = useMemo(
-    () => (chosen ? { clientSecret: chosen.clientSecret, appearance: APPEARANCE } : null),
-    [chosen]
+    () => (chosenSecret ? { clientSecret: chosenSecret, appearance: APPEARANCE } : null),
+    [chosenSecret]
+  );
+
+  /** Tick or untick the camera on the tier already chosen. */
+  const toggleCamera = useCallback(
+    async (on: boolean) => {
+      if (!chosen) return false;
+      const r = await post('/api/ticket/intent', { code, tierId: chosen.tier.id, camera: on });
+      if (r?.result === 'paid') {
+        onPaid();
+        return false;
+      }
+      if (r?.result === 'ok' && r.clientSecret) {
+        setCamera(!!r.camera);
+        // A new secret (Stripe would not change the old intent) rebuilds the
+        // form through its key; the same one leaves it as it is.
+        setChosen({
+          ...chosen,
+          clientSecret: String(r.clientSecret),
+          amount: Number(r.amount ?? chosen.amount),
+          ticketAmount: Number(r.ticketAmount ?? chosen.ticketAmount),
+          cameraPrice: Number(r.cameraPrice ?? 0),
+        });
+        return true;
+      }
+      if (r?.result === 'soldout') {
+        onMessage(`${chosen.tier.name} JUST RAN OUT — PICK ANOTHER`);
+        return false;
+      }
+      onMessage(WHY[r?.result] ?? 'COULD NOT CHANGE THE TOTAL — TRY AGAIN');
+      return false;
+    },
+    [code, chosen, onPaid, onMessage]
   );
 
   if (failed) {
@@ -475,7 +650,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
         <div className="tier picked" aria-live="polite">
           <span className="tier-top">
             <span className="tier-name">{t.name}</span>
-            <span className="tier-price">{dollars(chosen.amount)}</span>
+            <span className="tier-price">{dollars(chosen.ticketAmount)}</span>
           </span>
           {t.status === 'limited' && (
             <span className="tier-foot">{`HELD FOR YOU FOR ${holdMinutes} MIN`}</span>
@@ -496,14 +671,27 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
         >
           ‹ PICK A DIFFERENT TICKET
         </button>
-        {/* Keyed on the amount too: changing tier changes the same intent's
-            amount, and the form has to be built again to show it. */}
-        <Elements key={`${chosen.clientSecret}:${chosen.amount}`} stripe={getStripe()} options={options}>
+        {/* Keyed on the tier too: changing tier changes the same intent's
+            amount, and the form is built again for it. Not on the amount:
+            ticking the camera changes it as well, and that must not clear a
+            card the guest is halfway through typing — Inner tells the form
+            about the new amount instead. */}
+        <Elements key={`${chosen.clientSecret}:${t.id}`} stripe={getStripe()} options={options}>
           <Inner
             code={code}
             email={email}
             payLabel={`[ PAY ${dollars(chosen.amount)} ]`}
-            onPaid={() => onPaid({ name: t.name, price: chosen.amount })}
+            addon={
+              chosen.cameraPrice > 0
+                ? { price: chosen.cameraPrice, on: camera, toggle: toggleCamera }
+                : null
+            }
+            onPaid={() =>
+              onPaid({
+                tier: { name: t.name, price: chosen.ticketAmount },
+                camera: camera ? chosen.cameraPrice : null,
+              })
+            }
             onMessage={onMessage}
           />
         </Elements>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { markTicketPaid } from '@/lib/invites';
 import { stripe } from '@/lib/stripe';
+import { splitCharge } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,10 +34,13 @@ export async function POST(req: Request) {
     const intent = event.data.object as {
       id: string;
       amount?: number;
-      metadata?: { code?: string };
+      metadata?: Record<string, string>;
     };
     const code = intent.metadata?.code;
-    if (code) await markTicketPaid(code, intent.id, intent.amount ?? null);
+    // The camera, if one was bought on this charge, is split out of the
+    // amount so the ticket total stays the ticket's.
+    const paid = splitCharge(intent.amount, intent.metadata);
+    if (code) await markTicketPaid(code, intent.id, paid.ticket, paid.camera);
   }
 
   return NextResponse.json({ received: true });

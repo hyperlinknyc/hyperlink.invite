@@ -54,6 +54,8 @@ export async function GET(req: Request) {
       ticket: c.ticket_status,
       tier: c.ticket_tier_id != null ? tierName.get(c.ticket_tier_id) ?? '' : '',
       amount: c.ticket_amount,
+      // A disposable camera to hand them at the door, in cents; null for none.
+      camera: c.camera_amount,
     }));
 
   return NextResponse.json({

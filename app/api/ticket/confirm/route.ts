@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { ticketState, markTicketPaid } from '@/lib/invites';
 import { stripe } from '@/lib/stripe';
-import { hasStripeKeys } from '@/lib/tickets';
+import { hasStripeKeys, splitCharge } from '@/lib/tickets';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -34,8 +34,9 @@ export async function POST(req: Request) {
     .paymentIntents.retrieve(node.intentId)
     .catch(() => null);
   if (intent?.status === 'succeeded') {
-    await markTicketPaid(code, intent.id, intent.amount);
-    return NextResponse.json({ result: 'paid' });
+    const paid = splitCharge(intent.amount, intent.metadata);
+    await markTicketPaid(code, intent.id, paid.ticket, paid.camera);
+    return NextResponse.json({ result: 'paid', camera: paid.camera });
   }
   return NextResponse.json({ result: 'pending', status: intent?.status ?? null });
 }

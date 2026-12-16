@@ -992,6 +992,8 @@ export type CodeRow = {
   ticket_status: string;
   ticket_tier_id: number | null;
   ticket_amount: number | null;
+  /** The disposable camera bought with the ticket, in cents; null for none. */
+  camera_amount: number | null;
   declined_reason: string | null;
   created_at: string;
   decided_at: string | null;
@@ -1002,7 +1004,7 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
                       invited_name, depth, position, world,
                       invitee_phone, passphrase, sms_status, chain_color,
                       slot, email, instagram, ticket_status,
-                      ticket_tier_id, ticket_amount, declined_reason,
+                      ticket_tier_id, ticket_amount, camera_amount, declined_reason,
                       created_at::text, decided_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
@@ -1117,20 +1119,25 @@ export async function attachPaymentIntent(
 export async function markTicketPaid(
   code: string,
   intentId: string,
-  /** What Stripe actually charged, in cents. With tiers the price is the
-   *  guest's choice, so it is recorded rather than read off the settings. */
-  amount?: number | null
+  /** What the ticket itself cost, in cents. With tiers the price is the
+   *  guest's choice, so it is recorded rather than read off the settings.
+   *  The camera is not in this: splitCharge (lib/tickets.ts) takes it out. */
+  amount?: number | null,
+  /** The disposable camera bought on the same charge, in cents, if any. */
+  camera?: number | null
 ): Promise<boolean> {
+  const cam = Number.isFinite(camera) && Number(camera) > 0 ? Number(camera) : null;
   const rows = await q(
     `UPDATE codes
         SET ticket_status = 'paid',
             stripe_payment_intent = $2,
             ticket_amount = COALESCE($3, ticket_amount),
+            camera_amount = $4,
             paid_at = now(),
             node_expires_at = NULL
       WHERE code = $1 AND status = 'accepted' AND ticket_status <> 'paid'
       RETURNING id`,
-    [code, intentId, Number.isFinite(amount) ? Number(amount) : null]
+    [code, intentId, Number.isFinite(amount) ? Number(amount) : null, cam]
   );
   return rows.length > 0;
 }

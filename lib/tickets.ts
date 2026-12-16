@@ -98,3 +98,33 @@ export function ticketsOn(
 ): boolean {
   return ticketMode(ticketUrl, priceCents, world) !== 'off';
 }
+
+// ── The camera add-on ────────────────────────────────────────────────
+// A disposable camera bought on the same charge as the ticket. It rides on
+// the ticket's PaymentIntent rather than a second one, so the guest pays once
+// and Apple Pay shows one total. The intent's metadata says how much of the
+// amount was the camera, and that is the only place the split is written —
+// the webhook, the confirm route and the intent route all read it from the
+// intent Stripe hands back, never from the browser.
+
+/** The metadata key on the PaymentIntent: the camera's share, in cents. */
+export const CAMERA_META = 'camera';
+
+/**
+ * Split what Stripe charged into the ticket and the camera.
+ *
+ * Defensive on purpose: the metadata is a string someone could edit in the
+ * Stripe dashboard, so anything that is not a whole number of cents between
+ * zero and the amount itself reads as no camera, and the whole amount stays
+ * the ticket's — the venue's money math is never short-changed by a typo.
+ */
+export function splitCharge(
+  amount: number | null | undefined,
+  metadata: Record<string, string> | null | undefined
+): { ticket: number | null; camera: number | null } {
+  const total = Number.isFinite(amount) ? Number(amount) : null;
+  const raw = Number(metadata?.[CAMERA_META] ?? 0);
+  const camera =
+    total !== null && Number.isInteger(raw) && raw > 0 && raw <= total ? raw : null;
+  return { ticket: total === null ? null : total - (camera ?? 0), camera };
+}

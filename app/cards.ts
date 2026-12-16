@@ -1102,7 +1102,10 @@ export function paidLines(paid: {
   email?: string;
   /** The tier they chose, on a sliding scale. */
   tier?: { name: string; price: number } | null;
+  /** The disposable camera, in cents, if they added one. */
+  camera?: number | null;
 }): Line[] {
+  const camera = paid.camera && paid.camera > 0 ? paid.camera : 0;
   return [
     L('> PAYMENT CONFIRMED', 'dim'),
     BLANK,
@@ -1110,7 +1113,11 @@ export function paidLines(paid: {
       ? [L(`  NODE #${String(paid.position).padStart(3, '0')} · CONFIRMED`)]
       : []),
     ...(paid.tier ? [L(`  ${paid.tier.name} · ${dollars(paid.tier.price)}`, 'dim')] : []),
-    ...(paid.position || paid.tier ? [BLANK] : []),
+    ...(camera ? [L(`  + DISPOSABLE CAMERA · ${dollars(camera)}`, 'dim')] : []),
+    ...(paid.position || paid.tier || camera ? [BLANK] : []),
+    // Said here, the one moment they are certainly reading: where to collect
+    // it. The door list marks who bought one.
+    ...(camera ? [L('YOUR CAMERA IS WAITING AT THE DOOR.'), BLANK] : []),
     ...(paid.email
       ? [
           L(`CONFIRMATION SENT TO ${paid.email.toUpperCase()}`, 'dim'),

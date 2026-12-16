@@ -1073,6 +1073,66 @@ a.cta:active {
   color: var(--text);
 }
 
+/* The disposable camera, above the card fields. The same box as the tier
+   picked above it, so it reads as part of the order, not as an advert; dim
+   until ticked, green once it is in. */
+.addon {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 12px 12px 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px dashed #3a3a38;
+  border-radius: 8px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.addon:hover:not(:disabled) {
+  border-color: var(--dim);
+}
+.addon:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.addon.on {
+  border-style: solid;
+  border-color: var(--green);
+  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2);
+}
+.addon.working {
+  cursor: progress;
+}
+.addon:disabled {
+  cursor: default;
+}
+.addon-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  margin-bottom: 2px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.addon-box {
+  color: var(--dim);
+}
+.addon.on .addon-box,
+.addon-price {
+  color: var(--green);
+  white-space: nowrap;
+}
+.addon-blurb {
+  font-size: 0.82em;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

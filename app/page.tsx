@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import TicketForm from '@/components/TicketForm';
+import TicketForm, { type Paid } from '@/components/TicketForm';
 import type { ChainColor } from '@/lib/config';
 import {
   BLANK,
@@ -1847,10 +1847,10 @@ export default function Home() {
    * Guarded, because both the browser's confirmation and the webhook can
    * report it and the screen must only move on once. The phase drops to 'end'
    * first so the card form unmounts. The confirmation is the ticket card's
-   * own last state — what they paid for, and where the receipt went — and a
-   * tap moves on to the closing cards.
+   * own last state — what they paid for (the camera too, if they added one),
+   * and where the receipt went — and a tap moves on to the closing cards.
    */
-  async function onTicketPaid(tier?: { name: string; price: number } | null) {
+  async function onTicketPaid(paid?: Paid) {
     if (paidRef.current) return;
     paidRef.current = true;
     const sess = sessionRef.current;
@@ -1860,7 +1860,12 @@ export default function Home() {
     }
     setPhase('end');
     const ok = await showCard(
-      paidLines({ position: sess?.seat ?? sess?.position, email: sess?.email, tier }),
+      paidLines({
+        position: sess?.seat ?? sess?.position,
+        email: sess?.email,
+        tier: paid?.tier,
+        camera: paid?.camera,
+      }),
       { advance: 'tap', flash: false }
     );
     if (!ok) return;
