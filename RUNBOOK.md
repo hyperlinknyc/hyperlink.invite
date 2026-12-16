@@ -150,7 +150,7 @@ so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
 
 | tier | price | short line | limit | waves | sponsors | extra invites |
 |---|---|---|---|---|---|---|
-| HONOR SYSTEM — NEEDS BASED | $5 | FOR ANYONE SHORT ON FUNDS | 30 | 10 at a time, next every 40 sold | — | — |
+| HONOR SYSTEM — NEEDS BASED | $5 | FOR ANYONE SHORT ON FUNDS · LIMITED | 30 | 10 at a time, next every 40 sold | — | — |
 | ACCESSIBILITY | $20 | THE SAME NIGHT, FOR A LITTLE LESS | 40 | 10 at a time, next every 30 sold | — | — |
 | SUGGESTED | $25 | COVERS YOUR NIGHT | none | — | — | — |
 | BRING ONE MORE | $30 | EVERY 4 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 4 paid | 1 |
@@ -173,7 +173,10 @@ whole scale can be compared without tapping anything. Tapping a row picks it
 and opens its longer **description** in place of the short line;
 `CONTINUE WITH $N` goes on to the card form. Keep the short line to what the
 tier does, and leave extra invites out of both: the list adds `+1 INVITE`
-itself, and drops it once the room is full.
+itself, and drops it once the room is full. A limited tier says `LIMITED`
+at the end of its description once picked; on its closed row only if the
+short line says so (the preset does for $5, not for $20, whose line is too
+long for it).
 `[LOAD SUGGESTED]` over a saved set keeps each tier's sales with it,
 matching rows by name, never by position.
 

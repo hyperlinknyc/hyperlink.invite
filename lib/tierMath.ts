@@ -78,7 +78,10 @@ export const MIN_TIER_CENTS = 50;
 export const SUGGESTED_TIERS: TierDraft[] = [
   {
     name: 'HONOR SYSTEM — NEEDS BASED',
-    tagline: 'FOR ANYONE SHORT ON FUNDS',
+    // Said on the row, where the closed list shows it: the one tier people
+    // should think twice about taking. Every limited tier also says LIMITED
+    // in its description once picked, the $20 one included.
+    tagline: 'FOR ANYONE SHORT ON FUNDS · LIMITED',
     blurb:
       'DEEPLY DISCOUNTED. FOR BIPOC, QUEER AND TRANS PEOPLE, STUDENTS, UNDEREMPLOYED FOLKS AND ANYONE WITH LIMITED FUNDS. HONOR SYSTEM — PLEASE LEAVE THESE FOR THOSE WHO NEED THEM.',
     price: 500,
