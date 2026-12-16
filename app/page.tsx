@@ -68,6 +68,8 @@ import {
 const KEYBOARD_DELAY_MS = 1000;
 /** How long the Trace card holds before the invitation comes in. */
 const TRACE_MS = 1200;
+/** How long the chain card stays once its colour has landed. */
+const CHAIN_AUTO_MS = 2600;
 
 type Phase =
   | 'boot'
@@ -206,6 +208,10 @@ export default function Home() {
   const [banner, setBanner] = useState(false);
   /** Resolves the card that is waiting on a tap. */
   const tapRef = useRef<(() => void) | null>(null);
+  /** The card on screen takes a tap while it is still coming up as "next". */
+  const tapAheadRef = useRef(false);
+  /** That tap came. */
+  const earlyTapRef = useRef(false);
   /** Bumped by every card, so a card overtaken mid-transition stands down. */
   const cardSeqRef = useRef(0);
   const shownRef = useRef(false);
@@ -220,7 +226,7 @@ export default function Home() {
    * the one card that moves by itself). A newer card replacing this one
    * leaves the wait unresolved, which is what stands it down.
    */
-  function waitTap(ms?: number): Promise<void> {
+  function waitTap(ms?: number, show = !ms): Promise<void> {
     return new Promise<void>((resolve) => {
       let t: ReturnType<typeof setTimeout> | undefined;
       const go = () => {
@@ -232,7 +238,7 @@ export default function Home() {
       };
       tapRef.current = go;
       if (ms) t = setTimeout(go, ms);
-      else setMore(true);
+      if (show) setMore(true);
     });
   }
 
@@ -259,6 +265,11 @@ export default function Home() {
     /** What dragging this card does, in place of moving on. */
     swipe?: Swipe;
     back?: () => void;
+    /** With 'tap': also move on by itself this long after the card is up. */
+    autoMs?: number;
+    /** A tap while the card is still coming up counts as moving on, not
+     *  only as "show it all" — for a card whose wait is not typing. */
+    tapAhead?: boolean;
     /** Called once the copy is on screen, before any wait for a tap. */
     onShown?: () => void;
   };
@@ -286,6 +297,8 @@ export default function Home() {
   async function showCard(lines: Line[], o: CardOpts = {}): Promise<boolean> {
     const me = ++cardSeqRef.current;
     const stale = () => cardSeqRef.current !== me;
+    tapAheadRef.current = !!o.tapAhead;
+    earlyTapRef.current = false;
     tapRef.current = null;
     setMore(false);
     setBackFn(null);
@@ -339,18 +352,24 @@ export default function Home() {
     // which is the one place the swipe is meant to be noticed.
     if (o.swipe) armSwipe(o.swipe);
     else if (o.advance) {
-      const back = o.back;
+      // Either way moves on. A direction that meant "back" here read as the
+      // opposite of what the decision cards teach (right is yes), and guests
+      // threw cards the wrong way; going back is the [ ‹ BACK ] control.
       armSwipe({
         left: () => advanceBy('left'),
-        right: back ? () => back() : undefined,
+        right: () => advanceBy('right'),
       });
     }
     o.onShown?.();
 
-    if (o.advance) {
-      await waitTap(o.advance === 'auto' ? TRACE_MS : undefined);
+    if (o.advance && !(o.tapAhead && earlyTapRef.current)) {
+      await waitTap(
+        o.advance === 'auto' ? TRACE_MS : o.autoMs,
+        o.advance === 'tap'
+      );
       if (stale()) return false;
     }
+    tapAheadRef.current = false;
     return true;
   }
 
@@ -1823,7 +1842,17 @@ export default function Home() {
     // The ▼ only appears once the label has typed, and the label waits for
     // the mark to settle — so this card cannot be left before the colour has
     // been seen.
-    if (!(await showCard(signOff(sessionRef.current?.chain, animate), { advance: 'tap' }))) {
+    // It reads like an ending, and nothing can be tapped while the colour
+    // travels, so guests took it for one and left before Instagram. It now
+    // moves on by itself a beat after the colour lands, and a tap during the
+    // change is taken as "next" rather than swallowed.
+    if (
+      !(await showCard(signOff(sessionRef.current?.chain, animate), {
+        advance: 'tap',
+        autoMs: CHAIN_AUTO_MS,
+        tapAhead: true,
+      }))
+    ) {
       return;
     }
     await showCard(instagramLines(cfg));
@@ -1990,6 +2019,18 @@ export default function Home() {
         // prompts and between cards; typing is ignored while the terminal is
         // busy. Passed separately so it sits outside the card, which fades
         // and remounts.
+        //
+        // In a form so the keyboard's own Go key submits it. A bare keydown
+        // for Enter is not reliably sent by iOS keyboards, and a guest who
+        // presses Go and sees nothing happen assumes the page is broken.
+        <form
+          className="ghost-form"
+          action="#"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (awaiting) submit(input);
+          }}
+        >
         <input
           ref={inputRef}
           className="ghost"
@@ -1997,9 +2038,6 @@ export default function Home() {
           onChange={(e) => {
             if (!awaiting) return;
             setInput(freeText ? e.target.value : e.target.value.toUpperCase());
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && awaiting) submit(input);
           }}
           type={inputType}
           // 'none' keeps focus without a keyboard. It flips to the real mode
@@ -2032,11 +2070,13 @@ export default function Home() {
           enterKeyHint="go"
           aria-label={phase}
         />
+        </form>
       }
       onTap={() => {
         // Still typing: the first tap shows the whole card.
         if (busy) {
           skip();
+          if (tapAheadRef.current) earlyTapRef.current = true;
           return;
         }
         // Finished and waiting: the next tap moves on. Focus is taken back

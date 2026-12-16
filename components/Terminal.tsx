@@ -293,6 +293,7 @@ export function Screen({
   swipe?: Swipe | null;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
+  const enterAtRef = useRef(0);
 
   // ── scrolling ──────────────────────────────────────────────────────
   // Each card opens at the top; the only time the view moves on its own is
@@ -547,18 +548,24 @@ export function Screen({
                 <span className="cursor" />
                 {onSubmit && (
                   <span
-                    className="act"
+                    className="act enter-btn"
                     role="button"
-                    tabIndex={0}
                     // pointerdown + preventDefault keeps focus on the hidden input,
-                    // so the keyboard does not flap shut on every tap.
+                    // so the keyboard does not flap shut on every tap. The click
+                    // is the fallback for a browser that drops the pointerdown;
+                    // whichever comes first sends it, once.
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      enterAtRef.current = Date.now();
                       onSubmit();
                     }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (Date.now() - enterAtRef.current > 800) onSubmit();
+                    }}
                   >
-                    {'  [ENTER]'}
+                    ENTER ↵
                   </span>
                 )}
               </div>
@@ -578,19 +585,12 @@ export function Screen({
                   swipe.hint
                 ) : (
                   <>
-                    {swipeable && (
-                      <span className="more-arrow left" aria-hidden="true">
-                        ‹
-                      </span>
-                    )}
                     <span className="more-label">
                       {swipeable ? `${TAP_WORD} OR ${SWIPE_WORD} TO CONTINUE` : `${TAP_WORD} TO CONTINUE`}
                     </span>
-                    {!swipeable && (
-                      <span className="more-arrow" aria-hidden="true">
-                        ›
-                      </span>
-                    )}
+                    <span className="more-arrow" aria-hidden="true">
+                      ›
+                    </span>
                   </>
                 )}
               </div>
