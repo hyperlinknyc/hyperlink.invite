@@ -49,8 +49,8 @@ whole group wears one wristband.
 
 ### What a guest sees of their chain
 
-On a first visit, a bar under the step counter, above the cards, shows the
-guest's chain: `··· RYAN · KERA · YOU · ? · ?`.
+On a first visit, a bar just above the card shows the guest's chain:
+`··· RYAN · KERA · YOU · ? · ?`.
 
 - **Above them:** the two nearest people, by first name and number (`#4`).
   Anyone further up is `···`. The first name is the one their inviter typed

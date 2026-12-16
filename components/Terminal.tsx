@@ -37,9 +37,9 @@ function useSecondsLeft(deadline: number | null): number | null {
 }
 
 /**
- * The chain, pinned under the steps, above the card: the people above the
- * guest by first name, the guest, and the people they get to bring — who
- * fill in as they are named. The guest's own link carries the time their code has left
+ * The chain, just above the card: the people above the guest by first name,
+ * the guest, and the people they get to bring — who fill in as they are
+ * named. The guest's own link carries the time their code has left
  * until they accept, and their number after.
  *
  * Off-white and grey until the chain's colour is revealed on the last cards,
@@ -513,7 +513,6 @@ export function Screen({
       }}
     >
       {progress && <ProgressStrip {...progress} />}
-      {progress && chain && <ChainBarView bar={chain} />}
       {banner && banner.length > 0 && (
         <div className="banner">
           {banner.map((line, i) => (
@@ -522,6 +521,8 @@ export function Screen({
         </div>
       )}
       <div className="log" ref={logRef}>
+        {/* Just above the card and centred with it, so the two read as one. */}
+        {progress && chain && <ChainBarView bar={chain} />}
         {/* Nothing until the first card: an empty card is a bare outlined
             bar, and it showed for a beat before the invitation screen. */}
         {cardId > 0 && (

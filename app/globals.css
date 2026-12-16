@@ -79,11 +79,6 @@ a {
   background: radial-gradient(ellipse 80% 55% at 50% 45%, rgba(62, 230, 62, 0.07), transparent 70%),
     var(--bg);
 }
-/* Under the chain the card sits higher up the screen; the bloom follows it. */
-.crt:has(.chainbar) {
-  background: radial-gradient(ellipse 80% 45% at 50% 34%, rgba(62, 230, 62, 0.07), transparent 70%),
-    var(--bg);
-}
 
 .crt::before {
   /* scanlines */
@@ -169,7 +164,7 @@ a {
   justify-content: space-between;
 }
 
-/* ── the chain, pinned under the steps, above the card ───────────
+/* ── the chain, just above the card ──────────────────────────────
    Off-white and grey on purpose until the chain's colour is revealed on the
    last cards: green here would read as a colour, and the brand green is one
    of the chains. Each link draws half of the line to each neighbour, so the
@@ -178,8 +173,11 @@ a {
 .chainbar {
   flex: none;
   width: min(100%, calc(42ch + 30px));
-  margin: 0 auto;
-  padding: 14px 6px 0;
+  /* The top margin and the card's bottom one share the free space, so the
+     chain and the card are centred together, and the card sits where it
+     would alone. */
+  margin: auto auto 0;
+  padding: 0 6px;
   /* The strip's size, so 42ch is the same width as the strip above; the
      rows inside are a step smaller. */
   font-size: 0.78em;
@@ -253,12 +251,6 @@ a {
 }
 .chainbar:not(.timed) .cb-top {
   display: none;
-}
-/* The timer's row, kept as space under the bar once it goes: the bar stays
-   the same height, so the card under it does not jump up on accept. The row
-   is 1.35em at the rows' 0.9em, plus the 3px gap under it. */
-.chainbar:not(.timed) {
-  padding-bottom: calc(1.215em + 3px);
 }
 .cb-clock {
   flex: none;
@@ -695,15 +687,8 @@ a.cta:active {
   margin: auto;
   flex: none;
 }
-/* Under the chain, the card hangs a set step below it instead of floating
-   in the middle: every card starts on the same line, so the chain and the
-   card read as one column and the top edge holds still from card to card.
-   The strip above already clears the notch. */
-.chainbar ~ .log {
-  padding-top: 26px;
-}
-.chainbar ~ .log .deck {
-  margin-top: 0;
+.chainbar + .deck {
+  margin-top: 20px;
 }
 
 .card {
