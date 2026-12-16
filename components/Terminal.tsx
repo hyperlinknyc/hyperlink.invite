@@ -327,11 +327,40 @@ export function Screen({
 
   // Track the visual viewport so the terminal shrinks above the on-screen
   // keyboard instead of hiding the prompt behind it.
+  //
+  // And follow it when iOS slides it down the page. Focusing a field the
+  // keyboard is about to cover — the card number inside Stripe's frame, which
+  // this page cannot move — makes iOS slide the visible area down to show it.
+  // The screen is fixed to the top of the page, so it stayed behind: the guest
+  // saw the screen's bottom edge, then black where the card field was. Now the
+  // screen moves down with the slide (--vvt), and the log scrolls on by the
+  // same amount, so the field stays exactly where iOS put it on the glass —
+  // in view, above the keyboard — with the screen around it. When the
+  // keyboard goes, both come back.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
+    /** How far the screen has been moved down to follow the slide. */
+    let shift = 0;
+    /** Log scroll still to apply: the log may lack room until it shrinks. */
+    let owed = 0;
     const sync = () => {
       document.documentElement.style.setProperty('--vvh', `${vv.height}px`);
+      // A pinch-zoom also moves the visible area; that one is the guest's own.
+      const next = Math.abs(vv.scale - 1) > 0.01 ? 0 : Math.max(0, Math.round(vv.offsetTop));
+      if (next !== shift) {
+        document.documentElement.style.setProperty('--vvt', `${next}px`);
+        owed += next - shift;
+        shift = next;
+      }
+      const el = logRef.current;
+      if (owed && el) {
+        const before = el.scrollTop;
+        el.scrollTop = before + owed;
+        owed -= el.scrollTop - before;
+      }
+      // Back at the top: nothing left to make up, whatever could not be.
+      if (shift === 0) owed = 0;
       showInput();
     };
     sync();
@@ -341,6 +370,7 @@ export function Screen({
       vv.removeEventListener('resize', sync);
       vv.removeEventListener('scroll', sync);
       document.documentElement.style.removeProperty('--vvh');
+      document.documentElement.style.removeProperty('--vvt');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
