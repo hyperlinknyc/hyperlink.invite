@@ -9,6 +9,7 @@ import {
   INVITES_PER_GUEST,
   CODE_TTL_HOURS,
   NODE_TTL_HOURS,
+  CHAIN_PALETTE,
 } from '../lib/config';
 import {
   acceptInvite,
@@ -26,6 +27,8 @@ import {
   markTicketPaid,
   addressFor,
   mintSeedCode,
+  mintSeedCodes,
+  MAX_SEEDS_PER_MINT,
 } from '../lib/invites';
 import {
   reset,
@@ -734,3 +737,125 @@ test('a live key sells to both worlds', async () => {
     process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = savedPub;
   }
 });
+
+// ── seed batches and colour groups ───────────────────────────────────
+
+/** Narrow a mint result, failing loudly on a refusal. */
+function minted(res: Awaited<ReturnType<typeof mintSeedCodes>>) {
+  if (!res.ok) throw new Error(`mintSeedCodes refused: ${res.reason}`);
+  return res;
+}
+
+test('a batch of seeds shares one colour and each starts its own chain', async () => {
+  await reset(40);
+  const { codes, color } = minted(await mintSeedCodes(WORLD_LIVE, 3, { color: 'PINK' }));
+  assert.equal(color, 'PINK');
+  assert.equal(new Set(codes).size, 3);
+
+  const rows = await q(
+    `SELECT code, issuer_id, depth, chain_color, status FROM codes
+     WHERE world = $1 ORDER BY id`,
+    [WORLD_LIVE]
+  );
+  // In the order minted, so the tree lists them that way.
+  assert.deepEqual(rows.map((r) => r.code), codes);
+  for (const r of rows) {
+    assert.equal(r.issuer_id, null);
+    assert.equal(Number(r.depth), 0);
+    assert.equal(r.chain_color, 'PINK');
+    assert.equal(r.status, 'unused');
+  }
+});
+
+test('unasked, a whole batch takes the next unused colour', async () => {
+  await reset(40);
+  const a = minted(await mintSeedCodes(WORLD_LIVE, 2));
+  const b = minted(await mintSeedCodes(WORLD_LIVE, 3));
+  assert.equal(a.color, CHAIN_PALETTE[0].name);
+  // The first batch holds its colour as a group; the next starts a new one.
+  assert.equal(b.color, CHAIN_PALETTE[1].name);
+  const per = await q(
+    `SELECT chain_color, COUNT(*)::int AS n FROM codes
+     WHERE world = $1 GROUP BY chain_color ORDER BY chain_color`,
+    [WORLD_LIVE]
+  );
+  assert.deepEqual(
+    Object.fromEntries(per.map((r) => [r.chain_color, Number(r.n)])),
+    { [a.color]: 2, [b.color]: 3 }
+  );
+});
+
+test('adding seeds to a colour that has a group is deliberate', async () => {
+  await reset(40);
+  minted(await mintSeedCodes(WORLD_LIVE, 1, { color: 'BLUE' }));
+
+  // Named but not confirmed: refused, and nothing is minted.
+  assert.deepEqual(await mintSeedCodes(WORLD_LIVE, 2, { color: 'BLUE' }), {
+    ok: false,
+    reason: 'taken',
+  });
+  assert.equal(await seedCount('BLUE'), 1);
+
+  const more = minted(
+    await mintSeedCodes(WORLD_LIVE, 2, { color: 'BLUE', allowDuplicate: true })
+  );
+  assert.equal(more.color, 'BLUE');
+  assert.equal(await seedCount('BLUE'), 3);
+});
+
+test('a guest from any seed in a group hands out its colour', async () => {
+  await reset(40);
+  const first = minted(await mintSeedCodes(WORLD_LIVE, 1, { color: 'VIOLET' }));
+  const later = minted(
+    await mintSeedCodes(WORLD_LIVE, 2, { color: 'VIOLET', allowDuplicate: true })
+  );
+  for (const code of [first.codes[0], later.codes[1]]) {
+    await accept(code, 'GROUP GUEST');
+    const kids = await q(
+      `SELECT c.chain_color FROM codes c JOIN codes p ON c.issuer_id = p.id
+       WHERE p.code = $1`,
+      [code]
+    );
+    assert.equal(kids.length, INVITES_PER_GUEST);
+    assert.ok(kids.every((k) => k.chain_color === 'VIOLET'));
+  }
+});
+
+test('a refused batch mints nothing', async () => {
+  await reset(40);
+  assert.deepEqual(await mintSeedCodes(WORLD_LIVE, 3, { color: 'ORANGE' }), {
+    ok: false,
+    reason: 'badcolor',
+  });
+  for (const p of CHAIN_PALETTE) minted(await mintSeedCodes(WORLD_LIVE, 1, { color: p.name }));
+  // Every colour has a group, and none was picked.
+  assert.deepEqual(await mintSeedCodes(WORLD_LIVE, 4), { ok: false, reason: 'exhausted' });
+  const rows = await q(`SELECT COUNT(*)::int AS n FROM codes WHERE world = $1`, [
+    WORLD_LIVE,
+  ]);
+  assert.equal(Number(rows[0].n), CHAIN_PALETTE.length);
+});
+
+test('a batch is clamped to 1..MAX_SEEDS_PER_MINT', async () => {
+  await reset(40);
+  const big = minted(await mintSeedCodes(WORLD_LIVE, 500, { color: 'WHITE' }));
+  assert.equal(big.codes.length, MAX_SEEDS_PER_MINT);
+  const none = minted(
+    await mintSeedCodes(WORLD_LIVE, 0, { color: 'WHITE', allowDuplicate: true })
+  );
+  assert.equal(none.codes.length, 1);
+  // The one-seed call still works and still asks before joining a group.
+  assert.deepEqual(await mintSeedCode(WORLD_LIVE, { color: 'WHITE' }), {
+    ok: false,
+    reason: 'taken',
+  });
+});
+
+async function seedCount(color: string): Promise<number> {
+  const rows = await q(
+    `SELECT COUNT(*)::int AS n FROM codes
+     WHERE world = $1 AND issuer_id IS NULL AND chain_color = $2`,
+    [WORLD_LIVE, color]
+  );
+  return Number(rows[0].n);
+}

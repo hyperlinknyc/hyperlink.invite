@@ -11,10 +11,26 @@ The password is in your password manager — it is not in this repo.
 ## Before you send anything
 
 1. Open `/admin`, log in.
-2. Tap `[+ MINT SEED CODE]` 5–7 times. These are your root invites.
-3. Send each seed code (or the link `hyperlink.nyc/?c=CODE`) to one
+2. Pick a **SEED COLOR**, set **HOW MANY**, and tap `[+ MINT …]`. Every seed
+   from one press gets that colour. These are your root invites.
+3. Tap `[COPY ALL N LINKS]` under **JUST MINTED** to copy every link, one
+   per line. Send each seed code (or the link `hyperlink.nyc/?c=CODE`) to one
    person each, by DM. One code per person — that's the whole game.
    Each of them gets **two** invitations once they accept.
+
+### Colour groups
+
+The colour is the wristband at the door, and everyone a seed brings in
+inherits it. Several seeds can share one colour: that is a group, and the
+whole group wears one wristband.
+
+- The picker shows `×n` next to a colour that already has n seeds. Picking it
+  turns the button into `[+ ADD n SEED CODES TO COLOR]`, and the line under
+  the picker shows how many seeds, guests and open codes that group has.
+- Left alone, the picker takes the next colour nobody holds, so a fresh
+  press starts a new group.
+- Once every colour has a group, nothing is minted until you pick one.
+- **WRISTBANDS** counts guests in per colour, across all of a group's seeds.
 
 ## While the chain grows
 

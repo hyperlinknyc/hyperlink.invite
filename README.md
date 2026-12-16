@@ -119,7 +119,9 @@ With neither set, nothing is sent and `/admin` → FREE SLOTS is the worklist.
 
 ## Seeding codes
 
-- **Admin UI (easiest):** log into `/admin`, tap `[+ MINT SEED CODE]`.
+- **Admin UI (easiest):** log into `/admin`, pick a **SEED COLOR**, set
+  **HOW MANY** (up to 20), tap `[+ MINT …]`. One press mints them all in that
+  colour; picking a colour that already has seeds adds to its group.
 - **CLI:** `npm run seed -- 6` (targets Neon if `DATABASE_URL` is set,
   otherwise the local DB — don't run the CLI locally while `npm run dev`
   is running; PGlite allows one process at a time).
