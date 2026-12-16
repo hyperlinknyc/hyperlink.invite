@@ -46,6 +46,9 @@ export const MIN_TIER_CENTS = 50;
  * a sale, and a $0 tier would put a ticket in the flow that Stripe cannot
  * charge.
  *
+ * Cheapest first. Guests see the list left to right in that order, like a
+ * number line or a price slider: paying more reads as moving forward.
+ *
  * Worst case for a full 200-person room with these caps — everyone not on a
  * capped tier paying the cheapest uncapped price, $25 — is $4,200 gross,
  * ~$4,018 after Stripe, and ~$1,834 to the organiser on a 50% split after
@@ -60,26 +63,13 @@ export const MIN_TIER_CENTS = 50;
  */
 export const SUGGESTED_TIERS: TierDraft[] = [
   {
-    name: 'MORE IS MORE',
-    blurb: '<3 EVERY 2 OF THESE OPENS ANOTHER $5 SPOT.',
-    price: 3500,
-    cap: null,
-    // Index 4: HONOR SYSTEM, below.
-    sponsors: 4,
-    sponsorEvery: 2,
-  },
-  {
-    name: 'SUSTAINABILITY',
+    name: 'HONOR SYSTEM — NEEDS BASED',
     blurb:
-      'PAYING MORE KEEPS THE NIGHT GOING — THE SPACE, THE ARTISTS, AND SOMEONE ELSE’S WAY IN.',
-    price: 3000,
-    cap: null,
-  },
-  {
-    name: 'SUGGESTED',
-    blurb: 'PAYING THE SUGGESTED AMOUNT HELPS US COVER COSTS.',
-    price: 2500,
-    cap: null,
+      'DEEPLY DISCOUNTED. FOR BIPOC, QUEER AND TRANS PEOPLE, STUDENTS, UNDEREMPLOYED FOLKS AND ANYONE WITH LIMITED FUNDS. HONOR SYSTEM — PLEASE LEAVE THESE FOR THOSE WHO NEED THEM.',
+    price: 500,
+    cap: 30,
+    releaseStep: 10,
+    releaseEvery: 40,
   },
   {
     name: 'ACCESSIBILITY',
@@ -90,13 +80,26 @@ export const SUGGESTED_TIERS: TierDraft[] = [
     releaseEvery: 30,
   },
   {
-    name: 'HONOR SYSTEM — NEEDS BASED',
+    name: 'SUGGESTED',
+    blurb: 'PAYING THE SUGGESTED AMOUNT HELPS US COVER COSTS.',
+    price: 2500,
+    cap: null,
+  },
+  {
+    name: 'SUSTAINABILITY',
     blurb:
-      'DEEPLY DISCOUNTED. FOR BIPOC, QUEER AND TRANS PEOPLE, STUDENTS, UNDEREMPLOYED FOLKS AND ANYONE WITH LIMITED FUNDS. HONOR SYSTEM — PLEASE LEAVE THESE FOR THOSE WHO NEED THEM.',
-    price: 500,
-    cap: 30,
-    releaseStep: 10,
-    releaseEvery: 40,
+      'PAYING MORE KEEPS THE NIGHT GOING — THE SPACE, THE ARTISTS, AND SOMEONE ELSE’S WAY IN.',
+    price: 3000,
+    cap: null,
+  },
+  {
+    name: 'MORE IS MORE',
+    blurb: '<3 EVERY 2 OF THESE OPENS ANOTHER $5 SPOT.',
+    price: 3500,
+    cap: null,
+    // Index 0: HONOR SYSTEM, at the top.
+    sponsors: 0,
+    sponsorEvery: 2,
   },
 ];
 

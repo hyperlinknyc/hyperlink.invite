@@ -147,15 +147,20 @@ so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
 
 | tier | price | limit | waves | sponsors |
 |---|---|---|---|---|
-| MORE IS MORE | $35 | none | — | +1 HONOR spot every 2 paid |
-| SUSTAINABILITY | $30 | none | — | — |
-| SUGGESTED | $25 | none | — | — |
-| ACCESSIBILITY | $20 | 40 | 10 at a time, next every 30 sold | — |
 | HONOR SYSTEM — NEEDS BASED | $5 | 30 | 10 at a time, next every 40 sold | — |
+| ACCESSIBILITY | $20 | 40 | 10 at a time, next every 30 sold | — |
+| SUGGESTED | $25 | none | — | — |
+| SUSTAINABILITY | $30 | none | — | — |
+| MORE IS MORE | $35 | none | — | +1 HONOR spot every 2 paid |
 
 Edit names, prices, descriptions and limits, reorder with `[↑] [↓]`, then
 `[SAVE TIERS]`. A blank limit means unlimited. Deleting every tier and
 saving goes back to the single TICKET $ price.
+
+Guests see the tiers in this order, left to right, so the suggested set
+runs cheapest on the left and $35 on the right, like a price slider.
+`[LOAD SUGGESTED]` over a saved set keeps each tier's sales with it,
+matching rows by name, never by position.
 
 - **Tiers need the card form** (Stripe keys set). In link mode the guest
   pays on someone else's page, which can't know which tier they chose, so

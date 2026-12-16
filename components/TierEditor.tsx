@@ -73,10 +73,20 @@ const savedRows = (tiers: Tier[]): Row[] =>
 /** A preset (sponsorship by index) as rows, keeping the keys and ids of the
  *  rows it lands on so loading it over saved tiers edits them in place. */
 function presetRows(list: TierDraft[], over: Row[]): Row[] {
-  const keys = list.map((_, i) => over[i]?.key ?? newKey());
+  // A row of the same name keeps its key and id, so its sales and holds stay
+  // with it. Matched by name and never by position: the preset's order need
+  // not be the saved order, and reusing ids by position would rename a sold
+  // $35 tier into the $5 one, sales and all.
+  const norm = (n: string) => n.trim().toUpperCase();
+  const free = [...over];
+  const match = list.map((t) => {
+    const i = free.findIndex((r) => norm(r.name) === norm(t.name));
+    return i < 0 ? undefined : free.splice(i, 1)[0];
+  });
+  const keys = match.map((r) => r?.key ?? newKey());
   return list.map((t, i) => ({
     key: keys[i],
-    ...(over[i]?.id ? { id: over[i].id } : {}),
+    ...(match[i]?.id ? { id: match[i]!.id } : {}),
     name: t.name,
     blurb: t.blurb,
     price: money(t.price),
