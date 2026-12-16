@@ -31,6 +31,8 @@ whole group wears one wristband.
   press starts a new group.
 - Once every colour has a group, nothing is minted until you pick one.
 - **WRISTBANDS** counts guests in per colour, across all of a group's seeds.
+- The **DEMO** section (`[SHOW]`) has the same picker, count and copy-all, for
+  trying a group out on demo codes. Demo groups never touch the real guest list.
 
 ## While the chain grows
 

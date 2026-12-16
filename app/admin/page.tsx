@@ -146,6 +146,22 @@ function colorGroups(codes: CodeRow[]) {
  *  (MAX_SEEDS_PER_MINT in lib/invites.ts, which the browser cannot import). */
 const MAX_BATCH = 20;
 
+type WorldKey = 'live' | 'demo';
+
+/** One world's seed minter. */
+type Minter = {
+  /** Colour for the next seeds. Null follows the next unused one. */
+  pick: string | null;
+  /** How many the next press mints, all in that one colour. */
+  count: number;
+  /** The seeds just minted, so their links can be copied in one go. */
+  batch: { codes: string[]; color: string } | null;
+  /** The last thing this minter has to say, shown beside it. */
+  note: string;
+};
+
+const FRESH_MINTER: Minter = { pick: null, count: 1, batch: null, note: '' };
+
 /** Colour as a CSS variable, so the press state of `.act` can still invert it. */
 const chip = (hex?: string) =>
   (hex ? { '--chip': hex } : undefined) as React.CSSProperties | undefined;
@@ -265,12 +281,14 @@ export default function Admin() {
   const [msg, setMsg] = useState('');
   const [draft, setDraft] = useState<Settings | null>(null);
   const [showDemo, setShowDemo] = useState(false);
-  // Colour for the next live seeds. Null follows the next unused one.
-  const [pick, setPick] = useState<string | null>(null);
-  // How many seeds the next press mints, all in that one colour.
-  const [count, setCount] = useState(1);
-  // The seeds just minted, so their links can be copied in one go.
-  const [batch, setBatch] = useState<{ codes: string[]; color: string } | null>(null);
+  // The seed minter, once per world: the live one up top, the demo one in
+  // the demo section. Each keeps its own colour, count and last batch.
+  const [minters, setMinters] = useState<Record<WorldKey, Minter>>({
+    live: FRESH_MINTER,
+    demo: FRESH_MINTER,
+  });
+  const setMinter = (w: WorldKey, patch: Partial<Minter>) =>
+    setMinters((m) => ({ ...m, [w]: { ...m[w], ...patch } }));
   // Roots folded shut, by code. Chains get long once the party fills.
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [handoff, setHandoff] = useState<{
@@ -332,46 +350,47 @@ export default function Admin() {
     state?.palette.find((p) => p.name === name)?.hex;
 
   /**
-   * Live seeds: `count` of them, all in the colour picked above, or all in
-   * the next unused one. Picking a colour that already has seeds adds these to
-   * its group — the pick is the decision, so nothing asks again. Once every
-   * colour has a group, nothing is minted until one is picked.
-   * Demo seeds: one at a time, always the next unused demo colour.
+   * Tell the admin something about one world's minter, where they are looking:
+   * the live one shares the message line under it, the demo one sits far
+   * down the page and keeps its own.
    */
-  async function generate(demo = false) {
-    const color = demo ? undefined : (pick ?? undefined);
-    const n = demo ? 1 : count;
+  const say = (w: WorldKey, text: string) =>
+    w === 'live' ? setMsg(text) : setMinter('demo', { note: text });
+
+  /**
+   * Seeds for one world: `count` of them, all in the colour picked, or all
+   * in the next unused one. Picking a colour that already has seeds adds these
+   * to its group — the pick is the decision, so nothing asks again. Once every
+   * colour has a group, nothing is minted until one is picked.
+   */
+  async function generate(w: WorldKey) {
+    const { pick, count } = minters[w];
+    const color = pick ?? undefined;
     const res = await post('/api/admin/generate', {
-      n,
-      demo,
+      n: count,
+      demo: w === 'demo',
       color,
       allowDuplicate: color != null,
     });
     if (res.ok) {
-      const codes: string[] = res.codes;
-      if (demo) {
-        setMsg(`MINTED DEMO CODE: ${codes[0]} · ${res.color}`);
-      } else {
-        setMsg('');
-        setBatch({ codes, color: res.color });
-        setPick(null);
-        setCount(1);
-      }
+      say(w, '');
+      setMinter(w, { batch: { codes: res.codes, color: res.color }, pick: null, count: 1 });
     } else if (res.error === 'exhausted') {
-      setMsg(
-        demo
-          ? 'NOT MINTED: EVERY COLOR IS ON A LIVE DEMO CHAIN. PURGE THE DEMO WORLD.'
-          : `NOT MINTED: ALL ${state?.palette.length ?? ''} COLORS HAVE A GROUP. ` +
-              'PICK ONE ABOVE TO ADD THESE SEEDS TO IT.'
+      say(
+        w,
+        `NOT MINTED: ALL ${state?.palette.length ?? ''} ${w === 'demo' ? 'DEMO ' : ''}` +
+          'COLORS HAVE A GROUP. PICK ONE ABOVE TO ADD TO IT' +
+          (w === 'demo' ? ', OR PURGE THE DEMO WORLD.' : '.')
       );
     } else {
-      setMsg(`MINT FAILED${res.error ? `: ${res.error}` : ''}`);
+      say(w, `MINT FAILED${res.error ? `: ${res.error}` : ''}`);
     }
     refresh();
   }
 
-  /** Every code from the last batch, one per line, ready to paste. */
-  async function copyBatch(asLinks: boolean) {
+  /** Every code from one world's last batch, one per line, ready to paste. */
+  async function copyBatch(w: WorldKey, asLinks: boolean) {
+    const batch = minters[w].batch;
     if (!batch) return;
     const text = batch.codes
       .map((code) => (asLinks ? `${window.location.origin}/?c=${code}` : code))
@@ -379,9 +398,9 @@ export default function Admin() {
     const what = `${batch.codes.length} ${asLinks ? 'LINK' : 'CODE'}${batch.codes.length === 1 ? '' : 'S'}`;
     try {
       await navigator.clipboard.writeText(text);
-      setMsg(`COPIED ${what}, ONE PER LINE.`);
+      say(w, `COPIED ${what}, ONE PER LINE.`);
     } catch {
-      setMsg(`CLIPBOARD REFUSED — ${text.replace(/\n/g, ' ')}`);
+      say(w, `CLIPBOARD REFUSED — ${text.replace(/\n/g, ' ')}`);
     }
   }
 
@@ -574,7 +593,10 @@ export default function Admin() {
   async function purgeDemo() {
     if (!window.confirm('Wipe ALL demo codes and reset the demo counter?')) return;
     const res = await post('/api/admin/demo-purge', {});
-    setMsg(`DEMO WORLD PURGED — ${res.removed} codes removed.`);
+    setMinters((m) => ({
+      ...m,
+      demo: { ...FRESH_MINTER, note: `DEMO WORLD PURGED — ${res.removed} CODES REMOVED.` },
+    }));
     refresh();
   }
 
@@ -607,7 +629,7 @@ export default function Admin() {
           `${res.guests} GUEST${res.guests === 1 ? '' : 'S'} REMOVED. ` +
           `THE ROOM IS EMPTY. MINT NEW SEEDS.`
       );
-      setPick(null);
+      setMinter('live', FRESH_MINTER);
       setFolded(new Set());
     } else {
       setMsg(`NOT PURGED${res.error ? `: ${res.error}` : ''}`);
@@ -928,17 +950,144 @@ export default function Admin() {
 
   const c = state?.counts;
   const d = state?.demoCounts;
-  const takenLive = new Set(state?.taken.live ?? []);
-  const nextFree = state?.palette.find((p) => !takenLive.has(p.name))?.name ?? null;
-  const chosen = pick ?? nextFree;
-  const groups = colorGroups(state?.codes ?? []);
-  const chosenGroup = chosen ? groups.get(chosen) : undefined;
-  const plural = count === 1 ? 'SEED CODE' : 'SEED CODES';
-  const mintLabel = !chosen
-    ? `[+ MINT ${count === 1 ? '' : `${count} `}${plural}]`
-    : chosenGroup
-      ? `[+ ADD ${count} ${plural} TO ${chosen}]`
-      : `[+ MINT ${count === 1 ? '' : `${count} `}${chosen} ${plural}]`;
+
+  /** Where one world's minter stands: the colour it will use and that colour's group. */
+  const minterView = (w: WorldKey) => {
+    const taken = new Set(state?.taken[w] ?? []);
+    const nextFree = state?.palette.find((p) => !taken.has(p.name))?.name ?? null;
+    const { pick, count } = minters[w];
+    const chosen = pick ?? nextFree;
+    const groups = colorGroups((w === 'demo' ? state?.demoCodes : state?.codes) ?? []);
+    return { nextFree, chosen, groups, group: chosen ? groups.get(chosen) : undefined, count };
+  };
+
+  const mintLabel = (w: WorldKey) => {
+    const { chosen, group, count } = minterView(w);
+    const kind = w === 'demo' ? 'DEMO' : 'SEED';
+    const what = `${kind} ${count === 1 ? 'CODE' : 'CODES'}`;
+    if (!chosen) return `[+ MINT ${count === 1 ? '' : `${count} `}${what}]`;
+    if (group) return `[+ ADD ${count} ${what} TO ${chosen}]`;
+    return `[+ MINT ${count === 1 ? '' : `${count} `}${chosen} ${what}]`;
+  };
+
+  /** Colour chips, the chosen group, and how many: the lines above a mint button. */
+  const seedPicker = (w: WorldKey) => {
+    if (!state) return null;
+    const { nextFree, chosen, groups, group, count } = minterView(w);
+    return (
+      <>
+        <div className="line">
+          <span className="dim">{w === 'demo' ? 'DEMO SEED COLOR ' : 'SEED COLOR '}</span>
+          {state.palette.map((p) => {
+            const seeds = groups.get(p.name)?.seeds ?? 0;
+            const label = `${chosen === p.name ? '■ ' : ''}${p.name}${seeds ? ` ×${seeds}` : ''}`;
+            return (
+              <React.Fragment key={p.name}>
+                <span
+                  className="act chip"
+                  style={{ ...chip(p.hex), opacity: chosen && chosen !== p.name ? 0.6 : 1 }}
+                  onClick={() => setMinter(w, { pick: p.name === nextFree ? null : p.name })}
+                >
+                  [{label}]
+                </span>{' '}
+              </React.Fragment>
+            );
+          })}
+        </div>
+        {w === 'live' && (
+          <div className="line dim">
+            ×n = seeds already in that color. Pick one of those to add more seeds
+            to its group: everyone they bring in wears the same wristband. Left
+            alone, it takes the next unused color.
+          </div>
+        )}
+        {group && chosen && (
+          <div className="line">
+            <span className="chip" style={chip(hexOf(chosen))}>
+              {chosen}
+            </span>{' '}
+            <span className="dim">
+              <span className="nw">
+                {group.seeds} SEED{group.seeds === 1 ? '' : 'S'}
+              </span>
+              {' · '}
+              <span className="nw">{group.accepted} IN</span>
+              {' · '}
+              <span className="nw">{group.open} OPEN</span>
+              {' — '}
+              NEW SEEDS JOIN THIS GROUP.
+            </span>
+          </div>
+        )}
+        {!chosen && (
+          <div className="line warn">
+            ALL {state.palette.length} {w === 'demo' ? 'DEMO ' : ''}COLORS HAVE A
+            GROUP. PICK ONE ABOVE TO ADD THESE SEEDS TO IT, OR NOTHING IS MINTED.
+          </div>
+        )}
+        <div className="line">
+          <span className="dim">HOW MANY </span>
+          <span className="nw">
+            <span
+              className={count > 1 ? 'act' : 'dim'}
+              onClick={() => setMinter(w, { count: Math.max(1, count - 1) })}
+            >
+              [−]
+            </span>{' '}
+            <span>{String(count).padStart(2, ' ')}</span>{' '}
+            <span
+              className={count < MAX_BATCH ? 'act' : 'dim'}
+              onClick={() => setMinter(w, { count: Math.min(MAX_BATCH, count + 1) })}
+            >
+              [+]
+            </span>
+          </span>
+        </div>
+      </>
+    );
+  };
+
+  /** The seeds one world just minted, with copy-all. */
+  const batchBlock = (w: WorldKey) => {
+    const batch = minters[w].batch;
+    if (!batch) return null;
+    const n = batch.codes.length;
+    return (
+      <div className="admin-block">
+        <div className="line">
+          <span className="dim">JUST MINTED </span>
+          <span className="chip nw" style={chip(hexOf(batch.color))}>
+            {n} {batch.color} {w === 'demo' ? 'DEMO ' : ''}SEED{n === 1 ? '' : 'S'}
+          </span>
+        </div>
+        <div className="line">
+          {batch.codes.map((code, i) => (
+            <React.Fragment key={code}>
+              {i > 0 && ' '}
+              <span className="nw">{code}</span>
+            </React.Fragment>
+          ))}
+        </div>
+        <div className="line">
+          <span className="act" onClick={() => copyBatch(w, true)}>
+            [COPY {n === 1 ? 'LINK' : `ALL ${n} LINKS`}]
+          </span>{' '}
+          <span className="act" onClick={() => copyBatch(w, false)}>
+            [COPY {n === 1 ? 'CODE' : `ALL ${n} CODES`}]
+          </span>{' '}
+          <span className="act" onClick={() => setMinter(w, { batch: null })}>
+            [DISMISS]
+          </span>
+        </div>
+        <div className="line dim">
+          {w === 'demo'
+            ? 'One per line. Open one on the main site to run the flow as a guest.'
+            : 'One per line, to paste into your notes. Each one is in the chain ' +
+              'below too, with [COPY LINK] and [AIM AT PHONE]. One seed per person.'}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="crt">
@@ -959,81 +1108,10 @@ export default function Admin() {
             </div>
           </div>
         )}
-        {state && (
-          <div className="admin-block">
-            <div className="line">
-              <span className="dim">SEED COLOR </span>
-              {state.palette.map((p) => {
-                const seeds = groups.get(p.name)?.seeds ?? 0;
-                const label = `${chosen === p.name ? '■ ' : ''}${p.name}${seeds ? ` ×${seeds}` : ''}`;
-                return (
-                  <React.Fragment key={p.name}>
-                    <span
-                      className="act chip"
-                      style={{
-                        ...chip(p.hex),
-                        opacity: chosen && chosen !== p.name ? 0.6 : 1,
-                      }}
-                      onClick={() => setPick(p.name === nextFree ? null : p.name)}
-                    >
-                      [{label}]
-                    </span>{' '}
-                  </React.Fragment>
-                );
-              })}
-            </div>
-            <div className="line dim">
-              ×n = seeds already in that color. Pick one of those to add more seeds
-              to its group: everyone they bring in wears the same wristband. Left
-              alone, it takes the next unused color.
-            </div>
-            {chosenGroup && chosen && (
-              <div className="line">
-                <span className="chip" style={chip(hexOf(chosen))}>
-                  {chosen}
-                </span>{' '}
-                <span className="dim">
-                  <span className="nw">
-                    {chosenGroup.seeds} SEED{chosenGroup.seeds === 1 ? '' : 'S'}
-                  </span>
-                  {' · '}
-                  <span className="nw">{chosenGroup.accepted} IN</span>
-                  {' · '}
-                  <span className="nw">{chosenGroup.open} OPEN</span>
-                  {' — '}
-                  NEW SEEDS JOIN THIS GROUP.
-                </span>
-              </div>
-            )}
-            {!chosen && (
-              <div className="line warn">
-                ALL {state.palette.length} COLORS HAVE A GROUP. PICK ONE ABOVE TO ADD
-                THESE SEEDS TO IT, OR NOTHING IS MINTED.
-              </div>
-            )}
-            <div className="line">
-              <span className="dim">HOW MANY </span>
-              <span className="nw">
-                <span
-                  className={count > 1 ? 'act' : 'dim'}
-                  onClick={() => setCount(Math.max(1, count - 1))}
-                >
-                  [−]
-                </span>{' '}
-                <span>{String(count).padStart(2, ' ')}</span>{' '}
-                <span
-                  className={count < MAX_BATCH ? 'act' : 'dim'}
-                  onClick={() => setCount(Math.min(MAX_BATCH, count + 1))}
-                >
-                  [+]
-                </span>
-              </span>
-            </div>
-          </div>
-        )}
+        {state && <div className="admin-block">{seedPicker('live')}</div>}
         <div className="admin-block">
-          <span className="act" onClick={() => generate(false)}>
-            {mintLabel}
+          <span className="act" onClick={() => generate('live')}>
+            {mintLabel('live')}
           </span>{' '}
           <span className="act" onClick={copyEmails}>
             [COPY DOOR LIST]
@@ -1048,39 +1126,7 @@ export default function Admin() {
             [REFRESH]
           </span>
         </div>
-        {batch && (
-          <div className="admin-block">
-            <div className="line">
-              <span className="dim">JUST MINTED </span>
-              <span className="chip nw" style={chip(hexOf(batch.color))}>
-                {batch.codes.length} {batch.color} SEED{batch.codes.length === 1 ? '' : 'S'}
-              </span>
-            </div>
-            <div className="line">
-              {batch.codes.map((code, i) => (
-                <React.Fragment key={code}>
-                  {i > 0 && ' '}
-                  <span className="nw">{code}</span>
-                </React.Fragment>
-              ))}
-            </div>
-            <div className="line">
-              <span className="act" onClick={() => copyBatch(true)}>
-                [COPY {batch.codes.length === 1 ? 'LINK' : `ALL ${batch.codes.length} LINKS`}]
-              </span>{' '}
-              <span className="act" onClick={() => copyBatch(false)}>
-                [COPY {batch.codes.length === 1 ? 'CODE' : `ALL ${batch.codes.length} CODES`}]
-              </span>{' '}
-              <span className="act" onClick={() => setBatch(null)}>
-                [DISMISS]
-              </span>
-            </div>
-            <div className="line dim">
-              One per line, to paste into your notes. Each one is in the chain below
-              too, with [COPY LINK] and [AIM AT PHONE]. One seed per person.
-            </div>
-          </div>
-        )}
+        {batchBlock('live')}
         {msg && <div className="line warn">{msg}</div>}
         {handoff?.link && (
           <div className="admin-block" ref={handoffRef}>
@@ -1301,14 +1347,17 @@ export default function Admin() {
                   />
                 </div>
               )}
+              {seedPicker('demo')}
               <div className="line">
-                <span className="act" onClick={() => generate(true)}>
-                  [+ MINT DEMO CODE]
+                <span className="act" onClick={() => generate('demo')}>
+                  {mintLabel('demo')}
                 </span>{' '}
                 <span className="act" onClick={purgeDemo}>
                   [PURGE DEMO WORLD]
                 </span>
               </div>
+              {batchBlock('demo')}
+              {minters.demo.note && <div className="line warn">{minters.demo.note}</div>}
               {state && state.demoCodes.length > 0 ? (
                 renderTree(state.demoCodes, true)
               ) : (
