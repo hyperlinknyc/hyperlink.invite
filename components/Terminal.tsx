@@ -199,43 +199,42 @@ function LineView({
   );
 }
 
-/** Moving further than this between press and release is a drag, not a tap. */
+/** Moving further than this between press and release is a scroll, not a tap. */
 const TAP_SLOP_PX = 10;
-/** How far a card must travel, or how fast, before letting go throws it. */
-const FLING_PX = 90;
-const FLING_VELOCITY = 0.6; // px per ms
-/** Sideways before it counts as a drag at all; vertical wins otherwise. */
-const DRAG_START_PX = 8;
-/** A decision card is never flicked: it must be carried this far, past the
- *  point where its stamp locks in, and let go there. Short of it, it comes
- *  back — so a stray flick while scrolling cannot answer for the guest. */
-const DECIDE_PX = 120;
+/** Held longer than this, a press is someone reading, not tapping. */
+const HOLD_MS = 250;
 
-export type SwipeDir = 'left' | 'right';
-/** What letting go of a card does, by direction. A direction left out snaps
- *  the card back. `stamps` are the words that rise on the card as it is
- *  dragged that way — the decision card's ACCEPT and DECLINE. */
-export type Swipe = {
-  /** Return false to keep the card where it is (it springs back) — for an
-   *  answer that changes the card rather than replacing it. */
-  left?: () => void | boolean;
-  right?: () => void | boolean;
-  stamps?: { left?: string; right?: string };
-  /** Shown under the card in place of the generic hint. */
-  hint?: string;
-  /** In place of "TAP OR SWIPE TO CONTINUE", keeping the arrow. */
-  label?: string;
-};
+/** Which way a card leaves: on to the next (left), back (right), or a fade. */
+export type ExitDir = 'left' | 'right' | 'fade';
 
-/** A phone is tapped and swiped; a computer is clicked and dragged. Read
- *  once: no device changes pointer mid-invitation. */
-const COARSE =
-  typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-export const TAP_WORD = COARSE ? 'TAP' : 'CLICK';
-export const SWIPE_WORD = COARSE ? 'SWIPE' : 'DRAG';
-
-/** The one-time swipe nudge has been shown on this page. */
-let nudgedOnce = false;
+/**
+ * Buttons that move between cards. pointerdown is kept from taking focus,
+ * so the hidden input keeps it and the next prompt can raise the keyboard
+ * without a tap of its own; the click does the work.
+ */
+function NavButton({
+  className,
+  onPress,
+  children,
+}: {
+  className: string;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={`nav-btn ${className}`}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onPress();
+      }}
+    >
+      {children}
+    </button>
+  );
+}
 
 export function Screen({
   done,
@@ -251,12 +250,13 @@ export function Screen({
   ghost,
   freeze = false,
   more = false,
+  onContinue,
+  continueLabel,
   onBack,
   leaving = null,
   arrive = 'glow',
   demo = false,
   banner,
-  swipe = null,
 }: {
   done: Line[];
   current: { line: Line; n: number } | null;
@@ -269,6 +269,8 @@ export function Screen({
   /** First-time path only. Null for returning guests and dead ends. */
   progress?: Progress | null;
   onAct?: (act: string) => void;
+  /** A tap on the card itself. While it is still typing, that shows the
+   *  whole card; moving on is the CONTINUE button's job. */
   onTap?: () => void;
   /** Tapped confirm. iOS numeric keypads have no return key, so a visible
    *  control is the only way to submit a phone number or the last-4 code. */
@@ -281,12 +283,16 @@ export function Screen({
   ghost?: React.ReactNode;
   /** Stop scrolling the view for the guest. Set while a form is on screen. */
   freeze?: boolean;
-  /** The card has finished and a tap moves on. */
+  /** The card has finished and is waiting: the CONTINUE button shows. */
   more?: boolean;
+  /** What the CONTINUE button does. */
+  onContinue?: () => void;
+  /** In place of CONTINUE on the button, keeping the arrow. */
+  continueLabel?: string;
   /** Present only on the cards that can go back. */
   onBack?: (() => void) | null;
   /** The card is on its way out, and which way. */
-  leaving?: SwipeDir | 'fade' | null;
+  leaving?: ExitDir | null;
   /** How the next card comes in: with the phosphor glow, or quietly (a
    *  change of state within one step, or a card already read). */
   arrive?: 'glow' | 'soft';
@@ -294,8 +300,6 @@ export function Screen({
   demo?: boolean;
   /** Lines pinned under the progress strip, outside the card. */
   banner?: Line[] | null;
-  /** The card can be thrown. Null on cards that take typing or a form. */
-  swipe?: Swipe | null;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
   const enterAtRef = useRef(0);
@@ -341,157 +345,38 @@ export function Screen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── the card in the hand ──────────────────────────────────────────
-  //
-  // A finger on the card can do three things: tap it (move on), hold it
-  // (reading, so nothing happens), or drag it sideways. Dragged far or fast
-  // enough it is thrown, as a dating app throws a face; short of that it
-  // springs back. Vertical movement is left to the browser, so a long card
-  // still scrolls.
+  // ── telling a tap from a scroll ───────────────────────────────────
+  // Cards used to be thrown like a dating-app deck. Guests never found the
+  // gesture, so every way on is a button now. A tap on the card is still
+  // read, but only to show the rest of a card that is typing; a press that
+  // moved (a scroll) or lingered (someone reading) is not a tap at all.
   const pressRef = useRef<{ x: number; y: number; at: number; id: number } | null>(null);
   const notTapRef = useRef(false);
-  const draggingRef = useRef(false);
-  const [dx, setDx] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const [thrown, setThrown] = useState<SwipeDir | null>(null);
-  const [peek, setPeek] = useState<SwipeDir | null>(null);
-  const HOLD_MS = 250;
-  const deciding = !!swipe?.stamps;
-  const armedRef = useRef(false);
-
-  // A new card starts in the middle, untouched.
-  useLayoutEffect(() => {
-    setDx(0);
-    setDragging(false);
-    setThrown(null);
-    setPeek(null);
-    draggingRef.current = false;
-    armedRef.current = false;
-  }, [cardId]);
-
-  // Before the guest answers, the decision card shows them which way is
-  // which: it leans right under its yes stamp, then left under its no, then
-  // settles. Once per card, after it has finished typing, and not at all for
-  // reduced motion (the coloured directions under the card still say it).
-  const peekedRef = useRef(-1);
-  const typed = current === null;
-  useEffect(() => {
-    if (!deciding || !typed || peekedRef.current === cardId) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    peekedRef.current = cardId;
-    const steps: [number, SwipeDir | null][] = [
-      [450, 'right'],
-      [1350, null],
-      [1750, 'left'],
-      [2650, null],
-    ];
-    const timers = steps.map(([ms, dir]) => window.setTimeout(() => setPeek(dir), ms));
-    return () => {
-      timers.forEach(clearTimeout);
-      setPeek(null);
-    };
-  }, [deciding, typed, cardId]);
-
-  // Guests tapped every reading card and never found the swipe. The first
-  // reading card that finishes typing leans over and back once, as if
-  // nudged, so the card reads as something that moves. Once per visit.
-  useEffect(() => {
-    if (deciding || !typed || !more || !swipe || nudgedOnce) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    nudgedOnce = true;
-    const timers = [
-      window.setTimeout(() => setPeek('right'), 500),
-      window.setTimeout(() => setPeek(null), 1150),
-    ];
-    return () => {
-      timers.forEach(clearTimeout);
-      setPeek(null);
-    };
-  }, [deciding, typed, more, swipe, cardId]);
 
   const startPress = (e: React.PointerEvent) => {
     pressRef.current = { x: e.clientX, y: e.clientY, at: Date.now(), id: e.pointerId };
     notTapRef.current = false;
-    draggingRef.current = false;
-    setPeek(null);
-  };
-  const movePress = (e: React.PointerEvent) => {
-    const p = pressRef.current;
-    if (!p || p.id !== e.pointerId || !swipe || thrown) return;
-    const mx = e.clientX - p.x;
-    const my = e.clientY - p.y;
-    if (!draggingRef.current) {
-      if (Math.abs(mx) < DRAG_START_PX || Math.abs(mx) < Math.abs(my) * 1.5) return;
-      draggingRef.current = true;
-      setDragging(true);
-    }
-    setDx(mx);
-    // The stamp locking in is felt as well as seen, where the phone can.
-    const armed = deciding && Math.abs(mx) >= DECIDE_PX && !!swipe[mx > 0 ? 'right' : 'left'];
-    if (armed && !armedRef.current) navigator.vibrate?.(12);
-    armedRef.current = armed;
   };
   const endPress = (e: React.PointerEvent) => {
     const p = pressRef.current;
-    if (!p) return;
+    if (!p || p.id !== e.pointerId) return;
     pressRef.current = null;
-    const mx = e.clientX - p.x;
-    const my = e.clientY - p.y;
-    const ms = Math.max(1, Date.now() - p.at);
-    notTapRef.current = ms > HOLD_MS || Math.hypot(mx, my) > TAP_SLOP_PX;
-    if (!draggingRef.current) return;
-    draggingRef.current = false;
-    setDragging(false);
-    const dir: SwipeDir = mx > 0 ? 'right' : 'left';
-    const act = swipe?.[dir];
-    armedRef.current = false;
-    const far = deciding
-      ? Math.abs(mx) >= DECIDE_PX
-      : Math.abs(mx) > FLING_PX || Math.abs(mx) / ms > FLING_VELOCITY;
-    if (act && far) {
-      setThrown(dir);
-      if (act() === false) {
-        setThrown(null);
-        setDx(0);
-      }
-    } else {
-      setDx(0);
-    }
+    const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+    notTapRef.current = Date.now() - p.at > HOLD_MS || moved > TAP_SLOP_PX;
   };
   const cancelPress = () => {
     // The browser took the gesture over (a scroll): it was not a tap.
     if (pressRef.current) notTapRef.current = true;
     pressRef.current = null;
-    if (draggingRef.current) {
-      draggingRef.current = false;
-      setDragging(false);
-      setDx(0);
-    }
-    armedRef.current = false;
   };
 
-  const out = thrown ?? (leaving === 'left' || leaving === 'right' ? leaving : null);
-  const transform = out
-    ? `translateX(${out === 'right' ? 130 : -130}vw) rotate(${out === 'right' ? 18 : -18}deg)`
-    : dx
-      ? `translateX(${dx}px) rotate(${dx / 22}deg)`
-      : peek
-        ? `translateX(${peek === 'right' ? 26 : -26}px) rotate(${peek === 'right' ? 1.6 : -1.6}deg)`
-        : undefined;
-  const leanDir: SwipeDir | null = dx ? (dx > 0 ? 'right' : 'left') : peek;
-  const stamp =
-    swipe?.stamps && leanDir ? { dir: leanDir, word: swipe.stamps[leanDir] } : null;
-  // While carried, the stamp is a faint outline until the card is far enough
-  // to answer; then it locks in solid. Letting go short of that is no answer.
-  const armed = !!stamp && !!dx && Math.abs(dx) >= DECIDE_PX && !!swipe?.[stamp.dir];
-  const stampOpacity = dx ? (armed ? 1 : 0.25 + 0.45 * Math.min(1, Math.abs(dx) / DECIDE_PX)) : 0.9;
-  const swipeable = !!swipe && (!!swipe.left || !!swipe.right);
+  const exitCls =
+    leaving === 'left' ? ' out-left' : leaving === 'right' ? ' out-right' : leaving === 'fade' ? ' out' : '';
 
   return (
     <div
       className={`crt${demo ? ' demo' : ''}`}
       onPointerDown={startPress}
-      onPointerMove={movePress}
       onPointerUp={endPress}
       onPointerCancel={cancelPress}
       onClick={() => {
@@ -514,112 +399,80 @@ export function Screen({
         {/* Nothing until the first card: an empty card is a bare outlined
             bar, and it showed for a beat before the invitation screen. */}
         {cardId > 0 && (
-        <div className={`deck${swipeable ? ' stacked' : ''}${swipe?.stamps ? ' decision' : ''}`}>
-          <div className="stack s2" aria-hidden="true" />
-          <div className="stack s1" aria-hidden="true" />
-          <div
-            key={cardId}
-            className={`card arrive-${arrive}${leaving === 'fade' ? ' out' : ''}${
-              out ? ' thrown' : ''
-            }${dragging ? ' dragging' : ''}${peek && !dx ? ' peeking' : ''}`}
-            style={transform ? { transform } : undefined}
-          >
-            {stamp?.word && (
-              <div
-                className={`stamp stamp-${stamp.dir}${armed ? ' armed' : ''}${dx ? '' : ' preview'}`}
-                style={{ opacity: stampOpacity }}
-                aria-hidden="true"
-              >
-                {stamp.word}
-              </div>
-            )}
-            {onBack && (
-              <div className="line back">
-                <span
-                  className="act dim"
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onBack();
-                  }}
-                >
-                  {'[ ‹ BACK ]'}
-                </span>
-              </div>
-            )}
-            {done.map((line, i) =>
-              line.logo ? (
-                <Logo
-                  key={i}
-                  chain={line.chain}
-                  animate={line.animate}
-                  hold={line.hold}
-                  glitch={line.glitch}
-                  onSettled={line.onSettled}
-                />
-              ) : (
-                <LineView key={i} line={line} onAct={onAct} />
-              )
-            )}
-            {current && <LineView line={current.line} upto={current.n} cursor />}
-            {inputLine && (
-              <div className="line live">
-                <span>{inputLine.prompt}</span>
-                <span>{inputLine.value}</span>
-                <span className="cursor" />
-                {onSubmit && (
-                  <span
-                    className="act enter-btn"
-                    role="button"
-                    // pointerdown + preventDefault keeps focus on the hidden input,
-                    // so the keyboard does not flap shut on every tap. The click
-                    // is the fallback for a browser that drops the pointerdown;
-                    // whichever comes first sends it, once.
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      enterAtRef.current = Date.now();
-                      onSubmit();
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (Date.now() - enterAtRef.current > 800) onSubmit();
-                    }}
-                  >
-                    ENTER ↵
-                  </span>
-                )}
-              </div>
-            )}
-            {inputLine && hint && <div className="line live-hint">{hint}</div>}
-            {children}
-            {(more || swipe?.hint || swipe?.stamps) && (
-              <div className="more" role="note">
-                {swipe?.stamps ? (
-                  // Which way is which, in the stamps' own colours.
-                  <span className="decide">
-                    {swipe.stamps.left && <span className="decide-left">‹ {swipe.stamps.left}</span>}
-                    <span className="decide-mid">{SWIPE_WORD}</span>
-                    {swipe.stamps.right && <span className="decide-right">{swipe.stamps.right} ›</span>}
-                  </span>
-                ) : swipe?.hint ? (
-                  swipe.hint
+          <div className="deck">
+            <div key={cardId} className={`card arrive-${arrive}${exitCls}`}>
+              {done.map((line, i) =>
+                line.logo ? (
+                  <Logo
+                    key={i}
+                    chain={line.chain}
+                    animate={line.animate}
+                    hold={line.hold}
+                    glitch={line.glitch}
+                    onSettled={line.onSettled}
+                  />
                 ) : (
-                  <>
-                    <span className="more-label">
-                      {swipe?.label ??
-                        (swipeable ? `${TAP_WORD} OR ${SWIPE_WORD} TO CONTINUE` : `${TAP_WORD} TO CONTINUE`)}
+                  <LineView key={i} line={line} onAct={onAct} />
+                )
+              )}
+              {/* Its buttons answer too: one that is half typed already looks
+                  tappable, and the page holds the tap until its step is up. */}
+              {current && (
+                <LineView line={current.line} upto={current.n} cursor onAct={onAct} />
+              )}
+              {inputLine && (
+                <div className="line live">
+                  <span>{inputLine.prompt}</span>
+                  <span>{inputLine.value}</span>
+                  <span className="cursor" />
+                  {onSubmit && (
+                    <span
+                      className="act enter-btn"
+                      role="button"
+                      // pointerdown + preventDefault keeps focus on the hidden input,
+                      // so the keyboard does not flap shut on every tap. The click
+                      // is the fallback for a browser that drops the pointerdown;
+                      // whichever comes first sends it, once.
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        enterAtRef.current = Date.now();
+                        onSubmit();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (Date.now() - enterAtRef.current > 800) onSubmit();
+                      }}
+                    >
+                      ENTER ↵
                     </span>
-                    <span className="more-arrow" aria-hidden="true">
-                      ›
-                    </span>
-                  </>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+              {inputLine && hint && <div className="line live-hint">{hint}</div>}
+              {children}
+              {/* The way on, and the way back where there is one, as real
+                  buttons at the foot of the card. BACK shows as soon as the
+                  card does; CONTINUE once it has finished typing. */}
+              {(more || onBack) && (
+                <div className="nav" role="group" aria-label="Card navigation">
+                  {onBack && (
+                    <NavButton className="nav-back" onPress={onBack}>
+                      <span aria-hidden="true">‹ </span>BACK
+                    </NavButton>
+                  )}
+                  {more && (
+                    <NavButton className="nav-next" onPress={() => onContinue?.()}>
+                      {continueLabel ?? 'CONTINUE'}
+                      <span className="nav-arrow" aria-hidden="true">
+                        ›
+                      </span>
+                    </NavButton>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
         )}
         {ghost}
       </div>

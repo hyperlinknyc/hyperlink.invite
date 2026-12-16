@@ -10,11 +10,9 @@ import {
   Progress,
   Screen,
   useTypewriter,
-  SWIPE_WORD,
-  TAP_WORD,
-  type Swipe,
-  type SwipeDir,
+  type ExitDir,
 } from '@/components/Terminal';
+import { normalizeInstagram } from '@/lib/instagram';
 import { INTRO_MS, Logo } from '@/components/Logo';
 import {
   FALLBACK,
@@ -26,6 +24,9 @@ import {
   VERIFY_PROMPT,
   emailPrompt,
   resumeEmailLead,
+  resumeInstagramLead,
+  INSTAGRAM_ASK,
+  contactConfirmLines,
   unpaidTicketLines,
   inviteeConfirmLines,
   alreadySentLines,
@@ -71,8 +72,8 @@ const KEYBOARD_DELAY_MS = 1000;
 const TRACE_MS = 1200;
 /** How long the chain card stays once its colour has landed. */
 const CHAIN_AUTO_MS = 2600;
-/** Under the colour card: there is one more card, and it matters. */
-const LAST_STEP_LABEL = `${TAP_WORD} FOR THE LAST STEP`;
+/** On the colour card's button: there is one more card, and it matters. */
+const LAST_STEP_LABEL = 'TO THE LAST STEP';
 
 type Phase =
   | 'boot'
@@ -81,6 +82,7 @@ type Phase =
   | 'confirmDecline'
   | 'name'
   | 'email'
+  | 'instagram'
   | 'emailConfirm'
   | 'recover'
   | 'ticket'
@@ -89,6 +91,21 @@ type Phase =
   | 'verify'
   | 'claimname'
   | 'end';
+
+/** The steps each tappable answer belongs to. A button can be on screen
+ *  before its step is: the line it sits on is still typing, and the step only
+ *  takes the answer once its lines are down. */
+const ACT_PHASES: Record<string, readonly Phase[]> = {
+  accept: ['decision', 'confirmDecline'],
+  decline: ['decision'],
+  'confirm-decline': ['confirmDecline'],
+  'email-confirm': ['emailConfirm'],
+  'email-retype': ['emailConfirm'],
+  'invitee-confirm': ['inviteeConfirm'],
+  'invitee-retype': ['inviteeConfirm'],
+  recover: ['code'],
+  ticket: ['ticket'],
+};
 
 
 export default function Home() {
@@ -147,6 +164,14 @@ export default function Home() {
   // it, so what the payoff needs has to survive the phase change.
   // Held between typing an address and confirming it.
   const pendingEmailRef = useRef('');
+  /** The handle, held the same way, bare (no @). */
+  const pendingInstagramRef = useRef('');
+  /** What the contact card is asking for: both, or the handle alone for a
+   *  returning guest whose address is already on file. */
+  const contactAskRef = useRef<'both' | 'instagram'>('both');
+  /** Lines on the contact card before anything was typed into it. RETYPE
+   *  goes back to here, dropping both answers and the prompts between. */
+  const contactBaseRef = useRef(0);
   const payoffRef = useRef<{ minted: Invite[] }>({ minted: [] });
   const denialsRef = useRef(0);
   const submittingRef = useRef(false);
@@ -194,14 +219,14 @@ export default function Home() {
    *  the invitation the phase is still the code prompt's. */
   const [inputCard, setInputCard] = useState(false);
   /** The card on its way out, and which way it goes. */
-  const [leaving, setLeaving] = useState<SwipeDir | 'fade' | null>(null);
+  const [leaving, setLeaving] = useState<ExitDir | null>(null);
   /** How the next card comes in: the phosphor glow, or quietly. */
   const [arrive, setArrive] = useState<'glow' | 'soft'>('glow');
-  /** What dragging the card does. Null on cards that take typing or a form. */
-  const [swipe, setSwipe] = useState<Swipe | null>(null);
-  /** Which way the card on screen leaves when it next goes: thrown or tapped
-   *  away to the left, sent back to the right, or simply faded. */
-  const exitRef = useRef<SwipeDir | 'fade' | null>(null);
+  /** The words on the CONTINUE button, where a card wants its own. */
+  const [continueLabel, setContinueLabel] = useState<string | undefined>(undefined);
+  /** Which way the card on screen leaves when it next goes: on to the next
+   *  card to the left, back to the right, or simply faded. */
+  const exitRef = useRef<ExitDir | null>(null);
   /** The latest onAct, for handlers made before a render that changed it. */
   const actRef = useRef<(act: string) => void>(() => {});
   /** The back control, on the cards that have one. */
@@ -248,7 +273,7 @@ export default function Home() {
   /** Move on from a waiting card, leaving the way it went. The focus is taken
    *  back inside the gesture, silently, so a prompt on the next card can
    *  raise the keyboard without a tap of its own. */
-  function advanceBy(dir: SwipeDir) {
+  function advanceBy(dir: 'left' | 'right') {
     if (!tapRef.current) return;
     exitRef.current = dir;
     if (phaseRef.current !== 'ticket') inputRef.current?.focus({ preventScroll: true });
@@ -265,15 +290,13 @@ export default function Home() {
     instant?: boolean;
     /** A change of state within one step (naming → sending): no glow. */
     flash?: boolean;
-    /** What dragging this card does, in place of moving on. */
-    swipe?: Swipe;
     back?: () => void;
     /** With 'tap': also move on by itself this long after the card is up. */
     autoMs?: number;
     /** A tap while the card is still coming up counts as moving on, not
      *  only as "show it all" — for a card whose wait is not typing. */
     tapAhead?: boolean;
-    /** In place of "TAP OR SWIPE TO CONTINUE" under the card. */
+    /** In place of CONTINUE on the button at the foot of the card. */
     label?: string;
     /** Called once the copy is on screen, before any wait for a tap. */
     onShown?: () => void;
@@ -284,21 +307,6 @@ export default function Home() {
    * the guest has moved on. Resolves false if a newer card took over first —
    * the caller then has nothing more to do.
    */
-  /** When the card on screen was last thrown off by a swipe. */
-  const thrownAtRef = useRef(0);
-  /** Set what dragging the card does, noting when it is actually thrown —
-   *  a handler that returns false keeps the card, so that is not a throw. */
-  function armSwipe(sw: Swipe) {
-    const note = (fn?: () => void | boolean) =>
-      fn &&
-      (() => {
-        const r = fn();
-        if (r !== false) thrownAtRef.current = Date.now();
-        return r;
-      });
-    setSwipe({ ...sw, left: note(sw.left), right: note(sw.right) });
-  }
-
   async function showCard(lines: Line[], o: CardOpts = {}): Promise<boolean> {
     const me = ++cardSeqRef.current;
     const stale = () => cardSeqRef.current !== me;
@@ -307,23 +315,16 @@ export default function Home() {
     tapRef.current = null;
     setMore(false);
     setBackFn(null);
-    setSwipe(null);
+    setContinueLabel(undefined);
     setSwitching(true);
 
-    // Out: thrown or tapped away sideways, like a card off the top of a
-    // deck; anything else simply fades.
+    // Out: CONTINUE slides the card off to the left and BACK to the right,
+    // so the button reads as having moved it; anything else simply fades.
     const exit = exitRef.current ?? 'fade';
     exitRef.current = null;
-    // A card thrown by a swipe is already on its way: wait out only what is
-    // left of its flight, not a whole exit. Waiting the full exit after a
-    // round trip to the node read as the card hanging on the answer.
-    const flown = thrownAtRef.current ? Date.now() - thrownAtRef.current : Infinity;
-    thrownAtRef.current = 0;
     if (shownRef.current && !reducedMotion()) {
       setLeaving(exit);
-      const exitMs = exit === 'fade' ? 150 : 230;
-      const wait = exit !== 'fade' && flown < 2000 ? Math.max(0, exitMs - flown) : exitMs;
-      if (wait) await sleep(wait);
+      await sleep(exit === 'fade' ? 150 : 200);
       if (stale()) return false;
     }
     shownRef.current = true;
@@ -350,22 +351,7 @@ export default function Home() {
     if (stale()) return false;
     baseRef.current = count();
     setSwitching(false);
-    // A card that waits for a tap can be thrown instead. One rule for every
-    // card that is only read: left moves on, as a page turns or a stories
-    // reel advances; right goes back, where there is a back. A decision card
-    // brings its own: right is yes, left is no — the dating-app grammar,
-    // which is the one place the swipe is meant to be noticed.
-    if (o.swipe) armSwipe(o.swipe);
-    else if (o.advance) {
-      // Either way moves on. A direction that meant "back" here read as the
-      // opposite of what the decision cards teach (right is yes), and guests
-      // threw cards the wrong way; going back is the [ ‹ BACK ] control.
-      armSwipe({
-        left: () => advanceBy('left'),
-        right: () => advanceBy('right'),
-        label: o.label,
-      });
-    }
+    if (o.label) setContinueLabel(o.label);
     o.onShown?.();
 
     if (o.advance && !(o.tapAhead && earlyTapRef.current)) {
@@ -417,23 +403,8 @@ export default function Home() {
                   void go(i - 1);
                 }
               : undefined,
-          // The decision card is the one place the swipe means what it means
-          // on a dating app: right to say yes. Left asks for the same
-          // confirmation the [DECLINE] tap does — nothing burns on a swipe.
-          swipe: last
-            ? {
-                right: () => {
-                  exitRef.current = 'right';
-                  actRef.current('accept');
-                },
-                left: () => {
-                  exitRef.current = 'left';
-                  actRef.current('decline');
-                },
-                stamps: { right: 'ACCEPT', left: 'DECLINE' },
-                hint: `‹ DECLINE    ${SWIPE_WORD}    ACCEPT ›`,
-              }
-            : undefined,
+          // The decision card ends in its own two buttons, ACCEPT and
+          // DECLINE, so it has a BACK but no CONTINUE.
           onShown: () => {
             seen = Math.max(seen, i);
             if (last) reached();
@@ -654,6 +625,7 @@ export default function Home() {
       else if (p === 'confirmDecline') await submitConfirmDecline(value);
       else if (p === 'name') await submitName(value);
       else if (p === 'email') await submitEmail(value);
+      else if (p === 'instagram') await submitInstagram(value);
       else if (p === 'recover') await submitRecover(value);
       else if (p === 'invitee') await submitInvitee(value);
       else if (p === 'verify') await submitVerify(value);
@@ -682,6 +654,7 @@ export default function Home() {
         capacity: number;
         chain: ChainColor | null;
         emailOnFile: boolean;
+        instagramOnFile?: boolean;
         epoch: string;
       };
     },
@@ -713,6 +686,7 @@ export default function Home() {
           settings: settingsRef.current,
           chain: r.chain ?? null,
           emailOnFile: r.emailOnFile,
+          instagramOnFile: !!r.instagramOnFile,
           fromNode: true,
         };
         sessionRef.current = sess;
@@ -1032,6 +1006,11 @@ export default function Home() {
     );
   }
 
+  /**
+   * The contact card, first answer: the address. Shape-checked, then the
+   * card asks for the handle beneath it — one card, two prompts, so leaving
+   * contact details stays one step on the strip.
+   */
   async function submitEmail(value: string) {
     const typed = value.trim();
     print([L(`> ${typed}`, 'dim')]);
@@ -1039,49 +1018,68 @@ export default function Home() {
       await typeLines([L('THAT IS NOT AN ADDRESS I CAN REACH.', 'warn')]);
       return;
     }
-    // Checked before it is sent, because this address is the only way back to
-    // a guest who has not paid, and a typo in it is silent — nothing bounces
-    // to them, and the first they would know is never hearing from us again.
     pendingEmailRef.current = typed;
-    await typeLines([
-      BLANK,
-      L(`CONFIRM  ${typed.toUpperCase()}`),
-      BLANK,
-      // The swipe is the answer; these are for whoever cannot or will not.
-      {
-        spans: [
-          { t: '[ CONFIRM ]', act: 'email-confirm', cls: 'quiet' },
-          { t: '  OR ', cls: 'dim' },
-          { t: '[ RETYPE ]', act: 'email-retype', cls: 'quiet' },
-        ],
-      },
-    ]);
-    setPhase('emailConfirm');
-    // Right sends it, as right says yes on the decision card. Left keeps
-    // the card and puts the prompt back, so it springs back rather than
-    // flying off.
-    armSwipe({
-      right: () => {
-        exitRef.current = 'right';
-        actRef.current('email-confirm');
-      },
-      left: () => {
-        actRef.current('email-retype');
-        return false;
-      },
-      stamps: { right: 'CONFIRM', left: 'RETYPE' },
-      hint: `‹ RETYPE    ${SWIPE_WORD}    CONFIRM ›`,
-    });
+    await typeLines(INSTAGRAM_ASK);
+    // The address and the ask stay on the card; a wrong handle is cleared
+    // back to here, not to the top.
+    baseRef.current = count();
+    setPhase('instagram');
   }
 
-  /** A returning guest: the address first if none is on file, then on. */
+  /**
+   * Second answer: the handle. Then both are read back together before
+   * anything is sent — this address is the only way back to a guest who has
+   * not paid, the handle is how their follow request is matched, and a typo
+   * in either is silent.
+   */
+  async function submitInstagram(value: string) {
+    const typed = value.trim();
+    print([L(`> ${typed.startsWith('@') ? typed : `@${typed}`}`, 'dim')]);
+    const handle = normalizeInstagram(typed);
+    if (!handle) {
+      await typeLines([
+        L('THAT IS NOT A HANDLE I CAN FIND.', 'warn'),
+        L('LETTERS, NUMBERS, . AND _ ONLY.', 'dim'),
+      ]);
+      return;
+    }
+    pendingInstagramRef.current = handle;
+    await typeLines(
+      contactConfirmLines({
+        email: contactAskRef.current === 'both' ? pendingEmailRef.current : undefined,
+        instagram: handle,
+      })
+    );
+    setPhase('emailConfirm');
+  }
+
+  /** Put the contact card up, asking for what is missing. */
+  async function askContact(lead: Line[], ask: 'both' | 'instagram') {
+    contactAskRef.current = ask;
+    pendingEmailRef.current = '';
+    pendingInstagramRef.current = '';
+    await showCard(
+      ask === 'both' ? [...lead, ...emailPrompt(cfgNow())] : [...lead, ...INSTAGRAM_ASK],
+      { input: true }
+    );
+    contactBaseRef.current = count();
+    setPhase(ask === 'both' ? 'email' : 'instagram');
+  }
+
+  /**
+   * A returning guest: whatever contact detail is missing first, then on.
+   * The address if none is on file (the handle comes with it); otherwise the
+   * handle alone, for someone who accepted before it was asked for.
+   */
   async function askEmailOrResume(saved: Session) {
     if (!saved.email && !saved.emailOnFile) {
       pendingResumeRef.current = true;
-      await showCard([...resumeEmailLead(saved.name), ...emailPrompt(cfgNow())], {
-        input: true,
-      });
-      setPhase('email');
+      await askContact(resumeEmailLead(saved.name), 'both');
+      return;
+    }
+    if (!saved.instagram && !saved.instagramOnFile) {
+      pendingResumeRef.current = true;
+      await askContact(resumeInstagramLead(saved.name), 'instagram');
       return;
     }
     await resumeSession(saved);
@@ -1121,29 +1119,39 @@ export default function Home() {
     await presentStep();
   }
 
-  /** The address is confirmed; send it and move on. */
+  /** Both answers are confirmed; send them and move on. */
   async function sendEmail() {
-    const typed = pendingEmailRef.current;
-    if (!typed) return;
-    // Printed, not typed: the node is asked at once, and when the card has
-    // just been thrown nobody is there to read it type.
+    const both = contactAskRef.current === 'both';
+    const typed = both ? pendingEmailRef.current : '';
+    const handle = pendingInstagramRef.current;
+    if ((both && !typed) || !handle) return;
+    // Printed, not typed: the node is asked at once.
     print([L('TRANSMITTING ...', 'dim')]);
     const res = await api('/api/email', {
       code: codeRef.current,
-      email: typed,
+      ...(typed ? { email: typed } : {}),
+      instagram: handle,
     });
     if (res?.result !== 'ok') {
-      // Nothing is burned by a failed address — keep them on the prompt. The
-      // card may have been thrown to confirm, so it is dealt back first.
-      await showCard(emailPrompt(cfgNow()), { input: true, flash: false });
-      await typeLines(FAULT_LINES);
-      setPhase('email');
+      // Nothing is burned by a failed send — the answers come off the card
+      // and the first prompt is put back, with the reason under it.
+      truncate(contactBaseRef.current);
+      baseRef.current = contactBaseRef.current;
+      setPhase(both ? 'email' : 'instagram');
+      await typeLines(
+        res?.result === 'badinstagram'
+          ? [L('THAT HANDLE WAS REFUSED. TRY AGAIN.', 'warn')]
+          : res?.result === 'bademail'
+            ? [L('THAT IS NOT AN ADDRESS I CAN REACH.', 'warn')]
+            : FAULT_LINES
+      );
       return;
     }
     const sess = sessionRef.current;
     const { minted } = payoffRef.current;
     if (!sess) return;
-    sess.email = typed;
+    if (typed) sess.email = typed;
+    sess.instagram = String(res.instagram ?? handle);
     saveSession();
     if (pendingResumeRef.current) {
       // A returning guest who was missing only this: on to their board.
@@ -1209,19 +1217,6 @@ export default function Home() {
     pendingInviteeRef.current = who;
     await typeLines(inviteeConfirmLines(who));
     setPhase('inviteeConfirm');
-    // As on the email card: right throws it and binds the name, left puts
-    // the prompt back.
-    armSwipe({
-      right: () => {
-        exitRef.current = 'right';
-        actRef.current('invitee-confirm');
-      },
-      left: () => {
-        actRef.current('invitee-retype');
-        return false;
-      },
-      stamps: { right: 'CONFIRM', left: 'RETYPE' },
-    });
   }
 
   /** The name is confirmed: bind it to the invitation and show the send. */
@@ -1235,8 +1230,8 @@ export default function Home() {
     print([L('PREPARING THE INVITATION ...', 'dim')]);
     const res = await api('/api/invite', { code: inv.code, name: who });
 
-    // Nothing was bound. The card may have been thrown to confirm, so the
-    // naming prompt is dealt back first, and the reason goes under it.
+    // Nothing was bound. The naming prompt is dealt back first, and the
+    // reason goes under it.
     const retry = async (why: Line[]) => {
       await showCard(inviteStep(inv, sess.invites.length), { input: true, flash: false });
       await typeLines(why);
@@ -1566,8 +1561,7 @@ export default function Home() {
       // path below untouched — the final seat still closes out in payoffLines.
       payoffRef.current = { minted };
       goStep('email');
-      await showCard(emailPrompt(cfgNow()), { input: true });
-      setPhase('email');
+      await askContact([], 'both');
     } else if (res?.result === 'full') {
       setProgress(null);
       await showCard([
@@ -1613,8 +1607,31 @@ export default function Home() {
   }
 
   // ── tappable [ACTIONS] ─────────────────────────────────────────
+  // A button tapped while its line is still typing: the card is shown whole
+  // at once and the tap is kept, rather than dropped, which reads as a button
+  // that does nothing. The next step decides it: answered if that is the step
+  // the button belongs to, forgotten otherwise — so a stale button tapped
+  // mid-sentence can never fire later on its own.
+  const queuedActRef = useRef<{ act: string; from: Phase } | null>(null);
+  const onActRef = useRef(onAct);
+  onActRef.current = onAct;
+  useEffect(() => {
+    const q = queuedActRef.current;
+    if (!q || q.from === phase) return;
+    queuedActRef.current = null;
+    if (ACT_PHASES[q.act]?.includes(phase)) void onActRef.current(q.act);
+  }, [phase]);
+
   async function onAct(act: string) {
-    if (act === 'accept' && (phase === 'decision' || phase === 'confirmDecline')) {
+    const steps = ACT_PHASES[act];
+    if (steps && !steps.includes(phaseRef.current)) {
+      if (busy) {
+        queuedActRef.current = { act, from: phaseRef.current };
+        skip();
+      }
+      return;
+    }
+    if (act === 'accept') {
       // Take focus back inside the tap. The step after this one asks them to
       // type their name, and iOS only raises a keyboard from a real user
       // gesture — focusing here is silent (inputMode is still 'none') and
@@ -1625,44 +1642,42 @@ export default function Home() {
       submit('ACCEPT');
       return;
     }
-    if (act === 'email-confirm' && phase === 'emailConfirm') {
+    if (act === 'email-confirm') {
       // Off the confirm step at once, so a second tap cannot send it twice.
       // A failed send puts them back on the prompt.
-      setSwipe(null);
       setPhase('end');
       await sendEmail();
       return;
     }
-    if (act === 'email-retype' && phase === 'emailConfirm') {
+    if (act === 'email-retype') {
       // Inside the tap, so iOS will raise the keyboard for the prompt.
       inputRef.current?.focus({ preventScroll: true });
-      // The prompt is still on the card; only the confirmation goes.
-      setSwipe(null);
-      truncate(baseRef.current);
-      setPhase('email');
+      // Back to the first prompt on the card: both answers go, so the pair
+      // is read back together again rather than half of it.
+      truncate(contactBaseRef.current);
+      baseRef.current = contactBaseRef.current;
+      setPhase(contactAskRef.current === 'both' ? 'email' : 'instagram');
       return;
     }
-    if (act === 'invitee-confirm' && phase === 'inviteeConfirm') {
+    if (act === 'invitee-confirm') {
       // Off the confirm step at once, so a second tap cannot bind it twice.
-      setSwipe(null);
       setPhase('end');
       await nameInvitee();
       return;
     }
-    if (act === 'invitee-retype' && phase === 'inviteeConfirm') {
+    if (act === 'invitee-retype') {
       // Inside the tap, so iOS will raise the keyboard for the prompt.
       inputRef.current?.focus({ preventScroll: true });
-      setSwipe(null);
       truncate(baseRef.current);
       setPhase('invitee');
       return;
     }
-    if (act === 'recover' && phase === 'code') {
+    if (act === 'recover') {
       await showCard(RECOVER_PROMPT, { input: true });
       setPhase('recover');
       return;
     }
-    if (act === 'ticket' && phase === 'ticket') {
+    if (act === 'ticket') {
       // The guest's own world: the sandbox can sell where the live room
       // does not, and the other way round.
       const s = cfgNow();
@@ -1691,12 +1706,12 @@ export default function Home() {
       await closingScreen(closingBoardRef.current);
       return;
     }
-    if (act === 'decline' && phase === 'decision') {
+    if (act === 'decline') {
       deckClosedRef.current = true;
       submit('DECLINE');
       return;
     }
-    if (act === 'confirm-decline' && phase === 'confirmDecline') {
+    if (act === 'confirm-decline') {
       submit('DECLINE');
       return;
     }
@@ -1795,7 +1810,7 @@ export default function Home() {
    * own last state — what they paid for, and where the receipt went — and a
    * tap moves on to the closing cards.
    */
-  async function onTicketPaid() {
+  async function onTicketPaid(tier?: { name: string; price: number } | null) {
     if (paidRef.current) return;
     paidRef.current = true;
     const sess = sessionRef.current;
@@ -1805,7 +1820,7 @@ export default function Home() {
     }
     setPhase('end');
     const ok = await showCard(
-      paidLines({ position: sess?.seat ?? sess?.position, email: sess?.email }),
+      paidLines({ position: sess?.seat ?? sess?.position, email: sess?.email, tier }),
       { advance: 'tap', flash: false }
     );
     if (!ok) return;
@@ -1842,14 +1857,15 @@ export default function Home() {
     cfg: Settings,
     o: { lead?: Line[]; final?: boolean } = {}
   ): Promise<void> {
-    const done = o.final ? finalDoneLines(cfg) : doneLines(cfg);
-    // With a calendar link on the card, the way on asks whether it was used.
-    const label = cfg.hasCalendar ? `ADDED IT? ${TAP_WORD} TO CONTINUE` : undefined;
-    if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap', label }))) return;
+    // The guest's own code rides along into the calendar event, so the
+    // reminder on their phone is also the way back in.
+    const code = sessionRef.current?.code;
+    const done = o.final ? finalDoneLines(cfg, code) : doneLines(cfg, code);
+    if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return;
     const animate = claimChainReveal();
-    // The ▼ only appears once the label has typed, and the label waits for
-    // the mark to settle — so this card cannot be left before the colour has
-    // been seen.
+    // The button only appears once the label has typed, and the label
+    // waits for the mark to settle — so this card cannot be left before the
+    // colour has been seen.
     // It reads like an ending, and nothing can be tapped while the colour
     // travels, so guests took it for one and left before Instagram. It now
     // moves on by itself a beat after the colour lands, and a tap during the
@@ -1904,7 +1920,7 @@ export default function Home() {
     !submitting &&
     // 'decision' and 'confirmDecline' are deliberately absent: they are
     // tap-only, so no input line and no keyboard for a yes or no.
-    ['code', 'name', 'email', 'recover', 'invitee', 'verify', 'claimname'].includes(
+    ['code', 'name', 'email', 'instagram', 'recover', 'invitee', 'verify', 'claimname'].includes(
       phase
     );
   const prompt =
@@ -1920,13 +1936,16 @@ export default function Home() {
           ? 'LAST 4 OF PHONE > '
           : phase === 'email' || phase === 'recover'
             ? 'EMAIL > '
-            : '> ';
+            : phase === 'instagram'
+              ? 'INSTAGRAM > @'
+              : '> ';
 
   // Free-text phases must not be force-uppercased.
   const numeric = phase === 'verify';
   const freeText =
     phase === 'name' ||
     phase === 'email' ||
+    phase === 'instagram' ||
     phase === 'recover' ||
     phase === 'invitee' ||
     phase === 'claimname' ||
@@ -2017,10 +2036,11 @@ export default function Home() {
       onSubmit={awaiting ? () => submit(input) : undefined}
       cardId={cardId}
       more={more}
+      onContinue={() => advanceBy('left')}
+      continueLabel={continueLabel}
       onBack={backFn}
       leaving={leaving}
       arrive={arrive}
-      swipe={swipe}
       demo={demoWorld}
       banner={banner ? DEMO_BANNER.slice(0, 2) : null}
       ghost={
@@ -2038,6 +2058,10 @@ export default function Home() {
           onSubmit={(e) => {
             e.preventDefault();
             if (awaiting) submit(input);
+            // A card waiting on CONTINUE: Enter is the button, for a
+            // keyboard. The hidden input holds focus between prompts, so
+            // its Enter lands here.
+            else if (tapRef.current && !busy) advanceBy('left');
           }}
         >
         <input
@@ -2082,17 +2106,13 @@ export default function Home() {
         </form>
       }
       onTap={() => {
-        // Still typing: the first tap shows the whole card.
+        // Still typing: a tap shows the whole card. Moving on is the
+        // CONTINUE button's job, so a stray tap while reading never skips a
+        // card — except on the colour card, where a tap during the change is
+        // taken as "next" (tapAhead), since nothing else can be tapped then.
         if (busy) {
           skip();
           if (tapAheadRef.current) earlyTapRef.current = true;
-          return;
-        }
-        // Finished and waiting: the next tap moves on. Focus is taken back
-        // inside the tap, silently, so a prompt on the next card can raise
-        // the keyboard without asking for a tap of its own.
-        if (tapRef.current) {
-          advanceBy('left');
           return;
         }
         // The ghost input sits at the end of the log, so focusing it is also a
@@ -2120,6 +2140,7 @@ export default function Home() {
           <TicketForm
             code={codeRef.current}
             email={sessionRef.current?.email ?? null}
+            tiered={!!cfgNow().ticketTiers}
             onPaid={onTicketPaid}
             onMessage={(t) => print([L(t, 'warn')])}
           />

@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
+import TierEditor, { type TierSales } from '@/components/TierEditor';
+import type { Tier } from '@/lib/tierMath';
 
 type ChainColor = { name: string; hex: string; glow: number };
 
@@ -49,10 +51,15 @@ type Settings = {
   ticketUrl: string;
   /** Dollars while it is in the form, cents everywhere else — see toForm. */
   ticketPrice: number | string;
+  /** The sliding scale. Edited by TierEditor and saved on its own route. */
+  tiers?: Tier[];
   startsAt: string;
   endsAt: string;
   capacity: number;
   demoCapacity: number;
+  /** The money arithmetic under the tiers. Saved by TierEditor. */
+  splitPct?: number;
+  venueFirst?: number;
 };
 
 type State = {
@@ -68,7 +75,14 @@ type State = {
     code: string;
     invitedAs: string;
     chain: string;
+    /** Bare handle, no @. Matched against follow requests. */
+    instagram: string;
+    ticket: string;
+    tier: string;
+    /** Cents charged, once paid. */
+    amount: number | null;
   }[];
+  sales?: TierSales;
   palette: ChainColor[];
   /** Colours on a chain someone is still in, per world. */
   taken: { live: string[]; demo: string[] };
@@ -157,7 +171,7 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
   { key: 'address', label: 'ADDRESS   ', hint: 'the real one. never shown early' },
   { key: 'addressAt', label: 'ADDR DROP ', hint: '2026-08-22T18:00 — blank = sealed' },
   { key: 'ticketUrl', label: 'TICKET URL', hint: 'blank = no ticket step' },
-  { key: 'ticketPrice', label: 'TICKET $  ', hint: 'dollars — 20 or 20.00. 0 = free' },
+  { key: 'ticketPrice', label: 'TICKET $  ', hint: 'dollars — 20 or 20.00. 0 = free. unused while tiers are on' },
   { key: 'startsAt', label: 'CAL START ', hint: '2026-08-22T21:00 (NY time)' },
   { key: 'endsAt', label: 'CAL END   ', hint: 'blank both = no calendar link' },
   { key: 'capacity', label: 'CAPACITY  ', hint: 'live party cap' },
@@ -197,6 +211,22 @@ const inputStyle: React.CSSProperties = {
   flex: '1 1 12em',
   padding: '1px 2px',
 };
+
+/** "LABEL N · LABEL N", where a phone breaks between pairs, never inside one. */
+function Pairs({ items }: { items: [string, React.ReactNode][] }) {
+  return (
+    <>
+      {items.map(([label, value], i) => (
+        <React.Fragment key={label}>
+          {i > 0 && ' · '}
+          <span className="nw">
+            {label} {value}
+          </span>
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
 
 export default function Admin() {
   // Before any early return: the login screen is a .crt too, and its one
@@ -548,7 +578,10 @@ export default function Admin() {
       setMsg('REJECTED: TICKET $ must be a dollar amount, e.g. 20 or 20.00');
       return;
     }
-    const res = await post('/api/admin/settings', { ...draft, ticketPrice: cents });
+    // Tiers and the money arithmetic save from TierEditor; leave them out of
+    // this one, or a stale copy here would put back what was just changed.
+    const { tiers: _tiers, splitPct: _split, venueFirst: _venue, ...fields } = draft;
+    const res = await post('/api/admin/settings', { ...fields, ticketPrice: cents });
     if (res.ok) {
       dirtyRef.current = false;
       setMsg('SETTINGS SAVED. LIVE IMMEDIATELY — NO REDEPLOY NEEDED.');
@@ -561,14 +594,40 @@ export default function Admin() {
   async function copyEmails() {
     if (!state?.guests.length) return;
     const text = state.guests
-      .map(
-        (g) =>
-          `${String(g.position).padStart(2, '0')}  ${g.name}  ${g.chain || 'NO COLOR'}  ${g.phone}`
+      .map((g) =>
+        [
+          String(g.position).padStart(2, '0'),
+          g.name,
+          g.chain || 'NO COLOR',
+          g.instagram ? `@${g.instagram}` : 'NO IG',
+          g.ticket === 'paid' ? `PAID${g.tier ? ` ${g.tier}` : ''}` : 'UNPAID',
+          g.phone,
+        ]
+          .filter(Boolean)
+          .join('  ')
       )
       .join('\n');
     try {
       await navigator.clipboard.writeText(text);
       setMsg(`COPIED ${state.guests.length} GUESTS.`);
+    } catch {
+      setMsg('CLIPBOARD REFUSED — use EXPORT CSV.');
+    }
+  }
+
+  /** One handle per line, to hold against the follow requests on the
+   *  private account. Guests with no handle are listed after, so gaps show. */
+  async function copyHandles() {
+    if (!state?.guests.length) return;
+    const have = state.guests.filter((g) => g.instagram);
+    const missing = state.guests.filter((g) => !g.instagram);
+    const text = [
+      ...have.map((g) => `@${g.instagram}  ${g.name}`),
+      ...(missing.length ? ['', `NO HANDLE (${missing.length}):`, ...missing.map((g) => g.name)] : []),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setMsg(`COPIED ${have.length} HANDLES${missing.length ? ` — ${missing.length} GUESTS HAVE NONE` : ''}.`);
     } catch {
       setMsg('CLIPBOARD REFUSED — use EXPORT CSV.');
     }
@@ -645,13 +704,19 @@ export default function Admin() {
                 return (
                   <>
                     {/* Faded once nobody is left in it: the colour is free again. */}
+{' '}
                     <span
-                      className="chip"
+                      className="chip nw"
                       style={{ ...chip(hexOf(node.chain_color)), opacity: live ? 1 : 0.45 }}
                     >
-                      {` ── ${node.chain_color}`}
+                      {`── ${node.chain_color}`}
                     </span>
-                    <span className="dim">{` · ${s.accepted} IN · ${s.open} OPEN`}</span>
+                    <span className="dim">
+                      {' · '}
+                      <span className="nw">{`${s.accepted} IN`}</span>
+                      {' · '}
+                      <span className="nw">{`${s.open} OPEN`}</span>
+                    </span>
                   </>
                 );
               }
@@ -786,7 +851,7 @@ export default function Admin() {
   if (authed === null) {
     return (
       <div className="crt">
-        <div className="log">
+        <div className="log admin">
           <div className="line dim">CONNECTING ...</div>
         </div>
       </div>
@@ -796,7 +861,7 @@ export default function Admin() {
   if (!authed) {
     return (
       <div className="crt">
-        <div className="log">
+        <div className="log admin">
           <div className="line">HYPERLINK CONTROL NODE</div>
           <div className="line dim">OPERATOR ACCESS ONLY.</div>
           <div className="line">&nbsp;</div>
@@ -825,13 +890,20 @@ export default function Admin() {
 
   return (
     <div className="crt">
-      <div className="log">
+      <div className="log admin">
         <div className="line">HYPERLINK CONTROL NODE // LIVE</div>
         {c && (
           <div className="admin-block">
             <div className="line">
-              ACCEPTED {c.accepted}/{c.capacity} · REMAINING {c.remaining} · PENDING{' '}
-              {c.pending} · DECLINED {c.declined} · DEAD {c.dead}
+              <Pairs
+                items={[
+                  ['ACCEPTED', `${c.accepted}/${c.capacity}`],
+                  ['REMAINING', c.remaining],
+                  ['PENDING', c.pending],
+                  ['DECLINED', c.declined],
+                  ['DEAD', c.dead],
+                ]}
+              />
             </div>
           </div>
         )}
@@ -877,6 +949,9 @@ export default function Admin() {
           </span>{' '}
           <span className="act" onClick={copyEmails}>
             [COPY DOOR LIST]
+          </span>{' '}
+          <span className="act" onClick={copyHandles}>
+            [COPY IG HANDLES]
           </span>{' '}
           <a className="act" href="/api/admin/export" style={{ textDecoration: 'none' }}>
             [EXPORT CSV]
@@ -932,7 +1007,15 @@ export default function Admin() {
                   }}
                   onKeyDown={(e) => e.key === 'Enter' && saveSettings()}
                 />
-                <span className="dim field-hint">{f.hint}</span>
+                {f.key === 'ticketPrice' && (state?.settings.tiers?.length ?? 0) > 0 ? (
+                  // Said where the price is typed: with tiers saved this
+                  // number is not what anyone pays.
+                  <span className="warn field-hint">
+                    ignored — {state!.settings.tiers!.length} ticket tiers are on sale
+                  </span>
+                ) : (
+                  <span className="dim field-hint">{f.hint}</span>
+                )}
               </div>
             ))}
           <div className="line">
@@ -951,6 +1034,20 @@ export default function Admin() {
             </span>
           </div>
         </div>
+
+        {/* ── TICKET TIERS ───────────────────────────────────────── */}
+        {state && (
+          <TierEditor
+            tiers={state.settings.tiers ?? []}
+            splitPct={state.settings.splitPct}
+            venueFirst={state.settings.venueFirst}
+            sales={state.sales}
+            capacity={state.counts.capacity}
+            post={post}
+            say={setMsg}
+            refresh={refresh}
+          />
+        )}
 
         {/* ── FREE SLOTS ─────────────────────────────────────────── */}
         {/* Declined invitations nobody has refilled. Each row is a guest who
@@ -1034,8 +1131,18 @@ export default function Admin() {
             </span>
           </div>
           <div className="line dim">
-            · unused (still works) · ■ accepted · ✗ declined by them ·
-            ⊘ removed by you · † killed / retired when full
+            {[
+              '· unused (still works)',
+              '■ accepted',
+              '✗ declined by them',
+              '⊘ removed by you',
+              '† killed / retired when full',
+            ].map((item, i) => (
+              <React.Fragment key={item}>
+                {i > 0 && '   '}
+                <span className="nw">{item}</span>
+              </React.Fragment>
+            ))}
           </div>
           {state && renderChainSummary(state.codes)}
           {state && state.codes.length > 0 ? (
@@ -1062,8 +1169,15 @@ export default function Admin() {
               </div>
               {d && (
                 <div className="line">
-                  DEMO ACCEPTED {d.accepted}/{d.capacity} · REMAINING {d.remaining} ·
-                  PENDING {d.pending} · DECLINED {d.declined} · DEAD {d.dead}
+                  <Pairs
+                    items={[
+                      ['DEMO ACCEPTED', `${d.accepted}/${d.capacity}`],
+                      ['REMAINING', d.remaining],
+                      ['PENDING', d.pending],
+                      ['DECLINED', d.declined],
+                      ['DEAD', d.dead],
+                    ]}
+                  />
                 </div>
               )}
               <div className="line">
@@ -1102,6 +1216,19 @@ export default function Admin() {
                 ) : (
                   <span className="warn">{'  NO COLOR'}</span>
                 )}
+                {g.instagram ? (
+                  <a
+                    className="dim"
+                    href={`https://instagram.com/${g.instagram}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >{`  @${g.instagram}`}</a>
+                ) : (
+                  <span className="dim">{'  NO IG'}</span>
+                )}
+                {g.ticket === 'paid' ? (
+                  <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>
+                ) : null}
                 <span className="dim">{g.phone ? `  ${g.phone}` : ''}</span>
                 {g.invitedAs &&
                   !g.name.toLowerCase().startsWith(g.invitedAs.toLowerCase()) && (

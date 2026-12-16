@@ -35,6 +35,11 @@ export const INVITES_PER_GUEST = 2;
 export const CODE_TTL_HOURS = 72;
 export const NODE_TTL_HOURS = 72;
 
+// How long picking a limited ticket tier holds a place in it before paying.
+// Long enough to find a card; short enough that someone who picks the last
+// cheap ticket and walks away hands it back the same evening.
+export const TIER_HOLD_MINUTES = 20;
+
 // Rate limiting: max attempts per IP per window (guards brute-forcing).
 // A single guest costs ~4 requests, and friends share networks — at 12 the
 // third person on the same wifi would be locked out mid-invite. 40 leaves

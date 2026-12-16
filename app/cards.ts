@@ -3,6 +3,7 @@
 import { BLANK, L, LOGO, type Line } from '@/components/lines';
 import { DEFAULTS } from '@/lib/defaults';
 import type { ChainColor } from '@/lib/config';
+import { dollars } from '@/lib/tierMath';
 
 export const EVENT_NAME = 'HYPERLINK';
 
@@ -30,6 +31,9 @@ export type Settings = {
   demoTicketMode?: string;
   /** Where the ticket is bought when the form is not mounting here. */
   ticketUrl?: string;
+  /** A sliding scale is on sale: the guest picks a tier before paying.
+   *  Embedded mode only — a link-out sells at the seller's own prices. */
+  ticketTiers?: boolean;
   /** True when guest mail is configured, which changes what the closing
    *  screen is allowed to claim about missing the story. */
   guestMail?: boolean;
@@ -94,6 +98,10 @@ export type Session = {
   /** The node holds an address for them, though this device never saw it:
    *  a session rebuilt from the node rather than saved here. */
   emailOnFile?: boolean;
+  /** The Instagram handle they gave, bare (no @). */
+  instagram?: string;
+  /** The node holds a handle for them, though this device never saw it. */
+  instagramOnFile?: boolean;
   /** Rebuilt from the node on a device that had no session saved. */
   fromNode?: boolean;
   /** Set once the ticket has settled, so a returning guest is never asked to
@@ -238,8 +246,56 @@ export function emailPrompt(cfg: Settings): Line[] {
     lines.push(L('THIS IS HOW WE REACH YOU.'));
   }
 
+  // Said up front, so the second prompt on this card is expected rather than
+  // a surprise after the address seemed to be the end of it.
+  lines.push(L('THEN YOUR INSTAGRAM HANDLE.', 'dim'));
   lines.push(BLANK);
   return lines;
+}
+
+/**
+ * Under the address, once it is in: the handle. The account is private and
+ * follow requests are approved against the list, and a request from an
+ * account called something else entirely cannot be matched to a name.
+ */
+export const INSTAGRAM_ASK: Line[] = [
+  BLANK,
+  L('NOW YOUR INSTAGRAM HANDLE.'),
+  L('THE ACCOUNT IS PRIVATE — THIS IS HOW', 'dim'),
+  L('WE KNOW WHICH FOLLOW REQUEST IS YOURS.', 'dim'),
+];
+
+/** Ahead of the handle, for a returning guest who accepted before it was
+ *  asked for. Their address is already on file; only this is missing. */
+export function resumeInstagramLead(name: string): Line[] {
+  return [
+    L('SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
+    BLANK,
+    L(`WELCOME BACK, ${name}.`),
+    L('ONE THING IS NEW SINCE YOU LEFT.'),
+  ];
+}
+
+/**
+ * Both answers read back before they are sent. A typo in either is silent:
+ * a wrong address never bounces to the guest, and a wrong handle matches
+ * nobody's follow request. Either part is left out when it was not asked.
+ */
+export function contactConfirmLines(c: { email?: string; instagram?: string }): Line[] {
+  return [
+    BLANK,
+    L('CONFIRM'),
+    ...(c.email ? [L(`  EMAIL      ${c.email.toUpperCase()}`)] : []),
+    ...(c.instagram ? [L(`  INSTAGRAM  @${c.instagram.toUpperCase()}`)] : []),
+    BLANK,
+    {
+      spans: [
+        { t: '[ CONFIRM ]', act: 'email-confirm', cls: 'cta' },
+        { t: '  ' },
+        { t: '[ RETYPE ]', act: 'email-retype', cls: 'btn2' },
+      ],
+    },
+  ];
 }
 
 /**
@@ -303,7 +359,7 @@ export function stepPlan(finalSeat: boolean, tickets: boolean): Step[] {
   return [
     { key: 'accept', label: 'ACCEPT THE INVITE' },
     { key: 'name', label: 'PUT YOUR NAME ON THE LIST' },
-    { key: 'email', label: 'LEAVE AN EMAIL' },
+    { key: 'email', label: 'LEAVE YOUR EMAIL + INSTAGRAM' },
     ...(finalSeat ? [] : [{ key: 'invite' as const, label: 'BRING TWO PEOPLE' }]),
     ...(tickets ? [{ key: 'ticket' as const, label: 'GET YOUR TICKET' }] : []),
     { key: 'follow', label: 'FOLLOW US ON INSTAGRAM' },
@@ -402,11 +458,16 @@ export function nodeRevealLines(
  */
 export function ticketLines(s: Settings): Line[] {
   const linkOut = s.ticketMode === 'link';
+  // A sliding scale: the guest picks what they can give, from the tiers the
+  // ticket desk lists under this copy. One price is still said flatly.
+  const tiered = !linkOut && !!s.ticketTiers;
   return [
     BLANK,
     L('ONE THING LEFT.'),
     BLANK,
-    L(`  COVER: ${s.cover || FALLBACK.cover}`),
+    ...(tiered
+      ? [L('PAY WHAT YOU CAN — PICK ONE BELOW.'), L('THE CHEAPER TICKETS ARE LIMITED.', 'dim')]
+      : [L(`  COVER: ${s.cover || FALLBACK.cover}`)]),
     BLANK,
     L('THE ADDRESS IS FOR TICKETHOLDERS.'),
     L('NOTHING ELSE UNLOCKS IT.', 'warn'),
@@ -417,7 +478,9 @@ export function ticketLines(s: Settings): Line[] {
           BLANK,
           L('OPENS OUTSIDE THIS TERMINAL.', 'dim'),
         ]
-      : [L('CARD DETAILS BELOW.', 'dim')]),
+      : tiered
+        ? []
+        : [L('CARD DETAILS BELOW.', 'dim')]),
   ];
 }
 
@@ -581,14 +644,13 @@ export function acceptLines(): Line[] {
     L('NOBODY CARES WHAT YOU DO OUT THERE'),
     L('NOBODY CARES WHAT YOU DO IN HERE.'),
     BLANK,
-    // The swipe is the answer (right to accept, left to decline); these are
-    // the quiet way for a mouse, or for anyone who would rather tap. Both
-    // ask nothing more than the swipe does: decline still confirms.
+    // The answer is a button. ACCEPT is lit; DECLINE is framed but not lit,
+    // and only asks — the code burns on the confirmation after it.
     {
       spans: [
-        { t: '[ACCEPT]', act: 'accept', cls: 'quiet' },
+        { t: '[ACCEPT]', act: 'accept', cls: 'cta' },
         { t: ' OR ', cls: 'dim' },
-        { t: '[DECLINE]', act: 'decline', cls: 'quiet' },
+        { t: '[DECLINE]', act: 'decline', cls: 'btn2' },
       ],
     },
     L('— AND THIS CODE DIES', 'dim'),
@@ -726,14 +788,20 @@ export function instagramLink(cfg: Settings): Line[] {
   ];
 }
 
-/** The calendar link, offered only when there is a real datetime behind it. */
-export function calendarLink(cfg: Settings): Line[] {
+/**
+ * The calendar link, offered only when there is a real datetime behind it.
+ * With the guest's code, the event it adds carries that code: the reminder
+ * on their phone is also the way back in, long after the text it came in
+ * has scrolled away.
+ */
+export function calendarLink(cfg: Settings, code?: string): Line[] {
+  const href = code ? `/api/ical?c=${encodeURIComponent(code)}` : '/api/ical';
   return cfg.hasCalendar
     ? [
         // Guests read past a bare button and tapped on; the instruction sits
         // right above it, as it does for Instagram.
         L('SAVE THE DATE: TAP THE GREEN LINK', 'next'),
-        { spans: [{ t: '>> ADD TO CALENDAR <<', href: '/api/ical', cls: 'cta' }] },
+        { spans: [{ t: '>> ADD TO CALENDAR <<', href, cls: 'cta' }] },
       ]
     : [];
 }
@@ -830,9 +898,9 @@ export function inviteeConfirmLines(who: string): Line[] {
     BLANK,
     {
       spans: [
-        { t: '[ CONFIRM ]', act: 'invitee-confirm', cls: 'quiet' },
+        { t: '[ CONFIRM ]', act: 'invitee-confirm', cls: 'cta' },
         { t: '  OR ', cls: 'dim' },
-        { t: '[ RETYPE ]', act: 'invitee-retype', cls: 'quiet' },
+        { t: '[ RETYPE ]', act: 'invitee-retype', cls: 'btn2' },
       ],
     },
   ];
@@ -842,7 +910,7 @@ export function inviteeConfirmLines(who: string): Line[] {
 export function alreadySentLines(slot: number): Line[] {
   return [
     BLANK,
-    { spans: [{ t: '[ALREADY SENT IT]', act: `sent:${slot}`, cls: 'quiet' }] },
+    { spans: [{ t: '[ALREADY SENT IT]', act: `sent:${slot}`, cls: 'btn2' }] },
   ];
 }
 
@@ -885,7 +953,7 @@ export function inviteStep(inv: Invite, total: number): Line[] {
     {
       spans: [
         { t: 'OR ', cls: 'dim' },
-        { t: '[COPY IT]', act: `copy:${inv.slot}` },
+        { t: '[COPY IT]', act: `copy:${inv.slot}`, cls: 'btn2' },
         { t: ' AND SEND IT YOURSELF', cls: 'dim' },
       ],
     },
@@ -984,8 +1052,8 @@ const CAMERA_LINES: Line[] = [
   L('WE SHOOT ON DISPOSABLES — STORIES LATER'),
 ];
 
-/** Card 13. */
-export function doneLines(cfg: Settings): Line[] {
+/** Card 13. `code` is the guest's own, for the calendar event. */
+export function doneLines(cfg: Settings, code?: string): Line[] {
   return [
     L('BOTH INVITATIONS ARE OUT.'),
     L('THAT IS EVERY ONE YOU GET.'),
@@ -993,13 +1061,13 @@ export function doneLines(cfg: Settings): Line[] {
     ...CAMERA_LINES,
     BLANK,
     ...closingDetails(cfg),
-    ...calendarLink(cfg),
+    ...calendarLink(cfg, code),
   ];
 }
 
 /** Card 13 for the final seat, who had nobody to send. */
-export function finalDoneLines(cfg: Settings): Line[] {
-  return [...CAMERA_LINES, BLANK, ...closingDetails(cfg), ...calendarLink(cfg)];
+export function finalDoneLines(cfg: Settings, code?: string): Line[] {
+  return [...CAMERA_LINES, BLANK, ...closingDetails(cfg), ...calendarLink(cfg, code)];
 }
 
 /**
@@ -1007,13 +1075,20 @@ export function finalDoneLines(cfg: Settings): Line[] {
  * the thing worth fixing a typo over, and this is the last moment doing so is
  * free.
  */
-export function paidLines(paid: { position?: number; email?: string }): Line[] {
+export function paidLines(paid: {
+  position?: number;
+  email?: string;
+  /** The tier they chose, on a sliding scale. */
+  tier?: { name: string; price: number } | null;
+}): Line[] {
   return [
     L('> PAYMENT CONFIRMED', 'dim'),
     BLANK,
     ...(paid.position
-      ? [L(`  NODE #${String(paid.position).padStart(3, '0')} · CONFIRMED`), BLANK]
+      ? [L(`  NODE #${String(paid.position).padStart(3, '0')} · CONFIRMED`)]
       : []),
+    ...(paid.tier ? [L(`  ${paid.tier.name} · ${dollars(paid.tier.price)}`, 'dim')] : []),
+    ...(paid.position || paid.tier ? [BLANK] : []),
     ...(paid.email
       ? [
           L(`CONFIRMATION SENT TO ${paid.email.toUpperCase()}`, 'dim'),

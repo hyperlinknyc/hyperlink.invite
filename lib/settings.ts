@@ -1,5 +1,7 @@
 import { q } from './db';
 import { WORLD_DEMO, WORLD_LIVE } from './defaults';
+import { activeTiers, type Tier } from './tiers';
+import { DEFAULT_SPLIT_PCT, DEFAULT_VENUE_FIRST_CENTS } from './tierMath';
 
 export type Settings = {
   edition: string;
@@ -13,12 +15,20 @@ export type Settings = {
   address: string;
   addressAt: string;
   ticketUrl: string;
-  /** In cents. `cover` is the copy; this is the charge. */
+  /** In cents. `cover` is the copy; this is the charge. Ignored while any
+   *  tier is on sale — the guest's chosen tier is the charge then. */
   ticketPrice: number;
+  /** The sliding scale, in order. Empty: one price, ticketPrice. */
+  tiers: Tier[];
   startsAt: string;
   endsAt: string;
   capacity: number;
   demoCapacity: number;
+  /** The organiser's percentage of what is left after Stripe and the
+   *  venue's first cut. Admin arithmetic only. */
+  splitPct: number;
+  /** The venue's first cut, in cents, off the top before the split. */
+  venueFirst: number;
 };
 
 export const SETTING_FIELDS = [
@@ -38,17 +48,19 @@ export const SETTING_FIELDS = [
 ] as const;
 
 export async function getSettings(): Promise<Settings> {
+  const tiersP = activeTiers();
   const rows = await q(
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
             s.ig_handle, s.ig_url, s.address, s.address_at,
             s.ticket_url, s.ticket_price,
-            s.starts_at, s.ends_at,
+            s.starts_at, s.ends_at, s.split_pct, s.venue_first,
             (SELECT capacity FROM event_state WHERE id = $1) AS capacity,
             (SELECT capacity FROM event_state WHERE id = $2) AS demo_capacity
      FROM settings s WHERE s.id = 1`,
     [WORLD_LIVE, WORLD_DEMO]
   );
   const r = rows[0] ?? {};
+  const tiers = await tiersP;
   return {
     edition: String(r.edition ?? ''),
     eventDate: String(r.event_date ?? ''),
@@ -62,10 +74,13 @@ export async function getSettings(): Promise<Settings> {
     addressAt: String(r.address_at ?? ''),
     ticketUrl: String(r.ticket_url ?? ''),
     ticketPrice: Number(r.ticket_price ?? 0),
+    tiers,
     startsAt: String(r.starts_at ?? ''),
     endsAt: String(r.ends_at ?? ''),
     capacity: Number(r.capacity ?? 0),
     demoCapacity: Number(r.demo_capacity ?? 0),
+    splitPct: Number(r.split_pct ?? DEFAULT_SPLIT_PCT),
+    venueFirst: Number(r.venue_first ?? DEFAULT_VENUE_FIRST_CENTS),
   };
 }
 
@@ -145,6 +160,22 @@ export async function updateSettings(
       return { ok: false, error: 'ticketPrice must be between 0 and 1000000 cents' };
     }
     await q(`UPDATE settings SET ticket_price = $1 WHERE id = 1`, [n]);
+  }
+
+  // The money arithmetic on the admin page: a percentage, and cents.
+  if (patch.splitPct !== undefined) {
+    const n = Number(patch.splitPct);
+    if (!Number.isInteger(n) || n < 0 || n > 100) {
+      return { ok: false, error: 'splitPct must be a whole number from 0 to 100' };
+    }
+    await q(`UPDATE settings SET split_pct = $1 WHERE id = 1`, [n]);
+  }
+  if (patch.venueFirst !== undefined) {
+    const n = Number(patch.venueFirst);
+    if (!Number.isInteger(n) || n < 0 || n > 100000000) {
+      return { ok: false, error: 'venueFirst must be between 0 and 100000000 cents' };
+    }
+    await q(`UPDATE settings SET venue_first = $1 WHERE id = 1`, [n]);
   }
 
   for (const [key, world] of [

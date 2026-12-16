@@ -191,6 +191,57 @@ const SCHEMA: Stmt[] = [
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS stripe_payment_intent TEXT`,
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`,
   `CREATE INDEX IF NOT EXISTS codes_ticket_status ON codes (world, ticket_status)`,
+  // What was actually charged, in cents. With tiers the price is the guest's
+  // choice, so the door total cannot be read off the settings any more.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS ticket_amount INT`,
+
+  // ── ticket tiers ───────────────────────────────────────────────────────
+  // A sliding scale: each tier is a price a guest may choose, some of them
+  // limited in number. Global, like the rest of the settings; the count of
+  // what each tier has sold is kept per world, so a demo sale never eats a
+  // real discounted ticket. A tier taken off the list is marked inactive
+  // rather than deleted, so a ticket already sold at it keeps its name.
+  `CREATE TABLE IF NOT EXISTS ticket_tiers (
+    id SERIAL PRIMARY KEY,
+    ord INT NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    blurb TEXT NOT NULL DEFAULT '',
+    price INT NOT NULL CHECK (price >= 0),
+    cap INT CHECK (cap IS NULL OR cap >= 0),
+    active BOOLEAN NOT NULL DEFAULT true
+  )`,
+  // The tier a node chose, and its place in that tier's allowance. A limited
+  // tier hands out numbered places 1..cap, and the unique index below allows
+  // one live holder per place — the same trick codes_issuer_slot_live uses
+  // for invitations, and for the same reason: two guests racing for the last
+  // $5 ticket cannot both land, because Postgres refuses the second.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS ticket_tier_id INT`,
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS tier_slot INT`,
+  // When the place was taken. An unpaid hold lapses (TIER_HOLD_MINUTES) so a
+  // guest who picks the last cheap ticket and walks away does not keep it.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS tier_held_at TIMESTAMPTZ`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_tier_slot_live
+     ON codes (world, ticket_tier_id, tier_slot)
+     WHERE tier_slot IS NOT NULL AND status = 'accepted'`,
+  // Sponsorship: every `sponsor_every` PAID tickets on this tier add one
+  // place to the cap of tier `sponsors_tier_id` — "two $35 tickets open a $5
+  // one". Counted per world, like everything else about a tier's sales.
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS sponsors_tier_id INT`,
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS sponsor_every INT
+     CHECK (sponsor_every IS NULL OR sponsor_every > 0)`,
+  // Waves: a capped tier releases `release_step` places at first and another
+  // `release_step` each time `release_every` more tickets of any tier are
+  // paid for in that world, up to its cap. Both null: the whole cap at once.
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS release_step INT
+     CHECK (release_step IS NULL OR release_step > 0)`,
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS release_every INT
+     CHECK (release_every IS NULL OR release_every > 0)`,
+
+  // ── instagram ──────────────────────────────────────────────────────────
+  // The handle the guest says they will follow from. The account is private
+  // and follow requests are approved against the list, so this is what lets
+  // a request be matched to a name.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS instagram TEXT`,
 
   // Why a code stopped being live. 'expired' is the sweep's doing; a decline
   // the guest actually made leaves this null, so the two never get confused in
@@ -275,6 +326,11 @@ const SCHEMA: Stmt[] = [
   // ("NONE", "$20 // $25 AT DOOR") and cannot be charged. 0 means nothing is
   // being charged here even if a URL is set.
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS ticket_price INT NOT NULL DEFAULT 0`,
+  // The organiser's side of the money, for the admin page's arithmetic only:
+  // their percentage of what is left once Stripe and the venue's first cut
+  // (cents) are paid. Never charged, never shown to a guest.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS split_pct INT NOT NULL DEFAULT 50`,
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_first INT NOT NULL DEFAULT 35000`,
 
   // The address, and when it stops being a secret. Blank address means there
   // is nothing to release; blank time means it is written down but not out

@@ -1,20 +1,31 @@
 import { NextResponse } from 'next/server';
+import type Stripe from 'stripe';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { ticketState, attachPaymentIntent, markTicketPaid } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { ticketMode } from '@/lib/tickets';
+import { priceOf, ticketMode } from '@/lib/tickets';
+import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
+/** Stripe lets an intent's amount change only before it is being paid. */
+const UPDATABLE = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action']);
+
 /**
  * The charge for one seat.
  *
- * An intent already attached to the node is reused rather than replaced: a
- * guest who reloads, or who comes back through the mail link an hour later,
- * must not end up with two live charges against the same seat. A stale one is
- * only abandoned when the price has since changed or Stripe has cancelled it.
+ * With tiers on sale the guest names one (tierId), and the price is that
+ * tier's — read here, never taken from the browser. Picking a limited tier
+ * holds a place in it first; if the last place has just gone, nothing is
+ * charged and the card says so.
+ *
+ * One intent per seat. An intent already attached to the node is reused, and
+ * when the guest moves to another tier its amount is changed in place rather
+ * than a second intent being opened — a guest who tries three tiers must not
+ * end up with three live charges against the same seat. Only an intent that
+ * can no longer change is replaced.
  */
 export async function POST(req: Request) {
   if (await overLimit(clientIp(req))) {
@@ -31,55 +42,82 @@ export async function POST(req: Request) {
 
   // The node's own world decides, not the install's: a test key is embedded in
   // the sandbox and nothing in the live room.
-  if (ticketMode(settings.ticketUrl, settings.ticketPrice, node.world) !== 'embedded') {
+  if (ticketMode(settings.ticketUrl, priceOf(settings), node.world) !== 'embedded') {
     return NextResponse.json({ result: 'notembedded' });
   }
-  if (settings.ticketPrice <= 0) return NextResponse.json({ result: 'free' });
   if (node.status === 'paid') return NextResponse.json({ result: 'paid' });
+
+  // What this seat costs: the chosen tier, or the one price.
+  let amount = settings.ticketPrice;
+  let tier: { id: number; name: string; price: number } | null = null;
+  if (settings.tiers.length) {
+    const want = Number(body.tierId);
+    const t = settings.tiers.find((x) => x.id === want);
+    if (!t) return NextResponse.json({ result: 'notier' });
+    const held = await holdTier(code, t);
+    if (!held.ok) {
+      if (held.reason === 'paid') return NextResponse.json({ result: 'paid' });
+      if (held.reason === 'soldout') return NextResponse.json({ result: 'soldout' });
+      return NextResponse.json({ result: 'invalid' });
+    }
+    amount = t.price;
+    tier = { id: t.id, name: t.name, price: t.price };
+  }
+  if (amount <= 0) return NextResponse.json({ result: 'free' });
+
+  // The join key, and the tier for whoever reads the payment in Stripe.
+  // Tickets may be sold through the venue's account, where this is the only
+  // thing tying a payment row back to a node.
+  const metadata: Record<string, string> = {
+    code,
+    position: String(node.position ?? ''),
+    tier: tier?.name ?? '',
+    tier_id: tier ? String(tier.id) : '',
+  };
+  const ok = (intent: Stripe.PaymentIntent) =>
+    NextResponse.json({
+      result: 'ok',
+      clientSecret: intent.client_secret,
+      amount: intent.amount,
+      email: node.email,
+      tier,
+    });
 
   const s = stripe();
 
   if (node.intentId) {
-    const existing = await s.paymentIntents
-      .retrieve(node.intentId)
-      .catch(() => null);
+    const existing = await s.paymentIntents.retrieve(node.intentId).catch(() => null);
     if (existing && existing.status === 'succeeded') {
-      await markTicketPaid(code, existing.id);
+      await markTicketPaid(code, existing.id, existing.amount);
       return NextResponse.json({ result: 'paid' });
     }
-    if (
-      existing &&
-      existing.status !== 'canceled' &&
-      existing.amount === settings.ticketPrice &&
-      existing.client_secret
-    ) {
-      return NextResponse.json({
-        result: 'ok',
-        clientSecret: existing.client_secret,
-        amount: existing.amount,
-        email: node.email,
-      });
+    if (existing && existing.client_secret && UPDATABLE.has(existing.status)) {
+      if (existing.amount === amount && existing.metadata?.tier_id === metadata.tier_id) {
+        return ok(existing);
+      }
+      const updated = await s.paymentIntents
+        .update(existing.id, { amount, metadata })
+        .catch(() => null);
+      if (updated) return ok(updated);
+    }
+    // Could not be reused or changed. Cancel it where Stripe still allows,
+    // so it can never be confirmed alongside the one that replaces it.
+    if (existing && UPDATABLE.has(existing.status)) {
+      await s.paymentIntents.cancel(existing.id).catch(() => null);
     }
   }
 
   const intent = await s.paymentIntents.create({
-    amount: settings.ticketPrice,
+    amount,
     currency: 'usd',
     // Lets Stripe offer Apple Pay, Link and cards without the client naming
     // them. Apple Pay additionally needs this domain verified in the selling
     // account's dashboard — see RUNBOOK.
     automatic_payment_methods: { enabled: true },
     ...(node.email ? { receipt_email: node.email } : {}),
-    // The join key. Tickets may be sold through the venue's account, where
-    // this is the only thing tying a payment row back to a node.
-    metadata: { code, position: String(node.position ?? '') },
+    ...(tier ? { description: `HYPERLINK — ${tier.name}` } : {}),
+    metadata,
   });
   await attachPaymentIntent(code, intent.id);
-
-  return NextResponse.json({
-    result: 'ok',
-    clientSecret: intent.client_secret,
-    amount: intent.amount,
-    email: node.email,
-  });
+  return ok(intent);
 }

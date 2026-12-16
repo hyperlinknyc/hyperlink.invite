@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { loadStripe, type Stripe } from '@stripe/stripe-js';
 import {
   Elements,
@@ -8,6 +8,7 @@ import {
   useElements,
   useStripe,
 } from '@stripe/react-stripe-js';
+import { carouselStart, dollars, type TierStatus } from '@/lib/tierMath';
 
 /**
  * The card form, mounted inside the terminal.
@@ -31,11 +32,17 @@ function getStripe(): Promise<Stripe | null> {
   return stripePromise;
 }
 
+/** The tier a paid ticket was bought at, for the confirmation. */
+export type PaidTier = { name: string; price: number } | null;
+
 type Props = {
   code: string;
   /** Prefills Stripe's own address field, so nobody types it twice. */
   email?: string | null;
-  onPaid: () => void;
+  /** A sliding scale is on sale: the guest picks a tier before the card
+   *  form opens, and is charged that tier's price. */
+  tiered?: boolean;
+  onPaid: (tier?: PaidTier) => void;
   onMessage: (text: string) => void;
 };
 
@@ -72,7 +79,13 @@ const APPEARANCE = {
   },
 };
 
-function Inner({ code, email, onPaid, onMessage }: Props) {
+function Inner({
+  code,
+  email,
+  onPaid,
+  onMessage,
+  payLabel = '[ PAY ]',
+}: Omit<Props, 'onPaid' | 'tiered'> & { onPaid: () => void; payLabel?: string }) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -143,7 +156,7 @@ function Inner({ code, email, onPaid, onMessage }: Props) {
           cursor: busy ? 'default' : 'pointer',
         }}
       >
-        {busy ? 'WORKING ...' : '[ PAY ]'}
+        {busy ? 'WORKING ...' : payLabel}
       </button>
     </div>
   );
@@ -162,9 +175,25 @@ const WHY: Record<string, string> = {
   notembedded: 'TICKETS ARE NOT IN EMBEDDED MODE',
   invalid: 'THIS SEAT IS NOT OPEN FOR A TICKET',
   ratelimited: 'TOO MANY ATTEMPTS — COOL DOWN',
+  notier: 'THE PRICES CHANGED — RELOAD THIS PAGE',
 };
 
-export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
+async function post(path: string, body: unknown) {
+  return fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+    .then((res) => res.json())
+    .catch(() => null);
+}
+
+export default function TicketForm(props: Props) {
+  return props.tiered ? <TieredDesk {...props} /> : <SingleDesk {...props} />;
+}
+
+/** One price for everyone: the form opens straight away. */
+function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const asked = useRef(false);
@@ -185,13 +214,7 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
     }
 
     (async () => {
-      const r = await fetch('/api/ticket/intent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
-      })
-        .then((res) => res.json())
-        .catch(() => null);
+      const r = await post('/api/ticket/intent', { code });
       if (r?.result === 'paid') return onPaid();
       if (r?.result === 'ok' && r.clientSecret) {
         setClientSecret(String(r.clientSecret));
@@ -226,7 +249,447 @@ export default function TicketForm({ code, email, onPaid, onMessage }: Props) {
 
   return (
     <Elements stripe={getStripe()} options={options}>
-      <Inner code={code} email={email} onPaid={onPaid} onMessage={onMessage} />
+      <Inner code={code} email={email} onPaid={() => onPaid()} onMessage={onMessage} />
     </Elements>
+  );
+}
+
+/** A tier as /api/ticket/tiers returns it — a status, never a count. */
+type Offer = {
+  id: number;
+  name: string;
+  blurb: string;
+  price: number;
+  status: TierStatus;
+  /** On a sponsoring tier: places it has opened so far, when above 0. */
+  opened?: number;
+  mine: boolean;
+};
+
+/** Cannot be taken right now: gone for good, or waiting on the next wave. */
+const shut = (t: Offer) => t.status === 'soldout' || t.status === 'soon';
+
+const reducedMotion = () =>
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** What a screen reader hears after the name and price. */
+const says = (t: { status: TierStatus }) =>
+  t.status === 'soldout' ? ', sold out' : t.status === 'soon' ? ', more soon' : t.status === 'limited' ? ', limited' : '';
+
+/**
+ * The sliding scale as a character select: one tier at a time, big, with its
+ * neighbours peeking in at the edges so it is plain there is more either
+ * side. Swipe, the ‹ › arrows, the arrow keys or the price roster underneath
+ * all browse; only SELECT (or tapping the tier in the middle) picks. Browsing
+ * can never buy anything, which is what made the old card swipe a trap and
+ * this one safe.
+ *
+ * The roster is the whole scale at a glance — every price, the sold-out ones
+ * struck through — so the cheap tickets are never hidden behind swipes for
+ * the people who need them.
+ *
+ * Picking holds a place in the tier (a limited tier cannot be sold twice) and
+ * opens the card form for exactly that price; the guest can step back and pick
+ * another until they pay. The price is never sent from here: the browser names
+ * a tier, the server reads its price and charges that.
+ */
+function TieredDesk({ code, email, onPaid, onMessage }: Props) {
+  const [offers, setOffers] = useState<Offer[] | null>(null);
+  const [holdMinutes, setHoldMinutes] = useState(20);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [holding, setHolding] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<{
+    tier: Offer;
+    clientSecret: string;
+    amount: number;
+  } | null>(null);
+  /** The tier centred in the carousel. */
+  const [at, setAt] = useState(0);
+  /** Gone once they have moved it — by then they know it moves. */
+  const [browsed, setBrowsed] = useState(false);
+  const asked = useRef(false);
+  const trackRef = useRef<HTMLDivElement>(null);
+  /** Where the carousel should land the next time it is on screen. */
+  const landRef = useRef<number | null>(null);
+  /** Where an arrow press is heading, so two quick presses go two tiers
+   *  rather than both aiming at the tier still centred mid-glide. */
+  const headingRef = useRef<number | null>(null);
+  const rafRef = useRef(0);
+
+  const fail = useCallback(
+    (why: string) => {
+      setFailed(why);
+      onMessage(why);
+    },
+    [onMessage]
+  );
+
+  const load = useCallback(
+    async (land: 'start' | 'stay') => {
+      const r = await post('/api/ticket/tiers', { code });
+      if (r?.result === 'paid') return onPaid();
+      if (r?.result === 'ok' && Array.isArray(r.tiers)) {
+        const list = r.tiers as Offer[];
+        if (land === 'start') landRef.current = carouselStart(list);
+        setOffers(list);
+        if (Number(r.holdMinutes)) setHoldMinutes(Number(r.holdMinutes));
+        return;
+      }
+      fail(WHY[r?.result] ?? 'THE TICKET DESK IS NOT ANSWERING');
+    },
+    [code, onPaid, fail]
+  );
+
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) {
+      fail('NO PUBLISHABLE KEY IN THIS BUILD — REDEPLOY');
+      return;
+    }
+    void load('start');
+  }, [load, fail]);
+
+  const slides = () =>
+    Array.from(trackRef.current?.querySelectorAll<HTMLElement>('.tsel-slide') ?? []);
+
+  /** The slide nearest the middle of the track. */
+  const centred = useCallback(() => {
+    const el = trackRef.current;
+    if (!el) return 0;
+    const r = el.getBoundingClientRect();
+    const mid = r.left + r.width / 2;
+    let best = 0;
+    let gap = Infinity;
+    slides().forEach((s, k) => {
+      const b = s.getBoundingClientRect();
+      const d = Math.abs(b.left + b.width / 2 - mid);
+      if (d < gap) {
+        gap = d;
+        best = k;
+      }
+    });
+    return best;
+  }, []);
+
+  function go(k: number, smooth = true) {
+    // Mid lock-in the choice is made; nothing moves under it.
+    if (holding !== null) return;
+    const el = trackRef.current;
+    const list = slides();
+    if (!el || !list.length) return;
+    const to = Math.max(0, Math.min(list.length - 1, k));
+    const s = list[to];
+    headingRef.current = to;
+    el.scrollTo({
+      left: s.offsetLeft - (el.clientWidth - s.offsetWidth) / 2,
+      behavior: smooth && !reducedMotion() ? 'smooth' : 'auto',
+    });
+    // Already there: no scroll event will come to say so.
+    if (centred() === to) {
+      setAt(to);
+      headingRef.current = null;
+    }
+  }
+
+  const step = (d: number) => {
+    setBrowsed(true);
+    go((headingRef.current ?? at) + d);
+  };
+
+  function onScroll() {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const k = centred();
+      setAt(k);
+      if (headingRef.current === k) headingRef.current = null;
+    });
+  }
+
+  // Land where it should — the opening tier, or back on the one they had
+  // picked — before the first paint, so it never visibly jumps there.
+  useLayoutEffect(() => {
+    if (chosen || landRef.current === null || !trackRef.current) return;
+    const k = landRef.current;
+    landRef.current = null;
+    go(k, false);
+    setAt(k);
+    headingRef.current = null;
+    // On a desk with a keyboard the arrow keys work straight away. Not on a
+    // phone: focus there is only ever a hidden keyboard waiting to pop up.
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      trackRef.current.focus({ preventScroll: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offers, chosen]);
+
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+
+  async function pick(t: Offer) {
+    if (holding !== null || shut(t)) return;
+    setHolding(t.id);
+    setNote(null);
+    // The lock-in gets its moment even on a fast connection: the flash is
+    // the confirmation that this one, and not its neighbour, was taken.
+    const [r] = await Promise.all([
+      post('/api/ticket/intent', { code, tierId: t.id }),
+      reducedMotion() ? null : sleep(420),
+    ]);
+    setHolding(null);
+    if (r?.result === 'paid') return onPaid();
+    if (r?.result === 'ok' && r.clientSecret) {
+      setChosen({ tier: t, clientSecret: String(r.clientSecret), amount: Number(r.amount ?? t.price) });
+      return;
+    }
+    if (r?.result === 'soldout') {
+      setNote(`${t.name} JUST RAN OUT — PICK ANOTHER`);
+      await load('stay');
+      return;
+    }
+    setNote(WHY[r?.result] ?? 'THE TICKET DESK IS NOT ANSWERING');
+  }
+
+  const options = useMemo(
+    () => (chosen ? { clientSecret: chosen.clientSecret, appearance: APPEARANCE } : null),
+    [chosen]
+  );
+
+  if (failed) {
+    return <div style={{ color: 'var(--amber)', padding: '8px 0' }}>{`! ${failed}`}</div>;
+  }
+  if (!offers) {
+    return <div style={{ color: 'var(--dim)', padding: '8px 0' }}>OPENING THE TICKET DESK ...</div>;
+  }
+  if (offers.length === 0) {
+    return <div style={{ color: 'var(--amber)', padding: '8px 0' }}>! NO TICKETS ON SALE</div>;
+  }
+
+  if (chosen && options) {
+    const t = chosen.tier;
+    return (
+      <div className="tier-pay">
+        <div className="tier picked" aria-live="polite">
+          <span className="tier-top">
+            <span className="tier-name">{t.name}</span>
+            <span className="tier-price">{dollars(chosen.amount)}</span>
+          </span>
+          {t.status === 'limited' && (
+            <span className="tier-foot">{`HELD FOR YOU FOR ${holdMinutes} MIN`}</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="tier-change"
+          onClick={(e) => {
+            e.stopPropagation();
+            // Straight back onto the tier they had, before the list reloads.
+            const back = offers.findIndex((o) => o.id === t.id);
+            if (back >= 0) landRef.current = back;
+            setChosen(null);
+            setNote(null);
+            void load('start');
+          }}
+        >
+          ‹ PICK A DIFFERENT TICKET
+        </button>
+        {/* Keyed on the amount too: changing tier changes the same intent's
+            amount, and the form has to be built again to show it. */}
+        <Elements key={`${chosen.clientSecret}:${chosen.amount}`} stripe={getStripe()} options={options}>
+          <Inner
+            code={code}
+            email={email}
+            payLabel={`[ PAY ${dollars(chosen.amount)} ]`}
+            onPaid={() => onPaid({ name: t.name, price: chosen.amount })}
+            onMessage={onMessage}
+          />
+        </Elements>
+      </div>
+    );
+  }
+
+  const cur = offers[Math.min(at, offers.length - 1)];
+  const curShut = shut(cur);
+  const locking = holding !== null;
+  const spots = (n: number) => `${n} SPOT${n === 1 ? '' : 'S'} OPENED SO FAR`;
+
+  return (
+    <div className="tsel">
+      {note && <div className="tier-note">{`! ${note}`}</div>}
+      <div className="tsel-head">
+        <span>PICK YOUR TICKET</span>
+        <span className="dim">{`${at + 1} / ${offers.length}`}</span>
+      </div>
+
+      <div className="tsel-stage">
+        <div
+          ref={trackRef}
+          className="tsel-track"
+          role="listbox"
+          aria-label="Tickets"
+          aria-activedescendant={`tsel-${cur.id}`}
+          tabIndex={0}
+          onScroll={onScroll}
+          // A hand on the track takes over from any arrow glide in flight.
+          onPointerDown={() => {
+            headingRef.current = null;
+            setBrowsed(true);
+          }}
+          onWheel={() => {
+            headingRef.current = null;
+            setBrowsed(true);
+          }}
+          // Every tap on the strip lands here. The tier in the middle is the
+          // one on offer: tapping it takes it. A tap anywhere either side of
+          // it — a peeking neighbour, or the arrow drawn over it — steps that
+          // way, so nothing is ever bought from the edge.
+          onClick={(e) => {
+            e.stopPropagation();
+            const hit = (e.target as HTMLElement).closest<HTMLElement>('.tsel-slide');
+            const list = slides();
+            const k = hit ? list.indexOf(hit) : -1;
+            if (k === at) {
+              void pick(offers[k]);
+              return;
+            }
+            const mid = list[at]?.getBoundingClientRect();
+            if (!mid) return;
+            if (e.clientX < mid.left) step(-1);
+            else if (e.clientX > mid.right) step(1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight') step(1);
+            else if (e.key === 'ArrowLeft') step(-1);
+            else if (e.key === 'Home') step(-offers.length);
+            else if (e.key === 'End') step(offers.length);
+            else if (e.key === 'Enter' || e.key === ' ') void pick(cur);
+            else return;
+            e.preventDefault();
+          }}
+        >
+          {offers.map((t, k) => {
+            const gone = t.status === 'soldout';
+            const soon = t.status === 'soon';
+            const on = k === at;
+            return (
+              <div
+                key={t.id}
+                id={`tsel-${t.id}`}
+                role="option"
+                aria-selected={on}
+                aria-disabled={gone || soon}
+                className={
+                  'tsel-slide' +
+                  (on ? ' on' : '') +
+                  (gone ? ' gone' : '') +
+                  (soon ? ' soon' : '') +
+                  (t.mine ? ' mine' : '') +
+                  (holding === t.id ? ' locked' : '')
+                }
+              >
+                {gone && <span className="tsel-stamp">SOLD OUT</span>}
+                {soon && <span className="tsel-stamp soon">MORE SOON</span>}
+                <span className="tsel-price">{dollars(t.price)}</span>
+                <span className="tsel-name">{t.name}</span>
+                {t.blurb && <span className="tsel-blurb">{t.blurb}</span>}
+                {/* A word, never a number: see TierOffer in lib/tiers.ts. */}
+                <span className="tsel-foot">
+                  {holding === t.id ? (
+                    <span className="tsel-locked">✓ SELECTED</span>
+                  ) : (
+                    <>
+                      {t.opened ? <span className="tsel-opened">{`<3 ${spots(t.opened)}`}</span> : null}
+                      {t.status === 'limited' && <span className="dim">LIMITED</span>}
+                      {soon && <span className="dim">MORE SOON</span>}
+                      {gone && <span className="warn">SOLD OUT</span>}
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {/* Drawn over the peeks but see-through to touch (see .tsel-arrow):
+            a tap falls to the strip, which steps, and a swipe that starts on
+            an arrow still swipes. Keyboard users press them as buttons. */}
+        <button
+          type="button"
+          className="tsel-arrow prev"
+          aria-label="Previous ticket"
+          disabled={at === 0}
+          onClick={(e) => {
+            e.stopPropagation();
+            step(-1);
+          }}
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          className="tsel-arrow next"
+          aria-label="Next ticket"
+          disabled={at === offers.length - 1}
+          onClick={(e) => {
+            e.stopPropagation();
+            step(1);
+          }}
+        >
+          ›
+        </button>
+      </div>
+
+      <div className="tsel-roster" role="group" aria-label="All prices">
+        {offers.map((t, k) => (
+          <button
+            key={t.id}
+            type="button"
+            className={
+              'tsel-chip' +
+              (k === at ? ' on' : '') +
+              (t.status === 'soldout' ? ' gone' : '') +
+              (t.status === 'soon' ? ' soon' : '')
+            }
+            aria-label={`${t.name}, ${dollars(t.price)}${says(t)}`}
+            aria-pressed={k === at}
+            onClick={(e) => {
+              e.stopPropagation();
+              setBrowsed(true);
+              go(k);
+            }}
+          >
+            {dollars(t.price)}
+          </button>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        className="tsel-go"
+        disabled={curShut || locking}
+        onClick={(e) => {
+          e.stopPropagation();
+          void pick(cur);
+        }}
+      >
+        {locking
+          ? 'LOCKING IN ...'
+          : cur.status === 'soldout'
+            ? 'SOLD OUT — PICK ANOTHER'
+            : cur.status === 'soon'
+              ? 'MORE SOON'
+              : cur.mine
+              ? `CONTINUE WITH ${dollars(cur.price)} ›`
+              : `SELECT ${dollars(cur.price)} ›`}
+      </button>
+      <div className={`tsel-hint${browsed ? ' seen' : ''}`} aria-hidden>
+        ‹ SWIPE TO SEE EVERY TICKET ›
+      </div>
+      <span className="sr-only" aria-live="polite">
+        {`${cur.name}, ${dollars(cur.price)}, ${at + 1} of ${offers.length}${says(cur)}`}
+      </span>
+    </div>
   );
 }

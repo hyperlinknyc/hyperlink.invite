@@ -6,9 +6,10 @@ import {
   flagUnpaidNodes,
 } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { ticketMode, ticketsOn } from '@/lib/tickets';
+import { priceOf, ticketMode, ticketsOn } from '@/lib/tickets';
 import { WORLD_DEMO } from '@/lib/defaults';
 import { guestMailConfigured } from '@/lib/guestmail';
+import { releaseStaleHolds } from '@/lib/tiers';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET() {
   // Swept here rather than on a schedule: this is the one request every
   // visitor makes, so the deadlines stay honest without a cron to forget
   // about. Both are no-ops when nothing is stale.
-  await Promise.all([expireStaleCodes(), flagUnpaidNodes()]);
+  await Promise.all([expireStaleCodes(), flagUnpaidNodes(), releaseStaleHolds()]);
 
   const [state, settings, epoch] = await Promise.all([
     worldState(),
@@ -46,13 +47,17 @@ export async function GET() {
       // Whether a ticket is part of the flow, and where it is bought when the
       // card form is not mounting here. The secret key never leaves the server;
       // only the mode and the public destination do.
-      tickets: ticketsOn(settings.ticketUrl, settings.ticketPrice),
-      ticketMode: ticketMode(settings.ticketUrl, settings.ticketPrice),
+      tickets: ticketsOn(settings.ticketUrl, priceOf(settings)),
+      ticketMode: ticketMode(settings.ticketUrl, priceOf(settings)),
       // Reported separately because a test key sells to the sandbox only, so
       // the two worlds can be in different modes at the same time.
-      demoTickets: ticketsOn(settings.ticketUrl, settings.ticketPrice, WORLD_DEMO),
-      demoTicketMode: ticketMode(settings.ticketUrl, settings.ticketPrice, WORLD_DEMO),
+      demoTickets: ticketsOn(settings.ticketUrl, priceOf(settings), WORLD_DEMO),
+      demoTicketMode: ticketMode(settings.ticketUrl, priceOf(settings), WORLD_DEMO),
       ticketUrl: settings.ticketUrl,
+      // A sliding scale is on sale: the ticket card asks the guest to pick a
+      // tier before the card form opens. Only means anything in embedded
+      // mode — a link-out sells on someone else's page, at their prices.
+      ticketTiers: settings.tiers.length > 0,
       // Decides whether the closing screen may claim that missing the story
       // means missing the address.
       guestMail: guestMailConfigured(),

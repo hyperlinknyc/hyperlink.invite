@@ -490,9 +490,6 @@ a.cta:active {
    at every width — 13px on a 360px phone, up to 16px on a wide one. */
 
 .log {
-  /* Sideways moves are ours, for throwing the card; vertical stays the
-     browser's, so a long card still scrolls. */
-  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   padding-left: calc(6px + env(safe-area-inset-left));
@@ -525,21 +522,23 @@ a.cta:active {
     0 24px 60px rgba(0, 0, 0, 0.6),
     0 0 0 1px rgba(0, 0, 0, 0.7);
   transition:
-    transform 230ms cubic-bezier(0.2, 0.7, 0.3, 1),
-    opacity 230ms ease-in;
-  touch-action: pan-y;
+    transform 200ms cubic-bezier(0.4, 0, 0.6, 1),
+    opacity 200ms ease-in;
   overflow-wrap: anywhere;
 }
-.card.dragging {
-  transition: none;
-  cursor: grabbing;
-}
-.card.thrown {
-  opacity: 0;
-}
+/* On its way out: on to the next card slides left, back slides right, and
+   anything else fades. Short, so the button feels like it did the moving. */
 .card.out {
   opacity: 0;
   transition: opacity 150ms ease-in;
+}
+.card.out-left {
+  opacity: 0;
+  transform: translateX(-36px);
+}
+.card.out-right {
+  opacity: 0;
+  transform: translateX(36px);
 }
 
 /* The flash between cards, now on the card itself: it arrives lit at the
@@ -572,92 +571,10 @@ a.cta:active {
   to { opacity: 1; }
 }
 
-/* The rest of the deck, peeking out below a card that can be thrown. */
-.stack {
-  position: absolute;
-  inset: 0;
-  border-radius: 14px;
-  border: 1px solid rgba(62, 230, 62, 0.08);
-  background: #090b0a;
-  opacity: 0;
-  transition: opacity 300ms ease, transform 300ms ease;
-  pointer-events: none;
-}
-.stack { transform-origin: 50% 100%; }
-.deck.stacked .stack { opacity: 1; }
-.deck.stacked .stack.s1 { transform: translateY(7px) scale(0.96); }
-.deck.stacked .stack.s2 { transform: translateY(14px) scale(0.92); opacity: 0.55; }
-/* A card that can be thrown is handled, not read closely: no text
-   selection to snag a drag on. Cards that are not throwable (the clipboard
-   fallback, the forms) keep it. */
-.deck.stacked .card {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-
-/* ACCEPT / DECLINE, rising on the decision card as it is dragged. */
-/* Low on the card, over the buttons and clear of the words being decided
-   on — the email address, the invitee's name — which sit higher up. */
-.stamp {
-  position: absolute;
-  bottom: 3.6em;
-  padding: 4px 14px;
-  font-size: 1.5em;
-  background: rgba(11, 13, 12, 0.88);
-  border: 2px solid currentColor;
-  border-radius: 6px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  pointer-events: none;
-  z-index: 2;
-}
-.stamp-right {
-  left: 14px;
-  color: var(--green);
-  transform: rotate(-10deg);
-  text-shadow: 0 0 8px rgba(62, 230, 62, 0.6);
-}
-.stamp-left {
-  right: 14px;
-  color: var(--amber);
-  transform: rotate(10deg);
-}
-
-/* Done reading: says so in words, not just an arrow. */
-.more {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 0.6em;
-  margin-top: 1.1em;
-  padding-top: 0.8em;
-  border-top: 1px solid rgba(62, 230, 62, 0.1);
-  color: var(--green);
-  font-size: 0.85em;
-  letter-spacing: 0.16em;
-  opacity: 0.85;
-}
-.more-arrow {
-  display: inline-block;
-  animation: nudge 1.2s ease-in-out infinite;
-}
-@keyframes nudge {
-  0%, 100% { transform: translateX(0); }
-  50% { transform: translateX(4px); }
-}
-
-.back {
-  margin-bottom: 0.75em;
-}
-
 /* The sandbox: the cards themselves carry a faint amber edge, and the
    banner is pinned above them on the first two. */
 .crt.demo .card {
   border-color: rgba(255, 179, 64, 0.4);
-}
-.crt.demo .stack {
-  border-color: rgba(255, 179, 64, 0.15);
 }
 .banner {
   flex: none;
@@ -668,66 +585,99 @@ a.cta:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .stack { animation: none !important; transition: none !important; }
-  .more-arrow { animation: none; }
+  .card { animation: none !important; transition: none !important; }
+  .nav-arrow { animation: none; }
 }
 
-/* ── decisions ─────────────────────────────────────────────────────
-   On the accept card and the email confirmation, the swipe is the answer.
-   The buttons stay for a mouse or for anyone who would rather tap, but they
-   are set quiet: text, not a lit box. The decline confirmation keeps its
-   buttons — burning a code is never a swipe. */
-.act.quiet {
-  color: var(--dim);
-  text-decoration: underline;
-  text-decoration-color: rgba(130, 130, 126, 0.5);
-  text-underline-offset: 3px;
+/* ── buttons ─────────────────────────────────────────────────────────
+   Every way on is a button you can see. Cards used to be thrown like a
+   dating-app deck, and guests never found the gesture.
+
+   .cta is the action we want tapped (green, lit). .btn2 is the other
+   choice beside it — framed, so it reads as a button, but not lit, so the
+   eye goes to the cta first. */
+.btn2 {
+  display: inline-block;
+  margin: 0.35em 0;
+  padding: 0.75em 1em;
+  color: var(--text);
+  text-decoration: none;
+  border: 1px solid #4a4a47;
+  border-radius: 3px;
 }
-.act.quiet:hover,
-.act.quiet:active {
+.act.btn2:hover,
+.act.btn2:active {
   background: var(--text);
   color: var(--bg);
 }
 
-.deck.decision .more {
-  font-size: 1em;
+/* The foot of a card: BACK on the left where there is one, CONTINUE taking
+   the rest of the row. Tall enough for a thumb, and a real <button>, so a
+   keyboard and a screen reader find it too. */
+.nav {
+  display: flex;
+  gap: 10px;
+  margin-top: 1.2em;
+  padding-top: 0.9em;
+  border-top: 1px solid rgba(62, 230, 62, 0.12);
+}
+.nav-btn {
+  min-height: 46px;
+  padding: 0 1em;
+  font: inherit;
   letter-spacing: 0.12em;
-  opacity: 1;
-  padding-top: 1em;
-  margin-top: 1.4em;
-  border-top-color: rgba(62, 230, 62, 0.25);
-  text-shadow: 0 0 8px rgba(62, 230, 62, 0.45);
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s, transform 0.08s;
 }
-
-/* Let go short of an answer, or told to retype, the card comes home on a
-   spring: unhurried, a touch past centre, then settled — so it reads as
-   "not yet", not as the screen snapping. The preview lean uses the same. */
-.card.peeking,
-.deck.decision .card:not(.dragging):not(.thrown) {
-  transition: transform 0.6s cubic-bezier(0.34, 1.32, 0.5, 1);
+.nav-btn:active {
+  transform: scale(0.97);
 }
-
-/* Carried short of an answer, the stamp is an outline; far enough, solid. */
-.stamp { transition: opacity 0.12s, background 0.12s; }
-.stamp:not(.armed):not(.preview) { border-style: dashed; background: rgba(11, 13, 12, 0.55); }
-.stamp.armed { transform: rotate(-10deg) scale(1.08); }
-.stamp-left.armed { transform: rotate(10deg) scale(1.08); }
-
-.decide { display: inline-flex; gap: 1.6em; align-items: center; }
-.decide-left { color: var(--amber); }
-.decide-right { color: var(--green); }
-.decide-mid { color: var(--dim); font-size: 0.85em; }
-
-.more-arrow.left {
-  animation-name: nudge-left;
+.nav-back {
+  flex: none;
+  color: var(--dim);
+  border: 1px solid #3a3a38;
 }
-@keyframes nudge-left {
+.nav-back:hover,
+.nav-back:active {
+  color: var(--text);
+  border-color: var(--text);
+}
+.nav-next {
+  flex: 1;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6em;
+  color: var(--green);
+  font-weight: 700;
+  border: 1px solid var(--green);
+  text-shadow: 0 0 9px rgba(62, 230, 62, 0.55);
+  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2), inset 0 0 8px rgba(62, 230, 62, 0.08);
+  animation: cta-glow 2.2s ease-in-out infinite;
+}
+.nav-next:hover,
+.nav-next:active {
+  background: var(--green);
+  color: var(--bg);
+  text-shadow: none;
+}
+.nav-btn:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.nav-arrow {
+  display: inline-block;
+  animation: nudge 1.2s ease-in-out infinite;
+}
+@keyframes nudge {
   0%, 100% { transform: translateX(0); }
-  50% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .card.peeking, .deck.decision .card { transition: none !important; }
+  .nav-next { animation: none; }
 }
 
 /* The on-screen enter: a button that looks like one, with a tap area larger
@@ -755,4 +705,430 @@ a.cta:active {
 .act.enter-btn:active {
   background: var(--green);
   color: var(--bg);
+}
+
+/* ── the ticket desk: a character select ──────────────────────────────
+   One tier at a time, big, its neighbours peeking in at the edges so it is
+   plain there is more either side. Native scroll-snap does the swiping, so
+   the momentum, the rubber band and the stop on each tier are the phone's
+   own rather than imitations of them. The stage bleeds out to the card's
+   edge, so the peeks are cut off by the card and not floating inside it. */
+.tsel {
+  margin: 14px 0 6px;
+}
+.tsel-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82em;
+  letter-spacing: 0.14em;
+  margin-bottom: 4px;
+}
+.tsel-stage {
+  position: relative;
+  margin: 0 -14px;
+  container-type: inline-size;
+}
+.tsel-track {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 8px 0 10px;
+  outline: none;
+}
+.tsel-track::-webkit-scrollbar {
+  display: none;
+}
+.tsel-track:focus-visible .tsel-slide.on {
+  outline: 1px dashed var(--green);
+  outline-offset: 3px;
+}
+/* Room either side so the first and last tiers can sit in the middle too.
+   Percentages first, for a browser without container units. */
+.tsel-track::before,
+.tsel-track::after {
+  content: '';
+  flex: 0 0 calc(12% - 10px);
+  flex-basis: calc(12cqw - 10px);
+}
+.tsel-slide {
+  position: relative;
+  flex: 0 0 76%;
+  flex-basis: 76cqw;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--faint);
+  border-radius: 10px;
+  background: rgba(62, 230, 62, 0.025);
+  cursor: pointer;
+  transform: scale(0.9);
+  opacity: 0.4;
+  transition:
+    transform 180ms ease-out,
+    opacity 180ms ease-out,
+    border-color 180ms,
+    box-shadow 180ms;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tsel-slide.on {
+  transform: none;
+  opacity: 1;
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px rgba(62, 230, 62, 0.25), 0 0 18px rgba(62, 230, 62, 0.18);
+}
+.tsel-slide.on.gone {
+  border-color: rgba(255, 179, 64, 0.5);
+  box-shadow: none;
+}
+.tsel-price {
+  font-size: 2.3em;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--green);
+  text-shadow: 0 0 10px rgba(62, 230, 62, 0.35);
+}
+.tsel-slide.gone .tsel-price {
+  color: var(--dim);
+  text-shadow: none;
+  text-decoration: line-through;
+}
+.tsel-name {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.tsel-blurb {
+  color: var(--dim);
+  font-size: 0.88em;
+  line-height: 1.45;
+}
+.tsel-foot {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.8em;
+  letter-spacing: 0.1em;
+}
+/* Waiting on the next wave: shut like a sold-out tier, but not struck
+   through, because it is coming back. */
+.tsel-slide.soon .tsel-price {
+  color: var(--dim);
+  text-shadow: none;
+}
+.tsel-slide.on.soon {
+  border-color: var(--dim);
+  box-shadow: none;
+}
+.tsel-opened {
+  color: var(--green);
+}
+.tsel-stamp {
+  position: absolute;
+  top: 16px;
+  right: 12px;
+  padding: 2px 6px;
+  border: 1px solid var(--amber);
+  color: var(--amber);
+  font-size: 0.75em;
+  letter-spacing: 0.14em;
+  transform: rotate(-6deg);
+}
+.tsel-stamp.soon {
+  border-color: var(--dim);
+  color: var(--dim);
+}
+.tsel-locked {
+  color: var(--green);
+}
+/* The lock-in: the chosen tier flashes, so it is unmistakable which one
+   was taken. */
+.tsel-slide.locked {
+  animation: tsel-lock 420ms ease-out;
+}
+@keyframes tsel-lock {
+  30% {
+    transform: scale(1.035);
+    background: rgba(62, 230, 62, 0.16);
+    box-shadow: 0 0 0 2px var(--green), 0 0 34px rgba(62, 230, 62, 0.55);
+  }
+  100% {
+    transform: none;
+  }
+}
+.tsel-arrow {
+  position: absolute;
+  top: 50%;
+  width: 36px;
+  height: 64px;
+  margin-top: -32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font: inherit;
+  font-size: 1.7em;
+  line-height: 1;
+  color: var(--green);
+  background: rgba(8, 9, 11, 0.75);
+  border: 1px solid rgba(62, 230, 62, 0.35);
+  border-radius: 8px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tsel-arrow {
+  /* Touch passes through to the strip underneath: a swipe that starts on an
+     arrow — where a right thumb swiping left usually lands — still moves the
+     carousel, and a tap there steps the same way the arrow would. */
+  pointer-events: none;
+}
+.tsel-arrow.prev {
+  left: 4px;
+}
+.tsel-arrow.next {
+  right: 4px;
+}
+.tsel-arrow:disabled {
+  visibility: hidden;
+}
+.tsel-arrow:focus-visible {
+  outline: 1px dashed var(--green);
+  outline-offset: 2px;
+}
+/* The roster: every price at once, like the row of portraits on a select
+   screen. The one in the middle of the carousel is lit; a sold-out one is
+   struck through but still there. */
+.tsel-roster {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0 12px;
+}
+.tsel-chip {
+  min-width: 3.6em;
+  min-height: 36px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 0.85em;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.tsel-chip.on {
+  color: var(--bg);
+  background: var(--green);
+  border-color: var(--green);
+  font-weight: 700;
+}
+.tsel-chip.gone {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+.tsel-chip.soon {
+  color: var(--dim);
+}
+.tsel-chip.soon.on {
+  color: var(--bg);
+  background: var(--dim);
+  border-color: var(--dim);
+}
+.tsel-chip.gone.on {
+  color: var(--bg);
+  background: var(--dim);
+  border-color: var(--dim);
+}
+.tsel-go {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--green);
+  background: transparent;
+  border: 1px solid var(--green);
+  border-radius: 6px;
+  text-shadow: 0 0 9px rgba(62, 230, 62, 0.55);
+  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2), inset 0 0 8px rgba(62, 230, 62, 0.08);
+  animation: cta-glow 2.2s ease-in-out infinite;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s, color 0.12s, transform 0.08s;
+}
+.tsel-go:hover:not(:disabled),
+.tsel-go:active:not(:disabled) {
+  background: var(--green);
+  color: var(--bg);
+  text-shadow: none;
+}
+.tsel-go:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.tsel-go:disabled {
+  color: var(--dim);
+  border-color: var(--faint);
+  text-shadow: none;
+  box-shadow: none;
+  animation: none;
+  cursor: default;
+}
+/* Kept in place once seen, only faded, so the card does not shift under a
+   thumb that is about to press SELECT. */
+.tsel-hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 0.75em;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  transition: opacity 300ms;
+}
+.tsel-hint.seen {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tsel-slide {
+    transition: none;
+  }
+  .tsel-slide.locked,
+  .tsel-go {
+    animation: none;
+  }
+}
+
+/* The tier picked, above the card form. */
+.tier {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 12px 10px;
+  color: var(--text);
+  background: rgba(62, 230, 62, 0.02);
+  border: 1px solid #3a3a38;
+  border-radius: 8px;
+}
+.tier.picked {
+  border-color: var(--green);
+  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2);
+}
+.tier-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.tier-price {
+  color: var(--green);
+  white-space: nowrap;
+}
+.tier-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  font-size: 0.82em;
+  letter-spacing: 0.1em;
+}
+.tier-note {
+  color: var(--amber);
+  margin-bottom: 4px;
+}
+.tier-pay .tier {
+  margin-bottom: 4px;
+}
+.tier-change {
+  margin: 2px 0 14px;
+  padding: 8px 0;
+  font: inherit;
+  font-size: 0.85em;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.tier-change:hover,
+.tier-change:active {
+  color: var(--text);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── admin on a phone ──────────────────────────────────────────────
+   Break between things, never inside one. An [ACTION], a "PENDING 36"
+   pair, or a label and its box stay on one line, and the line breaks
+   between them: before this a phone left "LIMIT" at the end of one line
+   with its box alone on the next, and split "[AIM AT PHONE]" in two. */
+.nw,
+.admin .act {
+  white-space: nowrap;
+}
+.grp {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5em;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+/* Holds a select whose longest option may be wider than a small phone. */
+.grp.shrink {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* Groups that move as one: a tier's price, limit and buttons drop under
+   the name together, and wrap among themselves only if that is too wide. */
+.grps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5em 1em;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* The tier's number in its own column, so every line of the tier lines up
+   under the name however it wraps. */
+.tier-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  margin-bottom: 0.8em;
+}
+.tier-num {
+  flex: 0 0 1.2em;
+}
+.tier-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tier-body .field {
+  margin-bottom: 0.25em;
 }

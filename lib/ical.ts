@@ -68,6 +68,10 @@ export type IcsInput = {
   igHandle: string;
   startsAt: string;
   endsAt: string;
+  /** The guest's own entry code, when the file is made for one guest. */
+  code?: string;
+  /** Where that code opens the terminal again. */
+  link?: string;
 };
 
 /** Returns null when the datetimes are unset or unparseable. */
@@ -91,15 +95,26 @@ export function buildIcs(opts: IcsInput): string | null {
     `SUMMARY:${esc(`HYPERLINK — ${opts.edition}`)}`,
     // Neighborhood only. The exact address is never in the calendar file.
     `LOCATION:${esc(opts.hood)}`,
+    // The guest's own code first, where a glance at the event finds it: it
+    // is what gets them back in to pay, to read the address once it drops,
+    // or to send an invitation they never sent — and the text it came in is
+    // easy to lose. Only ever their own: the file is made per guest.
+    ...(opts.link ? [`URL:${opts.link}`] : []),
     `DESCRIPTION:${esc(
-      `You're on the list.\n\nExact address drops on Instagram — follow ${opts.igHandle}. ` +
+      (opts.code
+        ? `YOUR ENTRY CODE: ${opts.code}\n` +
+          (opts.link ? `Back in any time: ${opts.link}\n` : '') +
+          `Keep it — it is how you get back in.\n\n`
+        : '') +
+        `You're on the list.\n\nExact address drops on Instagram — follow ${opts.igHandle}. ` +
         `The account is private; request it and we'll let you in.\n\n` +
         `Cover: ${opts.cover}. Bar: ${opts.bar}.`
     )}`,
     'BEGIN:VALARM',
     'TRIGGER:-PT3H',
     'ACTION:DISPLAY',
-    'DESCRIPTION:HYPERLINK tonight',
+    // The alert is the one part of the event most people actually see.
+    `DESCRIPTION:${esc(opts.code ? `HYPERLINK tonight — your code: ${opts.code}` : 'HYPERLINK tonight')}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',

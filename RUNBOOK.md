@@ -66,8 +66,28 @@ list. Day-of:
 
 ## Door list
 
-`[EXPORT CSV]` gives you every accepted guest with email, chain position,
-and who invited them — sort by `position` and that's your door list.
+`[EXPORT CSV]` gives you every accepted guest with email, Instagram handle,
+chain position, who invited them, and which ticket they bought for how much
+— sort by `position` and that's your door list.
+
+## Instagram follow requests
+
+Every guest leaves their Instagram handle on the same card as their email
+(pasting a profile link works too; it's cleaned to the bare handle). Guests
+who accepted before this existed are asked for it the next time they enter
+their code. When follow requests pile up:
+
+- `/admin → [COPY IG HANDLES]` copies every handle, one `@handle` per line.
+- The door list shows each guest's handle as a link to their profile, or
+  `NO IG` if they never left one.
+
+## Calendar file
+
+The `>> ADD TO CALENDAR <<` file carries the guest's own entry code and their
+link back in, in the event notes and on the reminder alert. Someone who
+lost the text can open the calendar event and get back in from there. The
+code is only written in for an accepted code; anything else gets the plain
+file.
 
 ## If something breaks
 
@@ -116,7 +136,82 @@ Set in `/admin → EVENT SETTINGS`:
   terminal shows a button that opens that page.
 - **TICKET $** — the charge, in dollars (`20`, `20.00`, `0` for free). Stored
   as cents, because that is what Stripe charges in. `COVER` is display copy
-  only and is never charged; keep the two in step.
+  only and is never charged; keep the two in step. Ignored while ticket
+  tiers are saved.
+
+### Sliding scale (ticket tiers)
+
+`/admin → TICKET TIERS`. Each guest picks one tier on the ticket card and
+Stripe charges that tier's price. The price is always read on the server,
+so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
+
+| tier | price | limit | waves | sponsors |
+|---|---|---|---|---|
+| HONOR SYSTEM — NEEDS BASED | $5 | 30 | 10 at a time, next every 40 sold | — |
+| ACCESSIBILITY | $20 | 40 | 10 at a time, next every 30 sold | — |
+| SUGGESTED | $25 | none | — | — |
+| SUSTAINABILITY | $30 | none | — | — |
+| MORE IS MORE | $35 | none | — | +1 HONOR spot every 2 paid |
+
+Edit names, prices, descriptions and limits, reorder with `[↑] [↓]`, then
+`[SAVE TIERS]`. A blank limit means unlimited. Deleting every tier and
+saving goes back to the single TICKET $ price.
+
+Guests see the tiers in this order, left to right, so the suggested set
+runs cheapest on the left and $35 on the right, like a price slider.
+`[LOAD SUGGESTED]` over a saved set keeps each tier's sales with it,
+matching rows by name, never by position.
+
+- **Tiers need the card form** (Stripe keys set). In link mode the guest
+  pays on someone else's page, which can't know which tier they chose, so
+  the tiers are not shown there.
+- **Limits count per world.** Demo purchases never use up live places.
+- **A picked limited ticket is held for 20 minutes** while they pay; the
+  card says so. If they leave without paying, the place goes back on sale.
+  A paid place is never released, and revoking a guest frees theirs.
+- **Sponsored spots.** Under a tier, `SPONSORS` picks another limited tier
+  and `+1 SPOT EVERY n PAID` says how many paid tickets of this one open a
+  place in it. With the preset, every 2 paid MORE IS MORE tickets add one $5
+  HONOR place on top of its limit. Only paid tickets count, never holds, and
+  each world counts its own. The guest card shows `<3 N SPOTS OPENED SO FAR`
+  on the sponsoring tier once N is above zero. A tier can't sponsor itself,
+  the target must have a limit, and sponsorship can't go round in a circle.
+- **Waves.** `WAVES OF n · NEXT EVERY m SOLD` releases a limited tier a bit
+  at a time: n places open at the start, and n more each time another m
+  tickets are paid for across the whole event (every tier counts), up to the
+  limit. So a guest arriving late still finds a cheap ticket, instead of the
+  first hour taking them all. Leave both blank to open the whole limit at
+  once. The admin line under each tier shows what's open now, how much of
+  the limit is out and when the next wave lands.
+- **If the open number falls** (a refund or a revoked guest means fewer paid
+  tickets, so fewer waves or sponsored places), nobody who already holds or
+  paid for a place loses it. New guests just can't take one until the
+  number is back above what's taken.
+- **Guests never see counts.** A limited tier says `LIMITED`. One with
+  nothing open now that a later wave or sponsor can still add to says
+  `MORE SOON` and can't be picked. `SOLD OUT` only appears when the full
+  limit is taken and nothing sponsors it. `/admin` still shows the real
+  numbers. (Why: "40 LEFT" tells people there's plenty, and "2 LEFT" sets off
+  a rush on the cheap tickets from people who don't need them.)
+- **Guests browse the tiers as a carousel**: one big tier at a time, with
+  the next ones peeking in at the sides. They swipe, tap the ‹ › arrows, or
+  tap a price in the row underneath, then press SELECT. Browsing never buys
+  anything. **It opens on the middle tier of your list** (SUGGESTED with the
+  suggested set), so put the price you want people to see first in the middle.
+- **A sold-out or MORE SOON tier stays in the carousel and the price row**,
+  stamped and greyed out, so guests can see the whole scale. If someone takes
+  the last place while another guest is choosing, the second guest is told
+  and the tiers refresh.
+- **The worst-case floor** under the editor assumes every seat at CAPACITY
+  buys the cheapest ticket still available, with full limits. It shows gross,
+  Stripe fees (2.9% + 30¢ per ticket) and net. Below it, `YOUR SHARE %` and
+  `AFTER VENUE FIRST $` (default 50% and $350) give
+  `YOURS = (NET − venue first) × share`, with the same sum against gross next
+  to it. Both are saved, and they come back after a reload. With the preset at 200
+  seats: $4,200 gross, ~$4,018 net, so **~$1,834 is yours** at 50% after the
+  venue's $350. Waves and sponsorship don't change that: in a full room every
+  wave is out, and a sponsored $5 place is paid for by the tickets that
+  opened it. Real takings only go up from there.
 
 ### Testing the embedded form
 
