@@ -426,21 +426,53 @@ async function schemaApplied(): Promise<boolean> {
   }
 }
 
+/**
+ * Postgres codes for "someone else created it first": a duplicate table,
+ * column or object, or the unique violation in its own catalog that CREATE
+ * ... IF NOT EXISTS throws when two sessions create the same new name at once.
+ */
+const RACE_CODES = new Set(['23505', '42P07', '42701', '42710']);
+
+/**
+ * Runs one schema statement, and once more if it lost a race to create
+ * something.
+ *
+ * A deploy wakes several instances at the same moment, and each runs the
+ * schema. IF NOT EXISTS is no guard between them: Postgres checks for the
+ * name, both see nothing, and the second create fails on the catalog — which
+ * is what took down a page load straight after the deploy that added
+ * schema_applied. By the time that error comes back the other session's
+ * create has committed, so running the statement again finds the thing there
+ * and does nothing. Any other error, or a second failure, is a real one and
+ * is thrown.
+ */
+export async function retryLostRace<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (typeof code !== 'string' || !RACE_CODES.has(code)) throw e;
+    return run();
+  }
+}
+
 async function ensureSchema(): Promise<void> {
   if (!g.__hl_schema_ready) {
     g.__hl_schema_ready = (async () => {
       if (await schemaApplied()) return;
       for (const stmt of SCHEMA) {
-        if (typeof stmt === 'string') await rawQuery(stmt);
-        else await rawQuery(stmt[0], stmt[1]);
+        if (typeof stmt === 'string') await retryLostRace(() => rawQuery(stmt));
+        else await retryLostRace(() => rawQuery(stmt[0], stmt[1]));
       }
       // Written only once every statement has gone through: a run that fails
       // halfway records nothing, and the next instance runs it all again.
-      await rawQuery(
-        `CREATE TABLE IF NOT EXISTS schema_applied (
-           id TEXT PRIMARY KEY,
-           applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-         )`
+      await retryLostRace(() =>
+        rawQuery(
+          `CREATE TABLE IF NOT EXISTS schema_applied (
+             id TEXT PRIMARY KEY,
+             applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+           )`
+        )
       );
       await rawQuery(
         `INSERT INTO schema_applied (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`,

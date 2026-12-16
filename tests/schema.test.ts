@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { q } from '../lib/db';
+import { q, retryLostRace } from '../lib/db';
 
 const g = globalThis as unknown as { __hl_schema_ready?: Promise<void> };
 
@@ -59,4 +59,52 @@ test('a database with no record table at all runs the schema in full', async () 
   await q('SELECT 1');
   assert.ok(await hasColumn('settings', 'camera_price'));
   assert.equal((await q(`SELECT id FROM schema_applied`)).length, 1);
+});
+
+// Two instances creating the same new table at once: the loser's error comes
+// back after the winner's create has committed, so one more go finds it there.
+const err = (code: string) => Object.assign(new Error(`pg ${code}`), { code });
+
+test('a statement that lost a race to create something is run once more', async () => {
+  for (const code of ['23505', '42P07', '42701', '42710']) {
+    let calls = 0;
+    const out = await retryLostRace(async () => {
+      calls += 1;
+      if (calls === 1) throw err(code);
+      return 'done';
+    });
+    assert.equal(out, 'done', code);
+    assert.equal(calls, 2, code);
+  }
+});
+
+test('a race lost twice, or any other error, is still thrown', async () => {
+  let calls = 0;
+  await assert.rejects(
+    retryLostRace(async () => {
+      calls += 1;
+      throw err('42P07');
+    }),
+    /42P07/
+  );
+  assert.equal(calls, 2, 'retried once, not forever');
+
+  calls = 0;
+  await assert.rejects(
+    retryLostRace(async () => {
+      calls += 1;
+      throw err('42601'); // a syntax error is not a race
+    }),
+    /42601/
+  );
+  assert.equal(calls, 1, 'not retried');
+
+  // The real thing, against the test database: a create without IF NOT
+  // EXISTS on a table that is there fails the same way both times.
+  await q(`CREATE TABLE IF NOT EXISTS race_probe (id INT)`);
+  await assert.rejects(retryLostRace(() => q(`CREATE TABLE race_probe (id INT)`)), (e: { code?: string }) => {
+    assert.equal(e.code, '42P07');
+    return true;
+  });
+  await q(`DROP TABLE race_probe`);
 });
