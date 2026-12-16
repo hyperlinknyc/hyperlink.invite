@@ -8,7 +8,7 @@ import {
   useElements,
   useStripe,
 } from '@stripe/react-stripe-js';
-import { carouselStart, dollars, orderSummary, type TierStatus } from '@/lib/tierMath';
+import { carouselStart, dollars, orderSummary, perkLine, type TierStatus } from '@/lib/tierMath';
 
 /**
  * The card form, mounted inside the terminal.
@@ -810,6 +810,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
 
   const cur = offers[Math.min(at, offers.length - 1)];
   const curShut = shut(cur);
+  const perks = perkLine(offers);
   const locking = holding !== null;
   const spots = (n: number) => `${n} SPOT${n === 1 ? '' : 'S'} OPENED SO FAR`;
 
@@ -959,9 +960,14 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
             }}
           >
             {dollars(t.price)}
+            {/* The perk, where a guest who never swipes still sees it. */}
+            {t.bonusInvites ? (
+              <span className="tsel-chip-perk" aria-hidden>{`+${t.bonusInvites}`}</span>
+            ) : null}
           </button>
         ))}
       </div>
+      {perks && <div className="tsel-perks">{perks}</div>}
 
       <button
         type="button"

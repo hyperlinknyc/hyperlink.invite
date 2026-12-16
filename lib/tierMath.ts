@@ -329,6 +329,32 @@ export function dollars(cents: number): string {
   })}`;
 }
 
+/**
+ * The line under the price row that says which tickets come with extra
+ * invitations: "$30 AND UP COMES WITH ONE MORE INVITE".
+ *
+ * The carousel opens on the middle of the scale, so a guest who never swipes
+ * never sees the top tiers' cards — but everyone sees the price row. Said as
+ * a plain fact about the scale, not as a nudge on the ticket in front of them.
+ * "AND UP" only when every tier from the cheapest one with a perk upwards has
+ * the same perk; otherwise the prices are named. Null when no tier has one.
+ */
+export function perkLine(offers: { price: number; bonusInvites?: number }[]): string | null {
+  const has = (o: { bonusInvites?: number }) => (o.bonusInvites ?? 0) > 0;
+  const perks = offers.filter(has).sort((a, b) => a.price - b.price);
+  if (!perks.length) return null;
+  const counts = new Set(perks.map((o) => o.bonusInvites));
+  const n = perks[0].bonusInvites ?? 1;
+  const what =
+    counts.size > 1 ? 'MORE INVITES' : n === 1 ? 'ONE MORE INVITE' : `${n} MORE INVITES`;
+  const from = perks[0].price;
+  const upward = counts.size === 1 && offers.every((o) => o.price < from || has(o));
+  if (upward && offers.some((o) => o.price > from)) return `${dollars(from)} AND UP COMES WITH ${what}`;
+  const prices = [...new Set(perks.map((o) => dollars(o.price)))];
+  const named = prices.length === 1 ? prices[0] : `${prices.slice(0, -1).join(', ')} AND ${prices[prices.length - 1]}`;
+  return `${named} ${prices.length === 1 ? 'COMES' : 'COME'} WITH ${what}`;
+}
+
 /** One line of the order summary above PAY. `note` is a dim second line. */
 export type OrderLine = { label: string; note?: string; amount: number };
 

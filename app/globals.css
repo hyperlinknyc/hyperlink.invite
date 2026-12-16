@@ -923,7 +923,12 @@ a.cta:active {
   gap: 6px;
   margin: 2px 0 12px;
 }
+/* With a perk under it, the row's gap moves below the line instead. */
+.tsel-roster:has(+ .tsel-perks) {
+  margin-bottom: 8px;
+}
 .tsel-chip {
+  position: relative;
   min-width: 3.6em;
   min-height: 36px;
   padding: 0 6px;
@@ -959,6 +964,30 @@ a.cta:active {
   color: var(--bg);
   background: var(--dim);
   border-color: var(--dim);
+}
+/* "+1" on a price that comes with an extra invite: a tab on the chip's top
+   edge, dark-backed so it reads on the green selected chip as well. */
+.tsel-chip-perk {
+  position: absolute;
+  top: -8px;
+  right: -5px;
+  padding: 0 3px;
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--green);
+  background: var(--bg);
+  border: 1px solid var(--green);
+  border-radius: 4px;
+  pointer-events: none;
+}
+/* What the "+1" means, under the price row. */
+.tsel-perks {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: 0.75em;
+  letter-spacing: 0.12em;
+  color: var(--green);
 }
 .tsel-go {
   display: flex;
