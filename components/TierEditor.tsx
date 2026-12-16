@@ -5,6 +5,7 @@ import {
   DEFAULT_SPLIT_PCT,
   DEFAULT_VENUE_FIRST_CENTS,
   SUGGESTED_TIERS,
+  TAGLINE_MAX,
   dollars,
   floorEstimate,
   validateTiers,
@@ -42,6 +43,8 @@ type Row = {
   id?: number;
   name: string;
   blurb: string;
+  /** The few words on the tier's row of the guest's list. */
+  tagline: string;
   price: string;
   cap: string;
   /** Key of the row this one sponsors, or ''. */
@@ -64,6 +67,7 @@ const savedRows = (tiers: Tier[]): Row[] =>
     id: t.id,
     name: t.name,
     blurb: t.blurb,
+    tagline: t.tagline ?? '',
     price: money(t.price),
     cap: str(t.cap),
     sponsors: t.sponsorsTierId === null ? '' : `t${t.sponsorsTierId}`,
@@ -92,6 +96,7 @@ function presetRows(list: TierDraft[], over: Row[]): Row[] {
     ...(match[i]?.id ? { id: match[i]!.id } : {}),
     name: t.name,
     blurb: t.blurb,
+    tagline: t.tagline ?? '',
     price: money(t.price),
     cap: str(t.cap),
     sponsors: t.sponsors === null || t.sponsors === undefined ? '' : (keys[t.sponsors] ?? ''),
@@ -163,6 +168,7 @@ function toDrafts(rows: Row[]): (TierDraft & { bad?: string })[] {
       ...(r.id ? { id: r.id } : {}),
       name: r.name.trim(),
       blurb: r.blurb.trim(),
+      tagline: r.tagline.trim(),
       price: okPrice ? Math.round(parseFloat(price) * 100) : NaN,
       cap,
       sponsors,
@@ -420,10 +426,23 @@ export default function TierEditor({
                 </span>
               </div>
               <div className="line field">
+                <span className="grp shrink" style={{ flex: '1 1 auto' }}>
+                  <span className="dim">SHORT LINE</span>
+                  <input
+                    style={{ ...field, flex: '1 1 auto', minWidth: 0 }}
+                    value={r.tagline}
+                    maxLength={TAGLINE_MAX}
+                    placeholder="A FEW WORDS (on its row of the list)"
+                    aria-label={`tier ${i + 1} short line, shown on its row of the list`}
+                    onChange={(e) => set(i, { tagline: e.target.value })}
+                  />
+                </span>
+              </div>
+              <div className="line field">
                 <Grow
                   style={{ ...field, flex: '1 1 20em' }}
                   value={r.blurb}
-                  placeholder="WHAT IT IS FOR (shown under the name)"
+                  placeholder="WHAT IT IS FOR (opens once the tier is picked)"
                   aria-label={`tier ${i + 1} description`}
                   onChange={(e) => set(i, { blurb: e.target.value.replace(/\s*\n\s*/g, ' ') })}
                 />
@@ -542,7 +561,7 @@ export default function TierEditor({
           onClick={() =>
             edit([
               ...rows,
-              { key: newKey(), name: '', blurb: '', price: '', cap: '', sponsors: '', every: '', step: '', per: '', bonus: '' },
+              { key: newKey(), name: '', blurb: '', tagline: '', price: '', cap: '', sponsors: '', every: '', step: '', per: '', bonus: '' },
             ])
           }
         >

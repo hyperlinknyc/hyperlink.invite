@@ -24,7 +24,8 @@ import {
   floorEstimate,
   validateTiers,
   dollars,
-  carouselStart,
+  startTier,
+  TAGLINE_MAX,
   yourShare,
   type TierDraft,
 } from '../lib/tierMath';
@@ -237,11 +238,14 @@ test('saving edits tiers in place and retires the ones left out', async () => {
     { name: 'B', price: 500, cap: 10 },
   ]);
   const res = await saveTiers([
-    { id: first.B.id, name: 'B RENAMED', blurb: 'x', price: 600, cap: 5 },
+    { id: first.B.id, name: 'B RENAMED', blurb: 'x', tagline: ' FEW WORDS ', price: 600, cap: 5 },
   ]);
   assert.ok(res.ok);
   const now = await activeTiers();
-  assert.deepEqual(now.map((t) => [t.id, t.name, t.price, t.cap]), [[first.B.id, 'B RENAMED', 600, 5]]);
+  assert.deepEqual(
+    now.map((t) => [t.id, t.name, t.tagline, t.price, t.cap]),
+    [[first.B.id, 'B RENAMED', 'FEW WORDS', 600, 5]]
+  );
   // Retired, not deleted: a ticket sold at A keeps its name.
   const all = await q(`SELECT name, active FROM ticket_tiers ORDER BY id`);
   assert.deepEqual(all.map((r) => [r.name, r.active]), [['A', false], ['B RENAMED', true]]);
@@ -309,6 +313,24 @@ test('saving keeps sponsorship pointing at the right tier', async () => {
   assert.match(
     String(validateTiers([{ name: 'X', blurb: '', price: 3000, cap: null, bonusInvites: 3 }])),
     /extra invites/
+  );
+  // Every tier has its few words for the list, saved with it, each short
+  // enough for one row on a phone.
+  assert.deepEqual(
+    res.tiers.map((t) => t.tagline),
+    SUGGESTED_TIERS.map((t) => t.tagline)
+  );
+  for (const t of res.tiers) assert.ok(t.tagline && t.tagline.length <= TAGLINE_MAX, t.name);
+  // The words leave the invitation out: the list adds it from bonusInvites,
+  // so it is never promised in a full room, where none is offered.
+  for (const t of SUGGESTED_TIERS) assert.doesNotMatch(`${t.tagline} ${t.blurb}`, /INVIT/, t.name);
+  assert.match(
+    String(validateTiers([{ name: 'X', blurb: '', tagline: 'Y'.repeat(TAGLINE_MAX + 1), price: 3000, cap: null }])),
+    /short line/
+  );
+  assert.equal(
+    validateTiers([{ name: 'X', blurb: '', tagline: 'Y'.repeat(TAGLINE_MAX), price: 3000, cap: null }]),
+    null
   );
   assert.deepEqual([honor.cap, honor.releaseStep, honor.releaseEvery], [30, 10, 40]);
   assert.deepEqual([by.ACCESSIBILITY.cap, by.ACCESSIBILITY.releaseStep, by.ACCESSIBILITY.releaseEvery], [40, 10, 30]);
@@ -432,7 +454,7 @@ test('the plain calendar file has no code in it', () => {
   assert.match(ics, /DESCRIPTION:HYPERLINK tonight\r\n/);
 });
 
-// ── the carousel ─────────────────────────────────────────────────────
+// ── the list's starting pick ────────────────────────────────────────
 
 const st = (status: 'open' | 'limited' | 'soon' | 'soldout', price = 0, mine = false) => ({
   status,
@@ -440,34 +462,34 @@ const st = (status: 'open' | 'limited' | 'soon' | 'soldout', price = 0, mine = f
   mine,
 });
 
-test('carousel opens on the middle of the scale — SUGGESTED in the suggested set', async () => {
+test('the list starts on the middle of the scale — SUGGESTED in the suggested set', async () => {
   const offers = SUGGESTED_TIERS.map((t) => ({ name: t.name, ...st(t.cap === null ? 'open' : 'limited', t.price) }));
-  assert.equal(offers[carouselStart(offers)].name, 'SUGGESTED');
+  assert.equal(offers[startTier(offers)].name, 'SUGGESTED');
   // Even and tiny scales: the upper middle, then the only one.
-  assert.equal(carouselStart([st('open'), st('open'), st('open'), st('open')]), 1);
-  assert.equal(carouselStart([st('open')]), 0);
-  assert.equal(carouselStart([]), 0);
+  assert.equal(startTier([st('open'), st('open'), st('open'), st('open')]), 1);
+  assert.equal(startTier([st('open')]), 0);
+  assert.equal(startTier([]), 0);
 });
 
-test('carousel comes back to the tier the guest already picked', async () => {
+test('the list comes back to the tier the guest already picked', async () => {
   const offers = [st('open'), st('open'), st('open'), st('limited', 2000, true), st('limited')];
-  assert.equal(carouselStart(offers), 3);
+  assert.equal(startTier(offers), 3);
 });
 
-test('carousel steps off a middle it cannot sell — to the pricier neighbour first', async () => {
+test('the list steps off a middle it cannot sell — to the pricier neighbour first', async () => {
   // High to low: the pricier neighbour is the one before.
   assert.equal(
-    carouselStart([st('open', 3500), st('open', 3000), st('soon', 2500), st('limited', 2000), st('limited', 500)]),
+    startTier([st('open', 3500), st('open', 3000), st('soon', 2500), st('limited', 2000), st('limited', 500)]),
     1
   );
   // Low to high: the same tier, now after the middle.
   assert.equal(
-    carouselStart([st('limited', 500), st('limited', 2000), st('soldout', 2500), st('open', 3000), st('open', 3500)]),
+    startTier([st('limited', 500), st('limited', 2000), st('soldout', 2500), st('open', 3000), st('open', 3500)]),
     3
   );
-  assert.equal(carouselStart([st('soldout'), st('soon'), st('soldout'), st('limited'), st('soldout')]), 3);
+  assert.equal(startTier([st('soldout'), st('soon'), st('soldout'), st('limited'), st('soldout')]), 3);
   // Everything shut: the middle, rather than nothing.
-  assert.equal(carouselStart([st('soldout'), st('soon'), st('soldout')]), 1);
+  assert.equal(startTier([st('soldout'), st('soon'), st('soldout')]), 1);
 });
 
 // ── sponsored spots ──────────────────────────────────────────────────
@@ -623,7 +645,7 @@ test('the tiers route never exposes counts', async () => {
   const body = await reply.json();
   assert.equal(body.result, 'ok');
   assert.equal(body.tiers.length, 5);
-  const allowed = new Set(['id', 'name', 'blurb', 'price', 'status', 'opened', 'bonusInvites', 'mine']);
+  const allowed = new Set(['id', 'name', 'blurb', 'tagline', 'price', 'status', 'opened', 'bonusInvites', 'mine']);
   for (const tier of body.tiers) {
     for (const key of Object.keys(tier)) assert.ok(allowed.has(key), `leaks "${key}"`);
     assert.ok(['open', 'limited', 'soon', 'soldout'].includes(tier.status));

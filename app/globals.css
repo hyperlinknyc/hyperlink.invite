@@ -710,284 +710,162 @@ a.cta:active {
   color: var(--bg);
 }
 
-/* ── the ticket desk: a character select ──────────────────────────────
-   One tier at a time, big, its neighbours peeking in at the edges so it is
-   plain there is more either side. Native scroll-snap does the swiping, so
-   the momentum, the rubber band and the stop on each tier are the phone's
-   own rather than imitations of them. The stage bleeds out to the card's
-   edge, so the peeks are cut off by the card and not floating inside it. */
+/* ── the ticket desk: every tier on one list ─────────────────────────
+   A row per tier: the price in a column of its own, so the prices line up
+   down the list and read as a scale, then the name and a few words. The
+   picked row is lit and opens its longer description. The radio buttons
+   underneath are hidden; the row is what is drawn and tapped. */
 .tsel {
   margin: 14px 0 6px;
 }
 .tsel-head {
-  display: flex;
-  justify-content: space-between;
   font-size: 0.82em;
   letter-spacing: 0.14em;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
-.tsel-stage {
-  position: relative;
-  margin: 0 -14px;
-  container-type: inline-size;
+.tsel-list {
+  display: grid;
+  /* The price column is as wide as the widest price, on every row. */
+  grid-template-columns: max-content 1fr;
+  column-gap: 12px;
+  row-gap: 6px;
+  margin-bottom: 14px;
 }
-.tsel-track {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  padding: 8px 0 10px;
-  outline: none;
+.tsel-row {
+  grid-column: 1 / -1;
+  display: grid;
+  /* Without subgrid each row sizes its own price column; 3ch fits "$35". */
+  grid-template-columns: minmax(3ch, max-content) 1fr;
+  column-gap: 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  border: 1px solid var(--faint);
+  border-radius: 8px;
+  background: rgba(62, 230, 62, 0.02);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-color 0.12s,
+    background 0.12s,
+    box-shadow 0.12s;
 }
-.tsel-track::-webkit-scrollbar {
-  display: none;
+@supports (grid-template-columns: subgrid) {
+  .tsel-row {
+    grid-template-columns: subgrid;
+  }
 }
-.tsel-track:focus-visible .tsel-slide.on {
+.tsel-row.on {
+  border-color: var(--green);
+  background: rgba(62, 230, 62, 0.06);
+  box-shadow: 0 0 0 1px rgba(62, 230, 62, 0.25), 0 0 16px rgba(62, 230, 62, 0.16);
+}
+.tsel-row:has(input:focus-visible) {
   outline: 1px dashed var(--green);
   outline-offset: 3px;
 }
-/* Room either side so the first and last tiers can sit in the middle too.
-   Percentages first, for a browser without container units. */
-.tsel-track::before,
-.tsel-track::after {
-  content: '';
-  flex: 0 0 calc(12% - 10px);
-  flex-basis: calc(12cqw - 10px);
+.tsel-price {
+  font-size: 1.2em;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--green);
+  text-shadow: 0 0 8px rgba(62, 230, 62, 0.3);
 }
-.tsel-slide {
-  position: relative;
-  flex: 0 0 76%;
-  flex-basis: 76cqw;
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
+.tsel-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 14px 14px 12px;
-  border: 1px solid var(--faint);
-  border-radius: 10px;
-  background: rgba(62, 230, 62, 0.025);
-  cursor: pointer;
-  transform: scale(0.9);
-  opacity: 0.4;
-  transition:
-    transform 180ms ease-out,
-    opacity 180ms ease-out,
-    border-color 180ms,
-    box-shadow 180ms;
-  -webkit-tap-highlight-color: transparent;
-  user-select: none;
-  -webkit-user-select: none;
+  min-width: 0;
 }
-.tsel-slide.on {
-  transform: none;
-  opacity: 1;
-  border-color: var(--green);
-  box-shadow: 0 0 0 1px rgba(62, 230, 62, 0.25), 0 0 18px rgba(62, 230, 62, 0.18);
-}
-.tsel-slide.on.gone {
-  border-color: rgba(255, 179, 64, 0.5);
-  box-shadow: none;
-}
-.tsel-price {
-  font-size: 2.3em;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--green);
-  text-shadow: 0 0 10px rgba(62, 230, 62, 0.35);
-}
-.tsel-slide.gone .tsel-price {
-  color: var(--dim);
-  text-shadow: none;
-  text-decoration: line-through;
+.tsel-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
 }
 .tsel-name {
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
-.tsel-blurb {
+/* +1 INVITE, SOLD OUT, MORE SOON: on the right of the name, under it if
+   the name is too long to share the line. */
+.tsel-flags {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 0.72em;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
   color: var(--dim);
-  font-size: 0.88em;
-  line-height: 1.45;
 }
-.tsel-foot {
-  margin-top: auto;
-  padding-top: 4px;
+.tsel-flags:empty {
+  display: none;
+}
+.tsel-perk {
+  padding: 0 4px;
+  color: var(--green);
+  font-weight: 700;
+  border: 1px solid rgba(62, 230, 62, 0.6);
+  border-radius: 4px;
+}
+.tsel-tag {
+  margin-top: 3px;
+  font-size: 0.8em;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+.tsel-more {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+  margin-top: 5px;
   font-size: 0.8em;
-  letter-spacing: 0.1em;
+  line-height: 1.45;
+  letter-spacing: 0.04em;
 }
-/* Waiting on the next wave: shut like a sold-out tier, but not struck
-   through, because it is coming back. */
-.tsel-slide.soon .tsel-price {
-  color: var(--dim);
-  text-shadow: none;
+.tsel-blurb {
+  color: var(--text);
 }
-.tsel-slide.on.soon {
-  border-color: var(--dim);
-  box-shadow: none;
-}
+.tsel-means,
 .tsel-opened {
   color: var(--green);
 }
-/* What the tier comes with: the line that answers "what do I get". */
-.tsel-perk {
-  color: var(--green);
-  font-weight: 700;
-}
-.tsel-stamp {
-  position: absolute;
-  top: 16px;
-  right: 12px;
-  padding: 2px 6px;
-  border: 1px solid var(--amber);
-  color: var(--amber);
-  font-size: 0.75em;
-  letter-spacing: 0.14em;
-  transform: rotate(-6deg);
-}
-.tsel-stamp.soon {
-  border-color: var(--dim);
+.tsel-limited {
+  font-size: 0.9em;
+  letter-spacing: 0.1em;
   color: var(--dim);
 }
-.tsel-locked {
-  color: var(--green);
+/* Shut: greyed, and a sold-out price struck through. MORE SOON is not
+   struck through, because it is coming back. */
+.tsel-row.gone,
+.tsel-row.soon {
+  cursor: default;
 }
-/* The lock-in: the chosen tier flashes, so it is unmistakable which one
-   was taken. */
-.tsel-slide.locked {
+.tsel-row.gone .tsel-price,
+.tsel-row.soon .tsel-price,
+.tsel-row.gone .tsel-name,
+.tsel-row.soon .tsel-name {
+  color: var(--dim);
+  text-shadow: none;
+}
+.tsel-row.gone .tsel-price {
+  text-decoration: line-through;
+}
+.tsel-row.on.gone,
+.tsel-row.on.soon {
+  border-color: var(--dim);
+  background: transparent;
+  box-shadow: none;
+}
+/* The lock-in: the chosen row flashes, so it is unmistakable which one was
+   taken. */
+.tsel-row.locked {
   animation: tsel-lock 420ms ease-out;
 }
 @keyframes tsel-lock {
   30% {
-    transform: scale(1.035);
     background: rgba(62, 230, 62, 0.16);
-    box-shadow: 0 0 0 2px var(--green), 0 0 34px rgba(62, 230, 62, 0.55);
+    box-shadow: 0 0 0 2px var(--green), 0 0 30px rgba(62, 230, 62, 0.5);
   }
-  100% {
-    transform: none;
-  }
-}
-.tsel-arrow {
-  position: absolute;
-  top: 50%;
-  width: 36px;
-  height: 64px;
-  margin-top: -32px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  font: inherit;
-  font-size: 1.7em;
-  line-height: 1;
-  color: var(--green);
-  background: rgba(8, 9, 11, 0.75);
-  border: 1px solid rgba(62, 230, 62, 0.35);
-  border-radius: 8px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.tsel-arrow {
-  /* Touch passes through to the strip underneath: a swipe that starts on an
-     arrow — where a right thumb swiping left usually lands — still moves the
-     carousel, and a tap there steps the same way the arrow would. */
-  pointer-events: none;
-}
-.tsel-arrow.prev {
-  left: 4px;
-}
-.tsel-arrow.next {
-  right: 4px;
-}
-.tsel-arrow:disabled {
-  visibility: hidden;
-}
-.tsel-arrow:focus-visible {
-  outline: 1px dashed var(--green);
-  outline-offset: 2px;
-}
-/* The roster: every price at once, like the row of portraits on a select
-   screen. The one in the middle of the carousel is lit; a sold-out one is
-   struck through but still there. */
-.tsel-roster {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin: 2px 0 12px;
-}
-/* With a perk under it, the row's gap moves below the line instead. */
-.tsel-roster:has(+ .tsel-perks) {
-  margin-bottom: 8px;
-}
-.tsel-chip {
-  position: relative;
-  min-width: 3.6em;
-  min-height: 36px;
-  padding: 0 6px;
-  font: inherit;
-  font-size: 0.85em;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--faint);
-  border-radius: 6px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-}
-.tsel-chip.on {
-  color: var(--bg);
-  background: var(--green);
-  border-color: var(--green);
-  font-weight: 700;
-}
-.tsel-chip.gone {
-  color: var(--dim);
-  text-decoration: line-through;
-}
-.tsel-chip.soon {
-  color: var(--dim);
-}
-.tsel-chip.soon.on {
-  color: var(--bg);
-  background: var(--dim);
-  border-color: var(--dim);
-}
-.tsel-chip.gone.on {
-  color: var(--bg);
-  background: var(--dim);
-  border-color: var(--dim);
-}
-/* "+1" on a price that comes with an extra invite: a tab on the chip's top
-   edge, dark-backed so it reads on the green selected chip as well. */
-.tsel-chip-perk {
-  position: absolute;
-  top: -8px;
-  right: -5px;
-  padding: 0 3px;
-  font-size: 0.72em;
-  font-weight: 700;
-  line-height: 1.35;
-  color: var(--green);
-  background: var(--bg);
-  border: 1px solid var(--green);
-  border-radius: 4px;
-  pointer-events: none;
-}
-/* What the "+1" means, under the price row. */
-.tsel-perks {
-  margin: 0 0 12px;
-  text-align: center;
-  font-size: 0.75em;
-  letter-spacing: 0.12em;
-  color: var(--green);
 }
 .tsel-go {
   display: flex;
@@ -1026,24 +904,11 @@ a.cta:active {
   animation: none;
   cursor: default;
 }
-/* Kept in place once seen, only faded, so the card does not shift under a
-   thumb that is about to press SELECT. */
-.tsel-hint {
-  margin-top: 8px;
-  text-align: center;
-  font-size: 0.75em;
-  letter-spacing: 0.14em;
-  color: var(--dim);
-  transition: opacity 300ms;
-}
-.tsel-hint.seen {
-  opacity: 0;
-}
 @media (prefers-reduced-motion: reduce) {
-  .tsel-slide {
+  .tsel-row {
     transition: none;
   }
-  .tsel-slide.locked,
+  .tsel-row.locked,
   .tsel-go {
     animation: none;
   }

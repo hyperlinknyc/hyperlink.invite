@@ -7,8 +7,12 @@ import { MAX_BONUS_INVITES } from './config';
 export type Tier = {
   id: number;
   name: string;
-  /** What the tier is for, in the guest's words. Shown under the name. */
+  /** What the tier is for, in the guest's words. Opens under the name once
+   *  the guest picks the tier on the list. */
   blurb: string;
+  /** A few words on the tier's row of the list, where every tier shows at
+   *  once: what it does, so the scale can be compared at a glance. */
+  tagline: string;
   /** Cents. */
   price: number;
   /** How many may be sold, per world. Null is no limit. */
@@ -31,6 +35,7 @@ export type TierDraft = {
   id?: number;
   name: string;
   blurb: string;
+  tagline?: string | null;
   price: number;
   cap: number | null;
   /** The tier this one sponsors, as its INDEX in the same list — an index
@@ -42,6 +47,9 @@ export type TierDraft = {
   bonusInvites?: number | null;
 };
 
+/** The most a tier's short line may run: one line on a phone's row. */
+export const TAGLINE_MAX = 40;
+
 /** Stripe will not charge less than this in USD. */
 export const MIN_TIER_CENTS = 50;
 
@@ -51,8 +59,8 @@ export const MIN_TIER_CENTS = 50;
  * a sale, and a $0 tier would put a ticket in the flow that Stripe cannot
  * charge.
  *
- * Cheapest first. Guests see the list left to right in that order, like a
- * number line or a price slider: paying more reads as moving forward.
+ * Cheapest first. Guests see the list top to bottom in that order, every
+ * tier at once, starting with SUGGESTED picked (see startTier).
  *
  * Worst case for a full 200-person room with these caps — everyone not on a
  * capped tier paying the cheapest uncapped price, $25 — is $4,200 gross,
@@ -70,6 +78,7 @@ export const MIN_TIER_CENTS = 50;
 export const SUGGESTED_TIERS: TierDraft[] = [
   {
     name: 'HONOR SYSTEM — NEEDS BASED',
+    tagline: 'FOR ANYONE SHORT ON FUNDS',
     blurb:
       'DEEPLY DISCOUNTED. FOR BIPOC, QUEER AND TRANS PEOPLE, STUDENTS, UNDEREMPLOYED FOLKS AND ANYONE WITH LIMITED FUNDS. HONOR SYSTEM — PLEASE LEAVE THESE FOR THOSE WHO NEED THEM.',
     price: 500,
@@ -79,6 +88,7 @@ export const SUGGESTED_TIERS: TierDraft[] = [
   },
   {
     name: 'ACCESSIBILITY',
+    tagline: 'THE SAME NIGHT, FOR A LITTLE LESS',
     blurb: 'PAYING LESS LETS YOUR COMMUNITY HOLD YOU AND SUPPORT YOU.',
     price: 2000,
     cap: 40,
@@ -87,6 +97,7 @@ export const SUGGESTED_TIERS: TierDraft[] = [
   },
   {
     name: 'SUGGESTED',
+    tagline: 'COVERS YOUR NIGHT',
     blurb: 'COVERS YOUR NIGHT — THE ROOM, THE SOUND, THE ARTISTS.',
     price: 2500,
     cap: null,
@@ -94,10 +105,14 @@ export const SUGGESTED_TIERS: TierDraft[] = [
   // The two above SUGGESTED say what the guest gets, not what the money is
   // for in the abstract: an invitation of their own to hand out, and a $5
   // place opened for someone else. A $5 place is $20 short of SUGGESTED, so
-  // it takes 4 tickets $5 over to open one, or 2 tickets $10 over.
+  // it takes 4 tickets $5 over to open one, or 2 tickets $10 over. Their
+  // words leave the invitation out: the list adds it from EXTRA INVITES, so
+  // it is never promised once the room is full and none can be sent.
   {
     name: 'BRING ONE MORE',
-    blurb: 'YOUR NIGHT, PLUS ONE MORE INVITE TO SEND. EVERY 4 OF THESE ALSO OPENS A $5 SPOT.',
+    tagline: 'EVERY 4 OF THESE OPENS A $5 SPOT',
+    blurb:
+      'COVERS YOUR NIGHT, PLUS $5 TOWARDS THE $5 SPOTS. EVERY 4 OF THESE OPENS ONE FOR SOMEONE WHO COULD NOT COME OTHERWISE.',
     price: 3000,
     cap: null,
     sponsors: 0,
@@ -106,7 +121,9 @@ export const SUGGESTED_TIERS: TierDraft[] = [
   },
   {
     name: 'PAY IT FORWARD',
-    blurb: 'ONE MORE INVITE FOR YOU, AND EVERY 2 OF THESE OPENS A $5 SPOT FOR SOMEONE WHO NEEDS IT.',
+    tagline: 'EVERY 2 OF THESE OPENS A $5 SPOT',
+    blurb:
+      'COVERS YOUR NIGHT, PLUS $10 TOWARDS THE $5 SPOTS. EVERY 2 OF THESE OPENS ONE FOR SOMEONE WHO COULD NOT COME OTHERWISE.',
     price: 3500,
     cap: null,
     // Index 0: HONOR SYSTEM, at the top.
@@ -126,6 +143,9 @@ export function validateTiers(list: TierDraft[]): string | null {
     if (!name) return `${n}: name cannot be empty`;
     if (name.length > 60) return `${n}: name is too long`;
     if (String(t?.blurb ?? '').length > 300) return `${n}: description is too long`;
+    if (String(t?.tagline ?? '').trim().length > TAGLINE_MAX) {
+      return `${n}: short line is too long — ${TAGLINE_MAX} characters at most`;
+    }
     const price = Number(t?.price);
     if (!Number.isInteger(price) || price < MIN_TIER_CENTS || price > 1000000) {
       return `${n}: price must be between $0.50 and $10,000`;
@@ -329,32 +349,6 @@ export function dollars(cents: number): string {
   })}`;
 }
 
-/**
- * The line under the price row that says which tickets come with extra
- * invitations: "$30 AND UP COMES WITH ONE MORE INVITE".
- *
- * The carousel opens on the middle of the scale, so a guest who never swipes
- * never sees the top tiers' cards — but everyone sees the price row. Said as
- * a plain fact about the scale, not as a nudge on the ticket in front of them.
- * "AND UP" only when every tier from the cheapest one with a perk upwards has
- * the same perk; otherwise the prices are named. Null when no tier has one.
- */
-export function perkLine(offers: { price: number; bonusInvites?: number }[]): string | null {
-  const has = (o: { bonusInvites?: number }) => (o.bonusInvites ?? 0) > 0;
-  const perks = offers.filter(has).sort((a, b) => a.price - b.price);
-  if (!perks.length) return null;
-  const counts = new Set(perks.map((o) => o.bonusInvites));
-  const n = perks[0].bonusInvites ?? 1;
-  const what =
-    counts.size > 1 ? 'MORE INVITES' : n === 1 ? 'ONE MORE INVITE' : `${n} MORE INVITES`;
-  const from = perks[0].price;
-  const upward = counts.size === 1 && offers.every((o) => o.price < from || has(o));
-  if (upward && offers.some((o) => o.price > from)) return `${dollars(from)} AND UP COMES WITH ${what}`;
-  const prices = [...new Set(perks.map((o) => dollars(o.price)))];
-  const named = prices.length === 1 ? prices[0] : `${prices.slice(0, -1).join(', ')} AND ${prices[prices.length - 1]}`;
-  return `${named} ${prices.length === 1 ? 'COMES' : 'COME'} WITH ${what}`;
-}
-
 /** One line of the order summary above PAY. `note` is a dim second line. */
 export type OrderLine = { label: string; note?: string; amount: number };
 
@@ -393,18 +387,19 @@ export function orderSummary(o: {
 }
 
 /**
- * Which tier the carousel opens on.
+ * Which tier the ticket list starts with picked.
  *
- * A carousel shows one tier at a time, and the one shown first is the one
- * most people take — so this is a pricing decision, not a layout one. It
- * opens on the middle of the scale (with the suggested set, SUGGESTED $25):
- * neither the top price, which reads as pushy, nor the bottom, which quietly
- * makes the cheapest ticket the default. A guest who already picked a tier
- * comes back to it. If the middle cannot be bought right now it moves to the
- * nearest tier that can, trying the pricier neighbour first — so the answer
- * is the same whichever way round the admin has ordered the scale.
+ * Every tier is on the list, but one has to be picked to begin with, and the
+ * one picked first is the one most people take — so this is a pricing
+ * decision, not a layout one. It starts on the middle of the scale (with the
+ * suggested set, SUGGESTED $25): neither the top price, which reads as
+ * pushy, nor the bottom, which quietly makes the cheapest ticket the default.
+ * A guest who already picked a tier comes back to it. If the middle cannot be
+ * bought right now it moves to the nearest tier that can, trying the pricier
+ * neighbour first — so the answer is the same whichever way round the admin
+ * has ordered the scale.
  */
-export function carouselStart(
+export function startTier(
   offers: { status: TierStatus; mine?: boolean; price?: number }[]
 ): number {
   if (offers.length === 0) return 0;

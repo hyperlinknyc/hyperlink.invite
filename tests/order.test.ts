@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { orderSummary, perkLine } from '../lib/tierMath';
+import { orderSummary } from '../lib/tierMath';
 
 test('one plain ticket: one line, and the total is the charge', () => {
   assert.deepEqual(orderSummary({ ticket: 2000, camera: 0, total: 2000 }), {
@@ -62,25 +62,4 @@ test('a tier with an extra invitation lists it, at no charge, without moving the
   );
   assert.equal(orderSummary({ ticket: 3000, camera: 0, invites: 2, total: 3000 }).lines[1].label, '2 MORE INVITES');
   assert.equal(orderSummary({ ticket: 2500, camera: 0, invites: 0, total: 2500 }).lines.length, 1);
-});
-
-// ── the line under the price row ──────────────────────────────────────────
-
-test('the price row says which tickets come with an extra invite', () => {
-  const t = (price: number, bonusInvites?: number) => ({ price, ...(bonusInvites ? { bonusInvites } : {}) });
-  // The suggested scale: the top two, so "and up".
-  assert.equal(
-    perkLine([t(500), t(2000), t(2500), t(3000, 1), t(3500, 1)]),
-    '$30 AND UP COMES WITH ONE MORE INVITE'
-  );
-  // Only the top one: named, not "and up" (nothing is above it).
-  assert.equal(perkLine([t(2500), t(3500, 1)]), '$35 COMES WITH ONE MORE INVITE');
-  // A gap in the middle: the prices are named.
-  assert.equal(perkLine([t(2500, 1), t(3000), t(3500, 1)]), '$25 AND $35 COME WITH ONE MORE INVITE');
-  // Different perks: said generally.
-  assert.equal(perkLine([t(2500), t(3000, 1), t(3500, 2)]), '$30 AND $35 COME WITH MORE INVITES');
-  assert.equal(perkLine([t(3000, 2), t(3500, 2)]), '$30 AND UP COMES WITH 2 MORE INVITES');
-  // None, or a full room (the server leaves the perk off): no line at all.
-  assert.equal(perkLine([t(500), t(2500)]), null);
-  assert.equal(perkLine([]), null);
 });

@@ -246,6 +246,9 @@ const SCHEMA: Stmt[] = [
   // the perk that makes a pricier tier about what the guest gets out of it.
   `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS bonus_invites INT NOT NULL DEFAULT 0
      CHECK (bonus_invites >= 0)`,
+  // A few words on what the tier is, on its row of the ticket list where
+  // every tier shows at once; the longer blurb opens under the one picked.
+  `ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS tagline TEXT NOT NULL DEFAULT ''`,
 
   // ── instagram ──────────────────────────────────────────────────────────
   // The handle the guest says they will follow from. The account is private

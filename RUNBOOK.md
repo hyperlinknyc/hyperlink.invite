@@ -148,13 +148,13 @@ Set in `/admin → EVENT SETTINGS`:
 Stripe charges that tier's price. The price is always read on the server,
 so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
 
-| tier | price | limit | waves | sponsors | extra invites |
-|---|---|---|---|---|---|
-| HONOR SYSTEM — NEEDS BASED | $5 | 30 | 10 at a time, next every 40 sold | — | — |
-| ACCESSIBILITY | $20 | 40 | 10 at a time, next every 30 sold | — | — |
-| SUGGESTED | $25 | none | — | — | — |
-| BRING ONE MORE | $30 | none | — | +1 HONOR spot every 4 paid | 1 |
-| PAY IT FORWARD | $35 | none | — | +1 HONOR spot every 2 paid | 1 |
+| tier | price | short line | limit | waves | sponsors | extra invites |
+|---|---|---|---|---|---|---|
+| HONOR SYSTEM — NEEDS BASED | $5 | FOR ANYONE SHORT ON FUNDS | 30 | 10 at a time, next every 40 sold | — | — |
+| ACCESSIBILITY | $20 | THE SAME NIGHT, FOR A LITTLE LESS | 40 | 10 at a time, next every 30 sold | — | — |
+| SUGGESTED | $25 | COVERS YOUR NIGHT | none | — | — | — |
+| BRING ONE MORE | $30 | EVERY 4 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 4 paid | 1 |
+| PAY IT FORWARD | $35 | EVERY 2 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 2 paid | 1 |
 
 The math behind the top two: a $5 place is $20 short of SUGGESTED, so it
 takes 4 tickets that are $5 over ($30) or 2 that are $10 over ($35) to pay
@@ -165,8 +165,15 @@ Edit names, prices, descriptions and limits, reorder with `[↑] [↓]`, then
 `[SAVE TIERS]`. A blank limit means unlimited. Deleting every tier and
 saving goes back to the single TICKET $ price.
 
-Guests see the tiers in this order, left to right, so the suggested set
-runs cheapest on the left and $35 on the right, like a price slider.
+Guests see every tier at once, as a list in this order (cheapest at the
+top), with SUGGESTED picked to start — the middle of the scale, or the
+nearest tier on sale to it. Each row shows the price, the name and the
+**short line** (`SHORT LINE` in the editor, 40 characters at most), so the
+whole scale can be compared without tapping anything. Tapping a row picks it
+and opens its longer **description** in place of the short line;
+`CONTINUE WITH $N` goes on to the card form. Keep the short line to what the
+tier does, and leave extra invites out of both: the list adds `+1 INVITE`
+itself, and drops it once the room is full.
 `[LOAD SUGGESTED]` over a saved set keeps each tier's sales with it,
 matching rows by name, never by position.
 
@@ -187,7 +194,7 @@ matching rows by name, never by position.
   the target must have a limit, and sponsorship can't go round in a circle.
 - **Extra invites.** `EXTRA INVITES` under a tier (0–2, blank is none) is
   how many more invitations a guest gets once that ticket is **paid**. The
-  tier card shows `+1 INVITE`, the order summary above PAY lists
+  tier's row on the list shows `+1 INVITE`, the order summary above PAY lists
   `ONE MORE INVITE · INCLUDED`, and straight after the paid card the guest
   is handed the extra invitation to name and send, the same way as their
   first two, before the closing cards. The done card then says
@@ -220,15 +227,15 @@ matching rows by name, never by position.
   limit is taken and nothing sponsors it. `/admin` still shows the real
   numbers. (Why: "40 LEFT" tells people there's plenty, and "2 LEFT" sets off
   a rush on the cheap tickets from people who don't need them.)
-- **Guests browse the tiers as a carousel**: one big tier at a time, with
-  the next ones peeking in at the sides. They swipe, tap the ‹ › arrows, or
-  tap a price in the row underneath, then press SELECT. Browsing never buys
-  anything. **It opens on the middle tier of your list** (SUGGESTED with the
-  suggested set), so put the price you want people to see first in the middle.
-- **A sold-out or MORE SOON tier stays in the carousel and the price row**,
-  stamped and greyed out, so guests can see the whole scale. If someone takes
-  the last place while another guest is choosing, the second guest is told
-  and the tiers refresh.
+- **Picking never buys anything.** Tapping a row only picks it; the guest
+  still presses `CONTINUE WITH $N`, sees the order summary and pays. **The
+  list starts with the middle tier of your list picked** (SUGGESTED with the
+  suggested set), so put the price you want people to start from in the
+  middle.
+- **A sold-out or MORE SOON tier stays on the list**, greyed out (a sold-out
+  price struck through) and not pickable, so guests can see the whole scale.
+  If someone takes the last place while another guest is choosing, the
+  second guest is told and the tiers refresh.
 - **The worst-case floor** under the editor assumes every seat at CAPACITY
   buys the cheapest ticket still available, with full limits. It shows gross,
   Stripe fees (2.9% + 30¢ per ticket) and net. Below it, `YOUR SHARE %` and
