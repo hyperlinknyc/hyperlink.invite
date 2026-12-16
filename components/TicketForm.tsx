@@ -8,7 +8,7 @@ import {
   useElements,
   useStripe,
 } from '@stripe/react-stripe-js';
-import { carouselStart, dollars, type TierStatus } from '@/lib/tierMath';
+import { carouselStart, dollars, orderSummary, type TierStatus } from '@/lib/tierMath';
 
 /**
  * The card form, mounted inside the terminal.
@@ -143,6 +143,48 @@ function CameraAddon({
   );
 }
 
+/**
+ * The order, between the card fields and PAY: each thing being bought, its
+ * price, and the total the button will charge, the way a shop shows the
+ * basket once more before "place order". Read-only — it is a receipt, not
+ * another thing to tap — and dimmed while the camera is changing the total,
+ * so nobody reads a figure that is about to move.
+ *
+ * Where the receipt goes is said under it: the address is the one thing on
+ * this screen still worth fixing a typo in, and this is the last free moment.
+ */
+function OrderSummary({
+  order,
+  email,
+  working,
+}: {
+  order: ReturnType<typeof orderSummary>;
+  email?: string | null;
+  working: boolean;
+}) {
+  return (
+    <div className={'order' + (working ? ' working' : '')} role="group" aria-label="Your order">
+      <div className="order-head" aria-hidden>
+        YOUR ORDER
+      </div>
+      {order.lines.map((l) => (
+        <div key={l.label} className="order-row">
+          <span className="order-label">
+            {l.label}
+            {l.note ? <span className="order-note">{l.note}</span> : null}
+          </span>
+          <span className="order-amount">{dollars(l.amount)}</span>
+        </div>
+      ))}
+      <div className={'order-row order-total' + (order.lines.length ? '' : ' alone')} aria-live="polite">
+        <span className="order-label">TOTAL</span>
+        <span className="order-amount">{dollars(order.total)}</span>
+      </div>
+      {email ? <div className="order-to">{`RECEIPT TO ${email.toUpperCase()}`}</div> : null}
+    </div>
+  );
+}
+
 const APPEARANCE = {
   theme: 'night' as const,
   variables: {
@@ -183,10 +225,13 @@ function Inner({
   onMessage,
   payLabel = '[ PAY ]',
   addon,
+  order,
 }: Omit<Props, 'onPaid' | 'tiered'> & {
   onPaid: () => void;
   payLabel?: string;
   addon?: Addon | null;
+  /** What is being bought, for the summary above PAY. */
+  order?: ReturnType<typeof orderSummary> | null;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -257,6 +302,9 @@ function Inner({
           ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
         }}
       />
+      {order && order.total > 0 ? (
+        <OrderSummary order={order} email={email} working={working} />
+      ) : null}
       <button
         type="button"
         onClick={pay}
@@ -315,6 +363,8 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   const [failed, setFailed] = useState<string | null>(null);
   /** The total on the intent, camera included, for the PAY button. */
   const [amount, setAmount] = useState(0);
+  /** What the ticket itself costs, for the order summary. */
+  const [ticketAmount, setTicketAmount] = useState(0);
   const [cameraPrice, setCameraPrice] = useState(0);
   const [camera, setCamera] = useState(false);
   const asked = useRef(false);
@@ -339,6 +389,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
       if (r?.result === 'paid') return onPaid();
       if (r?.result === 'ok' && r.clientSecret) {
         setAmount(Number(r.amount ?? 0));
+        setTicketAmount(Number(r.ticketAmount ?? 0));
         setCameraPrice(Number(r.cameraPrice ?? 0));
         setCamera(!!r.camera);
         setClientSecret(String(r.clientSecret));
@@ -365,6 +416,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
       }
       if (r?.result === 'ok' && r.clientSecret) {
         setAmount(Number(r.amount ?? 0));
+        setTicketAmount(Number(r.ticketAmount ?? 0));
         setCamera(!!r.camera);
         setCameraPrice(Number(r.cameraPrice ?? 0));
         // Normally the same intent with a new amount. If Stripe would not
@@ -402,6 +454,11 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
         email={email}
         payLabel={amount > 0 ? `[ PAY ${dollars(amount)} ]` : undefined}
         addon={cameraPrice > 0 ? { price: cameraPrice, on: camera, toggle } : null}
+        order={orderSummary({
+          ticket: ticketAmount,
+          camera: camera ? cameraPrice : 0,
+          total: amount,
+        })}
         onPaid={() => onPaid({ camera: camera ? cameraPrice : null })}
         onMessage={onMessage}
       />
@@ -716,6 +773,12 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
                 ? { price: chosen.cameraPrice, on: camera, toggle: toggleCamera }
                 : null
             }
+            order={orderSummary({
+              tier: t.name,
+              ticket: chosen.ticketAmount,
+              camera: camera ? chosen.cameraPrice : 0,
+              total: chosen.amount,
+            })}
             onPaid={() =>
               onPaid({
                 tier: { name: t.name, price: chosen.ticketAmount },

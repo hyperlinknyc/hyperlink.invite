@@ -221,7 +221,9 @@ matching rows by name, never by position.
 `/admin → CAMERA $` (default `15`). House cameras are free for everyone on
 the night; this is for guests who want one to take home. Above the card
 fields at checkout, they can tick **ADD A DISPOSABLE CAMERA**. It's off until
-they tick it, and the PAY button shows the total with it included. They pay once: the camera goes on
+they tick it. Just above PAY, a **YOUR ORDER** summary lists the ticket (and
+its tier), the camera if ticked, the total and where the receipt goes, and the
+PAY button shows that same total. They pay once: the camera goes on
 the same Stripe charge as the ticket, and the receipt reads
 `HYPERLINK — <TIER> + DISPOSABLE CAMERA`.
 
