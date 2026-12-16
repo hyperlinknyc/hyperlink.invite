@@ -35,5 +35,30 @@ export const GLITCH_LOGO: Line = { spans: [{ t: '' }], logo: true, glitch: true 
 /** Where a first-time guest is in the flow: step n of total. */
 export type Progress = { step: number; total: number };
 
+/**
+ * The guest's place in their chain, pinned above the step strip on a first
+ * visit: the people above them, them, and the people they get to bring.
+ * Uncoloured until the chain's colour is revealed on the last cards, so the
+ * bar never gives it away early.
+ */
+export type ChainBar = {
+  /** Up to two people above them, nearest last, by first name and seat. */
+  above: { name: string; position: number }[];
+  /** The chain runs on above those two. */
+  more: boolean;
+  /** Their own seat number, once they have accepted. */
+  you: number | null;
+  /** When their code lapses, in Date.now() terms. Null once they are in,
+   *  and for a seed, which never lapses. */
+  deadline: number | null;
+  /** One per invitation they get: who it is addressed to, or null while it
+   *  is still theirs to pick. Empty for the final seat. */
+  picks: (string | null)[];
+  open: number;
+  capacity: number;
+  /** Their chain's colour, once revealed. */
+  lit: ChainColor | null;
+};
+
 /** The plain text of a line, for tests and measuring. */
 export const lineText = (l: Line): string => l.spans.map((s) => s.t).join('');

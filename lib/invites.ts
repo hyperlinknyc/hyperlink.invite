@@ -1167,6 +1167,73 @@ export async function chainLineage(code: string): Promise<number[]> {
   return rows.map((r) => Number(r.position));
 }
 
+/** Someone above a code in its chain, as the chain bar names them. */
+export type ChainName = { name: string; position: number };
+
+/** The most of a chain the bar names above the guest: the ones they might
+ *  actually know. Anyone further up is shown as ··· and nothing more. */
+export const CHAIN_NAMES_SHOWN = 2;
+
+/**
+ * A chain member's first name: the one their inviter typed when sending it
+ * (what their friends call them), or the first word of the name they put on
+ * the list — a seed has no inviter. Upper case, as the terminal prints it.
+ */
+export function chainFirstName(invited: unknown, guest: unknown): string {
+  const by = String(invited ?? '').trim().replace(/\s+/g, ' ');
+  const own = String(guest ?? '').trim().split(/\s+/)[0] ?? '';
+  return (by || own).toUpperCase();
+}
+
+/**
+ * What the chain bar shows a guest before they accept: the people above
+ * their code, nearest last, by first name and seat number, and how long the
+ * code has left.
+ *
+ * `expiresIn` is seconds, worked out by the database so a phone with its
+ * clock wrong still counts down the real time. Null for a seed: a seed never
+ * expires (see expireStaleCodes), so it has nothing to count down to.
+ */
+export async function chainBarFor(code: string): Promise<{
+  above: ChainName[];
+  more: boolean;
+  expiresIn: number | null;
+}> {
+  const [up, own] = await Promise.all([
+    q(
+      `WITH RECURSIVE up AS (
+         SELECT id, issuer_id, position, depth, guest_name, invited_name FROM codes WHERE code = $1
+         UNION ALL
+         SELECT c.id, c.issuer_id, c.position, c.depth, c.guest_name, c.invited_name
+         FROM codes c JOIN up ON up.issuer_id = c.id
+       )
+       SELECT position, guest_name, invited_name FROM up
+       WHERE position IS NOT NULL
+       ORDER BY depth ASC`,
+      [code]
+    ),
+    q(
+      `SELECT CASE WHEN issuer_id IS NULL THEN NULL
+                   ELSE GREATEST(0, EXTRACT(EPOCH FROM (
+                     COALESCE(code_expires_at, created_at + ($2 || ' hours')::interval) - now()
+                   )))::int
+              END AS expires_in
+         FROM codes WHERE code = $1`,
+      [code, String(CODE_TTL_HOURS)]
+    ),
+  ]);
+  const all = up.map((r) => ({
+    name: chainFirstName(r.invited_name, r.guest_name),
+    position: Number(r.position),
+  }));
+  const left = own[0]?.expires_in;
+  return {
+    above: all.slice(-CHAIN_NAMES_SHOWN),
+    more: all.length > CHAIN_NAMES_SHOWN,
+    expiresIn: left === null || left === undefined ? null : Number(left),
+  };
+}
+
 /** The ticket as the terminal needs to see it. */
 export type TicketState = {
   status: string;

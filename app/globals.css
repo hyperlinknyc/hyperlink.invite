@@ -164,6 +164,183 @@ a {
   justify-content: space-between;
 }
 
+/* ── the chain, pinned above the steps ───────────────────────────
+   Off-white and grey on purpose until the chain's colour is revealed on the
+   last cards: green here would read as a colour, and the brand green is one
+   of the chains. Each link draws half of the line to each neighbour, so the
+   line meets in the middle whatever width the links end up. */
+
+.chainbar {
+  flex: none;
+  width: min(100%, calc(42ch + 30px));
+  margin: 0 auto;
+  padding: calc(12px + env(safe-area-inset-top)) 6px 0;
+  /* The strip's size, so 42ch is the same width as the strip below; the
+     rows inside are a step smaller. */
+  font-size: 0.78em;
+  letter-spacing: 0.06em;
+  position: relative;
+  z-index: 2;
+  --chain: var(--text);
+}
+.cb-meta,
+.cb-row {
+  font-size: 0.9em;
+}
+.chainbar + .progress {
+  padding-top: 10px;
+}
+.cb-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dim);
+  letter-spacing: 0.1em;
+  margin-bottom: 7px;
+}
+.cb-row {
+  display: flex;
+  align-items: flex-start;
+}
+.cb-node {
+  --lk: 0px;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+}
+.chainbar.timed .cb-node {
+  --lk: calc(1.35em + 3px);
+}
+.cb-node.more {
+  flex: 0 0 auto;
+  padding: 0 3px;
+}
+.cb-node:not(:first-child)::before,
+.cb-node:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--lk) + 5px);
+  height: 2px;
+  background: var(--faint);
+  transition: background-color 1.2s ease;
+}
+.cb-node:not(:first-child)::before {
+  left: 0;
+  right: calc(50% + 13px);
+}
+.cb-node:not(:last-child)::after {
+  left: calc(50% + 13px);
+  right: 0;
+}
+.cb-node.more::before,
+.cb-node.more::after {
+  display: none;
+}
+.cb-top {
+  height: 1.35em;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.chainbar:not(.timed) .cb-top {
+  display: none;
+}
+.cb-clock {
+  flex: none;
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.cb-clock::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1.5px;
+  height: 3px;
+  margin-left: -0.75px;
+  background: currentColor;
+  transform-origin: 50% 100%;
+  animation: cb-tick 60s steps(60) infinite;
+}
+@keyframes cb-tick {
+  to { transform: rotate(360deg); }
+}
+.cb-link {
+  flex: none;
+  width: 26px;
+  height: 12px;
+  border: 2px solid var(--dim);
+  border-radius: 7px;
+  transition: border-color 1.2s ease, box-shadow 1.2s ease;
+}
+.cb-dots {
+  height: 12px;
+  display: flex;
+  align-items: center;
+  color: var(--dim);
+}
+.cb-node.you .cb-link {
+  border-color: var(--text);
+  box-shadow: var(--glow);
+}
+.cb-node.pick .cb-link {
+  border-style: dashed;
+  border-color: var(--faint);
+}
+.cb-node.pick.named .cb-link {
+  border-style: solid;
+  border-color: var(--dim);
+}
+.cb-name,
+.cb-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cb-name {
+  color: var(--text);
+  transition: color 1.2s ease;
+}
+.cb-node.pick:not(.named) .cb-name,
+.cb-sub {
+  color: var(--dim);
+}
+.cb-sub {
+  font-size: 0.86em;
+  letter-spacing: 0.02em;
+}
+/* Revealed: every link, the people they named included, and the line
+   between them, in the chain's colour. A pick still unnamed stays dashed. */
+.chainbar.lit .cb-node .cb-link {
+  border-color: var(--chain);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--chain) 50%, transparent);
+}
+.chainbar.lit .cb-node.pick:not(.named) .cb-link {
+  box-shadow: none;
+}
+.chainbar.lit .cb-node::before,
+.chainbar.lit .cb-node::after {
+  background: color-mix(in srgb, var(--chain) 60%, transparent);
+}
+.chainbar.lit .cb-node.you .cb-name {
+  color: var(--chain);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cb-clock::after { animation: none; }
+  .cb-link, .cb-name, .cb-node::before, .cb-node::after { transition: none; }
+}
+
 /* ── log ───────────────────────────────────────────────────────── */
 
 .log {

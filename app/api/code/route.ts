@@ -3,6 +3,7 @@ import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import {
   addressFor,
   chainLineage,
+  chainBarFor,
   ticketState,
   nodeResume,
   codeInfo,
@@ -118,5 +119,9 @@ export async function POST(req: Request) {
     depth: info.depth,
     lineage: await chainLineage(code),
     network: state.capacity - state.remaining,
+    // The chain bar: the two people nearest above them by first name, and
+    // the time the code has left. Fine to show here — they hold the code
+    // and have passed whatever check it carries.
+    ...(await chainBarFor(code)),
   });
 }

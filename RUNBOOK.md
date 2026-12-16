@@ -47,6 +47,27 @@ whole group wears one wristband.
 - Codes in the tree are tagged `·1` or `·2` for which of their inviter's two
   invitations they are. A declined code and its replacement share a number.
 
+### What a guest sees of their chain
+
+On a first visit, a bar pinned above the steps shows the guest's chain:
+`··· RYAN · KERA · YOU · ? · ?`.
+
+- **Above them:** the two nearest people, by first name and number (`#4`).
+  Anyone further up is `···`. The first name is the one their inviter typed
+  when sending it, or the first word of the name on the list for a seed.
+- **Them:** until they accept, a clock over YOU counts down the time their
+  code really has left (72 hours from when it was sent; a seed never runs
+  out). Once they're in, their number shows instead.
+- **Their two picks:** `YOUR PICK` until they name someone, then the name.
+- **Spots:** `n OF CAPACITY SPOTS LEFT`, the same numbers as the plan card.
+- **No colour until the reveal.** The bar stays white and grey, so it never
+  gives the chain's colour away. When the mark turns to the chain's colour
+  on the last cards, the whole bar turns with it.
+
+The first card after the code draws the same chain with names
+(`··· ─ RYAN ─ KERA ─ [ YOU ]`), and the invitation says who sent it:
+`KERA SAVED YOU A SPOT.`
+
 ## Free slots (someone passed)
 
 When an invitation is declined, that code is dead but the slot is not — the

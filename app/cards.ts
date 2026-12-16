@@ -412,6 +412,50 @@ export function lineageLine(lineage: number[]): string {
 }
 
 /**
+ * The chain above a guest by first name, for the trace card: the two nearest
+ * people, with ··· when it runs on above them. Each name is cut to 8 so the
+ * longest line still fits the 38-column card with its indent.
+ */
+export function chainNamesLine(above: { name: string }[], more: boolean): string {
+  const YOU = '[ YOU ]';
+  if (above.length === 0) return `${YOU} ─ ORIGIN`;
+  const names = above.map((a) => a.name.slice(0, 8));
+  return [...(more ? ['···'] : []), ...names, YOU].join(' ─ ');
+}
+
+/** Time left on a code, ticking: 71:42:09, or 4D 03H past 99 hours. */
+export function countdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const two = (n: number) => String(n).padStart(2, '0');
+  if (h > 99) return `${Math.floor(h / 24)}D ${two(h % 24)}H`;
+  return `${two(h)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
+}
+
+/** The chain bar for a screen reader, in one sentence that does not tick. */
+export function chainBarLabel(b: {
+  above: { name: string }[];
+  more: boolean;
+  you: number | null;
+  picks: (string | null)[];
+  open: number;
+  capacity: number;
+}, secondsLeft: number | null): string {
+  const cap = (n: string) => n.charAt(0) + n.slice(1).toLowerCase();
+  const parts = [
+    ...(b.more ? ['others before'] : []),
+    ...b.above.map((a) => cap(a.name)),
+    b.you ? `you, number ${b.you}` : 'you',
+    ...b.picks.map((p) => (p ? cap(p) : 'your pick')),
+  ];
+  const left =
+    secondsLeft === null
+      ? ''
+      : ` Your invite expires in about ${Math.max(1, Math.round(secondsLeft / 3600))} hours.`;
+  return `Your chain: ${parts.join(', ')}. ${b.open} of ${b.capacity} spots left.${left}`;
+}
+
+/**
  * What the terminal traces before the invitation itself: the chain this code
  * descends from, how far it runs, and how many are already in.
  *
@@ -424,15 +468,22 @@ export function lineageLine(lineage: number[]): string {
 export function nodeRevealLines(
   lineage: number[],
   depth: number,
-  network: number
+  network: number,
+  /** The people above by first name, when the node sent them: the chain is
+   *  drawn with names, which mean something, rather than seat numbers. */
+  names?: { above: { name: string }[]; more: boolean }
 ): Line[] {
+  const chain =
+    names && (names.above.length || lineage.length === 0)
+      ? chainNamesLine(names.above, names.more)
+      : lineageLine(lineage);
   return [
     BLANK,
     L('> VERIFYING ············ OK', 'dim'),
     BLANK,
     L('  TRACING THIS LINK'),
     BLANK,
-    L(`  ${lineageLine(lineage)}`),
+    L(`  ${chain}`),
     BLANK,
     L('  NODE         ASSIGNED ON ACCEPT', 'dim'),
     L(`  DEPTH        ${hops(depth)}`, 'dim'),
@@ -553,19 +604,26 @@ export function addressLines(a: { state: string; address?: string; at?: string }
  * Card 3: the invitation itself. The event block is fenced off with rules so
  * edition, date and place are the brightest lines on the card.
  */
-export function invitationLines(s: Settings, invitedName?: string | null): Line[] {
+export function invitationLines(
+  s: Settings,
+  invitedName?: string | null,
+  /** The first name of whoever sent it, when known: it says who saved the
+   *  spot rather than SOMEONE. */
+  sender?: string | null
+): Line[] {
+  const saved = sender
+    ? `${sender.toUpperCase().slice(0, 20)} SAVED YOU A SPOT.`
+    : 'SOMEONE SAVED YOU A SPOT.';
   return [
     L('KEY ACCEPTED, DECRYPTING INVITATION ...', 'dim'),
     BLANK,
     // Named by whoever sent it, so the recipient can tell at a glance
     // whether this was meant for them or reached them by accident.
     ...(invitedName
-      ? [
-          L(`WELCOME, ${invitedName.toUpperCase()}`),
-          L('SOMEONE SAVED YOU A SPOT.'),
-          BLANK,
-        ]
-      : []),
+      ? [L(`WELCOME, ${invitedName.toUpperCase()}`), L(saved), BLANK]
+      : sender
+        ? [L(saved), BLANK]
+        : []),
     /* `warn` is danger only and `cta` belongs to Instagram, so weight comes
        from the rules and from dimming everything around them. */
     RULE,

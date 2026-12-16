@@ -210,8 +210,17 @@ const named = { ...inv, invitedName: 'Jo' };
 const CARDS: [string, Line[], number][] = [
   ['code', C.accessPrompt(s), BUDGET - 2], // an input line and an error below
   ['trace', C.nodeRevealLines([1, 4, 9], 3, 120), BUDGET],
+  [
+    'trace, by name',
+    C.nodeRevealLines([1, 4, 9], 3, 120, {
+      above: [{ name: 'ALEXANDRIA' }, { name: 'MAXIMILIAN' }],
+      more: true,
+    }),
+    BUDGET,
+  ],
   ['invitation', C.invitationLines(s, null), BUDGET],
   ['invitation, named', C.invitationLines(s, 'Jo'), BUDGET],
+  ['invitation, named and sent by', C.invitationLines(s, 'Jo', 'ALEXANDRIA'), BUDGET],
   ['plan', C.planLines(12, 40, s), BUDGET],
   ['rules 1–2', C.rules12Lines(), BUDGET],
   ['rules 3–4', C.rules34Lines(), BUDGET],

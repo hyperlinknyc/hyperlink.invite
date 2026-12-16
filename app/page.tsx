@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import TicketForm, { type Paid, warmTicketDesk } from '@/components/TicketForm';
-import type { ChainColor } from '@/lib/config';
+import { INVITES_PER_GUEST, type ChainColor } from '@/lib/config';
 import {
   BLANK,
   L,
@@ -10,6 +10,7 @@ import {
   Progress,
   Screen,
   useTypewriter,
+  type ChainBar,
   type ExitDir,
 } from '@/components/Terminal';
 import { normalizeInstagram } from '@/lib/instagram';
@@ -126,6 +127,8 @@ export default function Home() {
   // Step n of total for a first-time guest; null everywhere else (returning
   // guests, declined or dead codes), so the strip never shows for them.
   const [progress, setProgress] = useState<Progress | null>(null);
+  // The guest's chain, pinned above the strip, and shown only with it.
+  const [chainBar, setChainBar] = useState<ChainBar | null>(null);
   /**
    * The settings as they apply to the world this guest is actually in.
    *
@@ -934,6 +937,15 @@ export default function Home() {
   function saveSession() {
     const s = sessionRef.current;
     if (!s) return;
+    // Everything that changes a guest's invitations saves the session, so
+    // this is where the chain bar hears that someone was named.
+    setChainBar((c) =>
+      c && {
+        ...c,
+        you: s.position ?? c.you,
+        picks: s.invites.map((i) => i.invitedName ?? null),
+      }
+    );
     try {
       // A demo run must not overwrite a real guest's saved session.
       if (!s.demo) localStorage.setItem('hl_session', JSON.stringify(s));
@@ -988,7 +1000,23 @@ export default function Home() {
     depth?: number;
     network?: number;
     lineage?: number[];
+    above?: { name: string; position: number }[];
+    more?: boolean;
+    expiresIn?: number | null;
   }) {
+    const above = Array.isArray(res.above) ? res.above : [];
+    setChainBar({
+      above,
+      more: !!res.more,
+      you: null,
+      deadline:
+        typeof res.expiresIn === 'number' ? Date.now() + res.expiresIn * 1000 : null,
+      // The final seat brings nobody.
+      picks: res.spotsRemaining === 1 ? [] : Array.from({ length: INVITES_PER_GUEST }, () => null),
+      open: res.spotsRemaining,
+      capacity: res.capacity,
+      lit: null,
+    });
     // The sandbox is marked from here on: an amber edge round every card,
     // and the banner on the first two, where the guest is still deciding
     // what this is.
@@ -998,7 +1026,8 @@ export default function Home() {
       nodeRevealLines(
         Array.isArray(res.lineage) ? res.lineage : [],
         Number(res.depth ?? 0),
-        Number(res.network ?? 0)
+        Number(res.network ?? 0),
+        { above, more: !!res.more }
       ),
       { advance: 'auto' }
     );
@@ -1015,7 +1044,8 @@ export default function Home() {
       : settingsRef.current;
     await runDeck(
       [
-        invitationLines(cfg, res.invitedName),
+        // Whoever sent it is the nearest name above.
+        invitationLines(cfg, res.invitedName, above[above.length - 1]?.name),
         planLines(res.spotsRemaining, res.capacity, cfg),
         rules12Lines(),
         rules34Lines(),
@@ -1594,6 +1624,15 @@ export default function Home() {
       };
       sessionRef.current = session;
       saveSession();
+      // In: the clock on their code stops, and their number takes its place.
+      setChainBar((c) =>
+        c && {
+          ...c,
+          deadline: null,
+          open: Number.isFinite(res.spotsRemaining) ? res.spotsRemaining : c.open,
+          capacity: Number.isFinite(res.capacity) ? res.capacity : c.capacity,
+        }
+      );
       // The address is asked for before the reveal prints rather than after:
       // it holds the payoff back by one prompt, and it leaves the sign-off
       // path below untouched — the final seat still closes out in payoffLines.
@@ -1954,6 +1993,17 @@ export default function Home() {
     const done = o.final ? finalDoneLines(cfg, code) : doneLines(cfg, code, held || undefined);
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return;
     const animate = claimChainReveal();
+    // The bar lights up in the chain's colour as the mark arrives at it.
+    const sign = signOff(sessionRef.current?.chain, animate);
+    const chain = sessionRef.current?.chain ?? null;
+    const logo = sign.find((l) => l.logo);
+    if (logo && chain) {
+      const settled = logo.onSettled;
+      logo.onSettled = () => {
+        settled?.();
+        setChainBar((c) => c && { ...c, lit: chain });
+      };
+    }
     // The button only appears once the label has typed, and the label
     // waits for the mark to settle — so this card cannot be left before the
     // colour has been seen.
@@ -1962,7 +2012,7 @@ export default function Home() {
     // moves on by itself a beat after the colour lands, and a tap during the
     // change is taken as "next" rather than swallowed.
     if (
-      !(await showCard(signOff(sessionRef.current?.chain, animate), {
+      !(await showCard(sign, {
         advance: 'tap',
         autoMs: CHAIN_AUTO_MS,
         tapAhead: true,
@@ -2122,6 +2172,7 @@ export default function Home() {
       inputLine={awaiting ? { prompt, value: input } : null}
       hint={hint}
       progress={progress}
+      chain={chainBar}
       onAct={onAct}
       freeze={phase === 'ticket'}
       onSubmit={awaiting ? () => submit(input) : undefined}
