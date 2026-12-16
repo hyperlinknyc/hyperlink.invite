@@ -137,3 +137,27 @@ export function dollars(cents: number): string {
     maximumFractionDigits: 2,
   })}`;
 }
+
+/**
+ * Which tier the carousel opens on.
+ *
+ * A carousel shows one tier at a time, and the one shown first is the one
+ * most people take — so this is a pricing decision, not a layout one. It
+ * opens on the middle of the scale (with the suggested set, SUGGESTED $25):
+ * neither the top price, which reads as pushy, nor the bottom, which quietly
+ * makes the cheapest ticket the default. A guest who already picked a tier
+ * comes back to it. If the middle has sold out it moves to the nearest tier
+ * still on sale, trying the one above before the one below.
+ */
+export function carouselStart(offers: { left: number | null; mine?: boolean }[]): number {
+  if (offers.length === 0) return 0;
+  const mine = offers.findIndex((o) => o.mine);
+  if (mine >= 0) return mine;
+  const mid = Math.floor((offers.length - 1) / 2);
+  const open = (i: number) => i >= 0 && i < offers.length && offers[i].left !== 0;
+  for (let d = 0; d < offers.length; d++) {
+    if (open(mid - d)) return mid - d;
+    if (open(mid + d)) return mid + d;
+  }
+  return mid;
+}

@@ -164,9 +164,14 @@ saving goes back to the single TICKET $ price.
 - **A picked limited ticket is held for 20 minutes** while they pay; the
   card says so. If they leave without paying, the place goes back on sale.
   A paid place is never released, and revoking a guest frees theirs.
-- **A sold-out tier stays on the card**, marked SOLD OUT, so guests can see
-  the scale. If someone takes the last place while another guest is choosing,
-  the second guest is told and the list refreshes.
+- **Guests browse the tiers as a carousel**: one big tier at a time, with
+  the next ones peeking in at the sides. They swipe, tap the ‹ › arrows, or
+  tap a price in the row underneath, then press SELECT. Browsing never buys
+  anything. **It opens on the middle tier of your list** (SUGGESTED with the
+  suggested set), so put the price you want people to see first in the middle.
+- **A sold-out tier stays in the carousel and the price row**, struck through,
+  so guests can see the whole scale. If someone takes the last place while
+  another guest is choosing, the second guest is told and the counts refresh.
 - **The worst-case floor** under the editor assumes every seat at CAPACITY
   buys the cheapest ticket still available. It shows gross, Stripe fees
   (2.9% + 30¢ per ticket) and net, and your share at whatever % you type

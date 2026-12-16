@@ -19,7 +19,13 @@ import {
   tierStats,
   type Tier,
 } from '../lib/tiers';
-import { SUGGESTED_TIERS, floorEstimate, validateTiers, dollars } from '../lib/tierMath';
+import {
+  SUGGESTED_TIERS,
+  floorEstimate,
+  validateTiers,
+  dollars,
+  carouselStart,
+} from '../lib/tierMath';
 import { normalizeInstagram } from '../lib/instagram';
 import { priceOf, ticketMode } from '../lib/tickets';
 import { buildIcs } from '../lib/ical';
@@ -325,4 +331,27 @@ test('the plain calendar file has no code in it', () => {
   const ics = unfold(String(buildIcs(ICS)));
   assert.doesNotMatch(ics, /ENTRY CODE|URL:/);
   assert.match(ics, /DESCRIPTION:HYPERLINK tonight\r\n/);
+});
+
+// ── the carousel ─────────────────────────────────────────────────────
+
+test('carousel opens on the middle of the scale — SUGGESTED in the suggested set', async () => {
+  const offers = SUGGESTED_TIERS.map((t) => ({ name: t.name, left: t.cap, mine: false }));
+  assert.equal(offers[carouselStart(offers)].name, 'SUGGESTED');
+  // Even and tiny scales: the upper middle, then the only one.
+  assert.equal(carouselStart([{ left: null }, { left: null }, { left: null }, { left: null }]), 1);
+  assert.equal(carouselStart([{ left: null }]), 0);
+  assert.equal(carouselStart([]), 0);
+});
+
+test('carousel comes back to the tier the guest already picked', async () => {
+  const offers = [{ left: null }, { left: null }, { left: null }, { left: 4, mine: true }, { left: 2 }];
+  assert.equal(carouselStart(offers), 3);
+});
+
+test('carousel steps off a sold-out middle — above first, then below', async () => {
+  assert.equal(carouselStart([{ left: null }, { left: null }, { left: 0 }, { left: 3 }, { left: 3 }]), 1);
+  assert.equal(carouselStart([{ left: 0 }, { left: 0 }, { left: 0 }, { left: 3 }, { left: 0 }]), 3);
+  // Everything gone: the middle, shut, rather than nothing.
+  assert.equal(carouselStart([{ left: 0 }, { left: 0 }, { left: 0 }]), 1);
 });
