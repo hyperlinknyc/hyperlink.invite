@@ -91,6 +91,11 @@ export type Session = {
   /** The address they left. Kept so a restored session can show it back on
    *  the confirmation rather than asking a second time. */
   email?: string;
+  /** The node holds an address for them, though this device never saw it:
+   *  a session rebuilt from the node rather than saved here. */
+  emailOnFile?: boolean;
+  /** Rebuilt from the node on a device that had no session saved. */
+  fromNode?: boolean;
   /** Set once the ticket has settled, so a returning guest is never asked to
    *  pay for a seat they have already paid for. */
   ticketPaid?: boolean;
@@ -828,6 +833,14 @@ export function inviteeConfirmLines(who: string): Line[] {
   ];
 }
 
+/** Under a send card on a session rebuilt from the node: it may have gone. */
+export function alreadySentLines(slot: number): Line[] {
+  return [
+    BLANK,
+    { spans: [{ t: '[ALREADY SENT IT]', act: `sent:${slot}`, cls: 'quiet' }] },
+  ];
+}
+
 export function inviteStep(inv: Invite, total: number): Line[] {
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
   const head = L(`INVITE ${inv.slot} OF ${total}`);
@@ -880,7 +893,7 @@ export function payoffLines(s: Session, restored = false): Line[] {
   // banner typed into every card.
   const head: Line[] = restored
     ? [
-        L('SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
+        L(s.fromNode ? 'SESSION RESTORED FROM THE NODE' : 'SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
         BLANK,
         L(`YOU ARE ALREADY IN THE CHAIN, ${s.name}.`),
       ]

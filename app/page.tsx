@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import TicketForm from '@/components/TicketForm';
+import type { ChainColor } from '@/lib/config';
 import {
   BLANK,
   L,
@@ -26,6 +27,7 @@ import {
   resumeEmailLead,
   unpaidTicketLines,
   inviteeConfirmLines,
+  alreadySentLines,
   RECOVER_PROMPT,
   accessPrompt,
   CLAIM_NAME_PROMPT,
@@ -574,15 +576,7 @@ export default function Home() {
         // after the name, so a guest who left in between was never asked —
         // and it is the only way back to someone who has not paid, and where
         // their receipt goes. The board follows once it is in.
-        if (!saved.email) {
-          pendingResumeRef.current = true;
-          await showCard([...resumeEmailLead(saved.name), ...emailPrompt(cfgNow())], {
-            input: true,
-          });
-          setPhase('email');
-          return;
-        }
-        await resumeSession(saved);
+        await askEmailOrResume(saved);
         return;
       }
 
@@ -653,10 +647,58 @@ export default function Home() {
    * Once it is paid, the address is asked for again.
    */
   async function showYours(
-    res: { address?: { state: string; address?: string; at?: string }; unpaid?: boolean; demo?: boolean },
+    res: {
+      address?: { state: string; address?: string; at?: string };
+      unpaid?: boolean;
+      demo?: boolean;
+      resume?: {
+        name: string;
+        position: number | null;
+        capacity: number;
+        chain: ChainColor | null;
+        emailOnFile: boolean;
+        epoch: string;
+      };
+    },
     code: string
   ) {
     setProgress(null);
+    // Not finished — the ticket is still owed — on a device that kept no
+    // session (another phone, Instagram's own browser, or the sandbox,
+    // which is never saved). The node's copy is rebuilt into one and the
+    // flow picks up as a restore would: their board, any invitation still
+    // to send, the ticket, then the closing cards with their chain's colour
+    // and the Instagram link.
+    if (res.unpaid && res.resume && code) {
+      const r = res.resume;
+      demoRef.current = !!res.demo;
+      setDemoWorld(!!res.demo);
+      const fresh = await api('/api/invites', { code });
+      if (fresh?.result === 'ok' && Array.isArray(fresh.invites)) {
+        const sess: Session = {
+          code,
+          name: r.name,
+          position: r.position ?? 0,
+          seat: r.position ?? undefined,
+          capacity: r.capacity,
+          invites: mergeInvites([], fresh.invites as Invite[]),
+          full: !!fresh.full,
+          demo: !!res.demo,
+          epoch: r.epoch,
+          settings: settingsRef.current,
+          chain: r.chain ?? null,
+          emailOnFile: r.emailOnFile,
+          fromNode: true,
+        };
+        sessionRef.current = sess;
+        restoredRef.current = true;
+        codeRef.current = code;
+        saveSession();
+        await askEmailOrResume(sess);
+        return;
+      }
+      // The invitations could not be read: the ticket alone, as before.
+    }
     if (res.unpaid && code) {
       codeRef.current = code;
       demoRef.current = !!res.demo;
@@ -1007,6 +1049,19 @@ export default function Home() {
     });
   }
 
+  /** A returning guest: the address first if none is on file, then on. */
+  async function askEmailOrResume(saved: Session) {
+    if (!saved.email && !saved.emailOnFile) {
+      pendingResumeRef.current = true;
+      await showCard([...resumeEmailLead(saved.name), ...emailPrompt(cfgNow())], {
+        input: true,
+      });
+      setPhase('email');
+      return;
+    }
+    await resumeSession(saved);
+  }
+
   /**
    * A returning guest, past the address: the board they come back to, then
    * whatever they still have to do, then the closing cards.
@@ -1254,16 +1309,34 @@ export default function Home() {
     }
 
     const naming = step.status === 'unused' && !step.invitedName;
+    // Named but not sent, and the text to send is gone — it lives only in
+    // memory, so any return visit loses it and the send button had nothing
+    // to hand over. Naming again with the same name is a no-op on the node
+    // that gives the text back.
+    const sending = step.status === 'unused' && !!step.invitedName;
+    if (sending && !messagesRef.current.get(step.slot)) {
+      const again = await api('/api/invite', { code: step.code, name: step.invitedName });
+      if (again?.result === 'named' && again.message) {
+        messagesRef.current.set(step.slot, String(again.message));
+      }
+    }
     if (naming) {
       pendingSlotRef.current = step.slot;
       setPhase('invitee');
     } else {
       setPhase('end');
     }
-    await showCard([...lead, ...inviteStep(step, sess.invites.length)], {
-      input: naming,
-      flash: o.flash,
-    });
+    await showCard(
+      [
+        ...lead,
+        ...inviteStep(step, sess.invites.length),
+        // Rebuilt from the node, this screen cannot know whether it went out
+        // before. Someone who did send it should not have to send it twice
+        // to get to the rest.
+        ...(sending && sess.fromNode ? alreadySentLines(step.slot) : []),
+      ],
+      { input: naming, flash: o.flash }
+    );
   }
 
   /**
@@ -1629,6 +1702,18 @@ export default function Home() {
     }
     if (verb === 'reissue') {
       await reissueSlot(slot);
+      return;
+    }
+    if (verb === 'sent') {
+      // As SEND and COPY do: the next invitation's prompt needs the keyboard.
+      inputRef.current?.focus({ preventScroll: true });
+      const sess = sessionRef.current;
+      const inv = sess?.invites.find((i) => i.slot === slot);
+      if (!sess || !inv || inv.shared) return;
+      inv.shared = true;
+      sess.inviteSent = true;
+      saveSession();
+      await advance();
     }
   }
 
