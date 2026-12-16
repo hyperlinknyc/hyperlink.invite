@@ -2,6 +2,8 @@
 // Imported by the admin page as well as the server, so nothing here may
 // touch Postgres or Stripe. The database side is lib/tiers.ts.
 
+import { MAX_BONUS_INVITES } from './config';
+
 export type Tier = {
   id: number;
   name: string;
@@ -20,6 +22,8 @@ export type Tier = {
    *  tier), up to the cap. Both null: the whole cap is on sale at once. */
   releaseStep: number | null;
   releaseEvery: number | null;
+  /** Extra invitations a guest gets once this ticket is paid. 0: none. */
+  bonusInvites: number;
 };
 
 /** A tier as the admin form edits it: no id until it has been saved. */
@@ -35,6 +39,7 @@ export type TierDraft = {
   sponsorEvery?: number | null;
   releaseStep?: number | null;
   releaseEvery?: number | null;
+  bonusInvites?: number | null;
 };
 
 /** Stripe will not charge less than this in USD. */
@@ -59,7 +64,8 @@ export const MIN_TIER_CENTS = 50;
  * cheap places back while the room fills; in a full room they are all out.
  * A sponsored $5 place is paid for: two $35 tickets plus one $5 ticket come
  * to $75, the same as three tickets at $25, so it loses nothing against the
- * suggested price.
+ * suggested price. Nor do the extra invitations on the top two tiers: each
+ * brings a guest who buys their own ticket, and the room's cap is the same.
  */
 export const SUGGESTED_TIERS: TierDraft[] = [
   {
@@ -81,25 +87,32 @@ export const SUGGESTED_TIERS: TierDraft[] = [
   },
   {
     name: 'SUGGESTED',
-    blurb: 'PAYING THE SUGGESTED AMOUNT HELPS US COVER COSTS.',
+    blurb: 'COVERS YOUR NIGHT — THE ROOM, THE SOUND, THE ARTISTS.',
     price: 2500,
     cap: null,
   },
+  // The two above SUGGESTED say what the guest gets, not what the money is
+  // for in the abstract: an invitation of their own to hand out, and a $5
+  // place opened for someone else. A $5 place is $20 short of SUGGESTED, so
+  // it takes 4 tickets $5 over to open one, or 2 tickets $10 over.
   {
-    name: 'SUSTAINABILITY',
-    blurb:
-      'PAYING MORE KEEPS THE NIGHT GOING — THE SPACE, THE ARTISTS, AND SOMEONE ELSE’S WAY IN.',
+    name: 'BRING ONE MORE',
+    blurb: 'YOUR NIGHT, PLUS ONE MORE INVITE TO SEND. EVERY 4 OF THESE ALSO OPENS A $5 SPOT.',
     price: 3000,
     cap: null,
+    sponsors: 0,
+    sponsorEvery: 4,
+    bonusInvites: 1,
   },
   {
-    name: 'MORE IS MORE',
-    blurb: '<3 EVERY 2 OF THESE OPENS ANOTHER $5 SPOT.',
+    name: 'PAY IT FORWARD',
+    blurb: 'ONE MORE INVITE FOR YOU, AND EVERY 2 OF THESE OPENS A $5 SPOT FOR SOMEONE WHO NEEDS IT.',
     price: 3500,
     cap: null,
     // Index 0: HONOR SYSTEM, at the top.
     sponsors: 0,
     sponsorEvery: 2,
+    bonusInvites: 1,
   },
 ];
 
@@ -153,6 +166,13 @@ export function validateTiers(list: TierDraft[]): string | null {
         if (!Number.isInteger(v) || Number(v) < 1 || Number(v) > 10000) {
           return `${n}: wave numbers must be whole numbers from 1 to 10000`;
         }
+      }
+    }
+
+    const bonus = t?.bonusInvites;
+    if (bonus !== null && bonus !== undefined) {
+      if (!Number.isInteger(bonus) || bonus < 0 || bonus > MAX_BONUS_INVITES) {
+        return `${n}: extra invites must be a whole number from 0 to ${MAX_BONUS_INVITES}`;
       }
     }
   }
@@ -326,6 +346,9 @@ export type OrderLine = { label: string; note?: string; amount: number };
 export function orderSummary(o: {
   /** The tier's name, on a sliding scale. */
   tier?: string | null;
+  /** Extra invitations the tier comes with: a line of their own, at no
+   *  charge, because they are what the guest gets for paying more. */
+  invites?: number;
   /** Cents for the ticket itself. */
   ticket: number;
   /** Cents for the camera; 0 when it is not in the order. */
@@ -337,6 +360,8 @@ export function orderSummary(o: {
     { label: 'TICKET', ...(o.tier ? { note: o.tier } : {}), amount: o.ticket },
   ];
   if (o.camera > 0) lines.push({ label: 'DISPOSABLE CAMERA', amount: o.camera });
+  const n = o.invites && o.invites > 0 ? o.invites : 0;
+  if (n) lines.push({ label: n === 1 ? 'ONE MORE INVITE' : `${n} MORE INVITES`, amount: 0 });
   const sum = lines.reduce((n, l) => n + l.amount, 0);
   return { lines: o.ticket > 0 && sum === o.total ? lines : [], total: o.total };
 }

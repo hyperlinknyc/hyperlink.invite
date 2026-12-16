@@ -173,7 +173,9 @@ function OrderSummary({
             {l.label}
             {l.note ? <span className="order-note">{l.note}</span> : null}
           </span>
-          <span className="order-amount">{dollars(l.amount)}</span>
+          <span className={'order-amount' + (l.amount === 0 ? ' included' : '')}>
+            {l.amount === 0 ? 'INCLUDED' : dollars(l.amount)}
+          </span>
         </div>
       ))}
       <div className={'order-row order-total' + (order.lines.length ? '' : ' alone')} aria-live="polite">
@@ -475,8 +477,13 @@ type Offer = {
   status: TierStatus;
   /** On a sponsoring tier: places it has opened so far, when above 0. */
   opened?: number;
+  /** Extra invitations it comes with once paid, when above 0. */
+  bonusInvites?: number;
   mine: boolean;
 };
+
+/** "+1 INVITE" for a tier that comes with one. */
+const perk = (n?: number) => (n && n > 0 ? `+${n} INVITE${n === 1 ? '' : 'S'}` : null);
 
 /** Cannot be taken right now: gone for good, or waiting on the next wave. */
 const shut = (t: Offer) => t.status === 'soldout' || t.status === 'soon';
@@ -488,8 +495,9 @@ const reducedMotion = () =>
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** What a screen reader hears after the name and price. */
-const says = (t: { status: TierStatus }) =>
-  t.status === 'soldout' ? ', sold out' : t.status === 'soon' ? ', more soon' : t.status === 'limited' ? ', limited' : '';
+const says = (t: { status: TierStatus; bonusInvites?: number }) =>
+  (t.status === 'soldout' ? ', sold out' : t.status === 'soon' ? ', more soon' : t.status === 'limited' ? ', limited' : '') +
+  (t.bonusInvites ? `, comes with ${t.bonusInvites === 1 ? 'one more invite' : `${t.bonusInvites} more invites`}` : '');
 
 /**
  * The sliding scale as a character select: one tier at a time, big, with its
@@ -522,6 +530,8 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
     /** What the tier itself costs. */
     ticketAmount: number;
     cameraPrice: number;
+    /** Extra invitations this ticket comes with, as the server promised. */
+    bonusInvites: number;
   } | null>(null);
   /** The camera is ticked. Kept across a change of tier, so going back to
    *  pick a different ticket does not quietly drop it. */
@@ -669,6 +679,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
         amount: Number(r.amount ?? t.price),
         ticketAmount: Number(r.ticketAmount ?? t.price),
         cameraPrice: Number(r.cameraPrice ?? 0),
+        bonusInvites: Number(r.bonusInvites ?? 0),
       });
       return;
     }
@@ -707,6 +718,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
           amount: Number(r.amount ?? chosen.amount),
           ticketAmount: Number(r.ticketAmount ?? chosen.ticketAmount),
           cameraPrice: Number(r.cameraPrice ?? 0),
+          bonusInvites: Number(r.bonusInvites ?? chosen.bonusInvites),
         });
         return true;
       }
@@ -741,6 +753,9 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
           </span>
           {t.status === 'limited' && (
             <span className="tier-foot">{`HELD FOR YOU FOR ${holdMinutes} MIN`}</span>
+          )}
+          {chosen.bonusInvites > 0 && (
+            <span className="tier-foot tier-perk">{`${perk(chosen.bonusInvites)} ONCE PAID`}</span>
           )}
         </div>
         <button
@@ -777,6 +792,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
               tier: t.name,
               ticket: chosen.ticketAmount,
               camera: camera ? chosen.cameraPrice : 0,
+              invites: chosen.bonusInvites,
               total: chosen.amount,
             })}
             onPaid={() =>
@@ -882,6 +898,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
                     <span className="tsel-locked">✓ SELECTED</span>
                   ) : (
                     <>
+                      {perk(t.bonusInvites) ? <span className="tsel-perk">{perk(t.bonusInvites)}</span> : null}
                       {t.opened ? <span className="tsel-opened">{`<3 ${spots(t.opened)}`}</span> : null}
                       {t.status === 'limited' && <span className="dim">LIMITED</span>}
                       {soon && <span className="dim">MORE SOON</span>}

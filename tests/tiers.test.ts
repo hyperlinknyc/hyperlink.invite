@@ -288,8 +288,28 @@ test('saving keeps sponsorship pointing at the right tier', async () => {
   assert.ok(res.ok);
   const by = Object.fromEntries(res.tiers.map((t) => [t.name, t]));
   const honor = by['HONOR SYSTEM — NEEDS BASED'];
-  assert.equal(by['MORE IS MORE'].sponsorsTierId, honor.id);
-  assert.equal(by['MORE IS MORE'].sponsorEvery, 2);
+  assert.equal(by['PAY IT FORWARD'].sponsorsTierId, honor.id);
+  assert.equal(by['PAY IT FORWARD'].sponsorEvery, 2);
+  // Two tiers sponsor the same $5 one: $35 every 2, $30 every 4 — each is
+  // $20 over SUGGESTED in total, the gap a $5 place leaves.
+  assert.equal(by['BRING ONE MORE'].sponsorsTierId, honor.id);
+  assert.equal(by['BRING ONE MORE'].sponsorEvery, 4);
+  // The extra invitation is saved with the tier, and nothing below $30 has one.
+  assert.deepEqual(
+    res.tiers.map((t) => [t.name, t.bonusInvites]),
+    [
+      ['HONOR SYSTEM — NEEDS BASED', 0],
+      ['ACCESSIBILITY', 0],
+      ['SUGGESTED', 0],
+      ['BRING ONE MORE', 1],
+      ['PAY IT FORWARD', 1],
+    ]
+  );
+  // Out of range is refused by name.
+  assert.match(
+    String(validateTiers([{ name: 'X', blurb: '', price: 3000, cap: null, bonusInvites: 3 }])),
+    /extra invites/
+  );
   assert.deepEqual([honor.cap, honor.releaseStep, honor.releaseEvery], [30, 10, 40]);
   assert.deepEqual([by.ACCESSIBILITY.cap, by.ACCESSIBILITY.releaseStep, by.ACCESSIBILITY.releaseEvery], [40, 10, 30]);
   // Saved again with the sponsorship dropped, it is cleared.
@@ -588,7 +608,7 @@ test('the tiers route never exposes counts', async () => {
   assert.ok(res.ok);
   const by = Object.fromEntries(res.tiers.map((t) => [t.name, t]));
   // Some sales, so there are real numbers that could leak.
-  for (const n of ['M1', 'M2', 'M3', 'M4']) await paidOn(by['MORE IS MORE'], n);
+  for (const n of ['M1', 'M2', 'M3', 'M4']) await paidOn(by['PAY IT FORWARD'], n);
   await paidOn(by.ACCESSIBILITY, 'ACC');
   const g = await guest('LOOKER');
   await holdTier(g.code, by['HONOR SYSTEM — NEEDS BASED']);
@@ -603,7 +623,7 @@ test('the tiers route never exposes counts', async () => {
   const body = await reply.json();
   assert.equal(body.result, 'ok');
   assert.equal(body.tiers.length, 5);
-  const allowed = new Set(['id', 'name', 'blurb', 'price', 'status', 'opened', 'mine']);
+  const allowed = new Set(['id', 'name', 'blurb', 'price', 'status', 'opened', 'bonusInvites', 'mine']);
   for (const tier of body.tiers) {
     for (const key of Object.keys(tier)) assert.ok(allowed.has(key), `leaks "${key}"`);
     assert.ok(['open', 'limited', 'soon', 'soldout'].includes(tier.status));
@@ -611,8 +631,12 @@ test('the tiers route never exposes counts', async () => {
   // Nothing that names a cap, a remainder or a wave, anywhere in the reply.
   assert.doesNotMatch(JSON.stringify(body), /"(cap|left|taken|held|paid|released|sponsored|release\w*|sponsor\w*)"/i);
   // The one number allowed through is the sponsor's own good news.
-  const more = body.tiers.find((x: { name: string }) => x.name === 'MORE IS MORE');
+  const more = body.tiers.find((x: { name: string }) => x.name === 'PAY IT FORWARD');
   assert.equal(more.opened, 2);
+  // And the perk it comes with: one more invitation, on the top two tiers.
+  assert.equal(more.bonusInvites, 1);
+  assert.equal(body.tiers.find((x: { name: string }) => x.name === 'BRING ONE MORE').bonusInvites, 1);
+  assert.ok(body.tiers.filter((x: { price: number }) => x.price < 3000).every((x: object) => !('bonusInvites' in x)));
   const honor = body.tiers.find((x: { name: string }) => x.name === 'HONOR SYSTEM — NEEDS BASED');
   assert.deepEqual([honor.status, honor.mine], ['limited', true]);
 });

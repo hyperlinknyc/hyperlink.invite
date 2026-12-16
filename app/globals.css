@@ -837,6 +837,11 @@ a.cta:active {
 .tsel-opened {
   color: var(--green);
 }
+/* What the tier comes with: the line that answers "what do I get". */
+.tsel-perk {
+  color: var(--green);
+  font-weight: 700;
+}
 .tsel-stamp {
   position: absolute;
   top: 16px;
@@ -1057,6 +1062,9 @@ a.cta:active {
 .tier-pay .tier {
   margin-bottom: 4px;
 }
+.tier-perk {
+  color: var(--green);
+}
 .tier-change {
   margin: 2px 0 14px;
   padding: 8px 0;
@@ -1188,6 +1196,11 @@ a.cta:active {
 }
 .order-total .order-amount {
   color: var(--green);
+}
+.order-amount.included {
+  color: var(--dim);
+  letter-spacing: 0.1em;
+  font-size: 0.82em;
 }
 .order-to {
   margin-top: 10px;

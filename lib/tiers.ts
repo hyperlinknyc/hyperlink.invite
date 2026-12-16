@@ -55,6 +55,7 @@ function toTier(r: Record<string, unknown>): Tier {
     sponsorEvery: intOrNull(r.sponsor_every),
     releaseStep: intOrNull(r.release_step),
     releaseEvery: intOrNull(r.release_every),
+    bonusInvites: Number(r.bonus_invites ?? 0),
   };
 }
 
@@ -63,7 +64,7 @@ function toTier(r: Record<string, unknown>): Tier {
 export async function activeTiers(): Promise<Tier[]> {
   const rows = await q(
     `SELECT id, name, blurb, price, cap,
-            sponsors_tier_id, sponsor_every, release_step, release_every
+            sponsors_tier_id, sponsor_every, release_step, release_every, bonus_invites
        FROM ticket_tiers
       WHERE active ORDER BY ord, id`
   );
@@ -93,13 +94,14 @@ export async function saveTiers(
       intOrNull(t.cap),
       intOrNull(t.releaseStep),
       intOrNull(t.releaseEvery),
+      Number(t.bonusInvites ?? 0),
     ];
     let id: number | null = null;
     if (t.id) {
       const rows = await q(
         `UPDATE ticket_tiers
             SET ord = $2, name = $3, blurb = $4, price = $5, cap = $6,
-                release_step = $7, release_every = $8, active = true
+                release_step = $7, release_every = $8, bonus_invites = $9, active = true
           WHERE id = $1 RETURNING id`,
         [t.id, ...vals]
       );
@@ -107,8 +109,8 @@ export async function saveTiers(
     }
     if (id === null) {
       const rows = await q(
-        `INSERT INTO ticket_tiers (ord, name, blurb, price, cap, release_step, release_every)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        `INSERT INTO ticket_tiers (ord, name, blurb, price, cap, release_step, release_every, bonus_invites)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
         vals
       );
       id = Number(rows[0].id);
@@ -207,6 +209,9 @@ export type TierOffer = {
   status: TierStatus;
   /** On a sponsoring tier: places it has opened so far. Only when above 0. */
   opened?: number;
+  /** Extra invitations it comes with, once paid. Only when above 0 — and
+   *  never once the room is full, when there is nobody left to invite. */
+  bonusInvites?: number;
   /** This guest is holding it right now. */
   mine: boolean;
 };
@@ -243,6 +248,7 @@ export async function tierOffers(code: string, world: number): Promise<TierOffer
       price: t.price,
       status,
       ...(opened > 0 ? { opened } : {}),
+      ...(t.bonusInvites > 0 ? { bonusInvites: t.bonusInvites } : {}),
       mine,
     };
   });

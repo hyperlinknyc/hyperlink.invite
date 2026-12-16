@@ -20,6 +20,7 @@
 // The rest of the app asks which mode is live and does not care why.
 
 import { WORLD_LIVE, WORLD_DEMO } from './defaults';
+import { MAX_BONUS_INVITES } from './config';
 
 export type TicketMode = 'off' | 'link' | 'embedded';
 
@@ -127,4 +128,20 @@ export function splitCharge(
   const camera =
     total !== null && Number.isInteger(raw) && raw > 0 && raw <= total ? raw : null;
   return { ticket: total === null ? null : total - (camera ?? 0), camera };
+}
+
+// ── Extra invitations ────────────────────────────────────────────────
+// A pricier tier can come with extra invitations, minted once its ticket is
+// paid. How many is written onto the intent when it is made, from the tier
+// as it stood then, so the guest gets what the card they paid from promised
+// even if the tier is edited before the payment settles.
+
+/** The metadata key on the PaymentIntent: extra invitations owed once paid. */
+export const BONUS_META = 'bonus_invites';
+
+/** Extra invitations an intent's metadata promises. Anything that is not a
+ *  whole number from 1 to MAX_BONUS_INVITES reads as none. */
+export function bonusInvitesOf(metadata: Record<string, string> | null | undefined): number {
+  const raw = Number(metadata?.[BONUS_META] ?? 0);
+  return Number.isInteger(raw) && raw > 0 && raw <= MAX_BONUS_INVITES ? raw : 0;
 }

@@ -13,8 +13,10 @@ Capacity is enforced atomically in Postgres.
 - Each invitation lives in a numbered **slot** (1 or 2) and has its own
   status. A decline burns that code and frees its slot; the inviter can mint
   **one** replacement into that slot and no more. A unique index on
-  `(issuer_id, slot)` over live rows is what guarantees nobody ever holds a
-  third live invitation.
+  `(issuer_id, slot)` over live rows is what guarantees nobody ever holds
+  more live invitations than they have slots.
+- A ticket tier can come with **extra invitations** (slots 3 and up), minted
+  once that ticket is paid — see `grantBonusInvites()` in `lib/invites.ts`.
 - The guest who takes the final seat mints nothing — the chain ends there.
 - At capacity, all unused codes are killed and the site shows a sealed state.
 

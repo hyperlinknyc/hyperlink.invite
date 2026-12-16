@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import type Stripe from 'stripe';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
-import { ticketState, attachPaymentIntent, markTicketPaid } from '@/lib/invites';
+import { ticketState, attachPaymentIntent, markTicketPaid, isFull } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { CAMERA_META, priceOf, splitCharge, ticketMode } from '@/lib/tickets';
+import { BONUS_META, CAMERA_META, bonusInvitesOf, priceOf, splitCharge, ticketMode } from '@/lib/tickets';
 import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -56,6 +56,8 @@ export async function POST(req: Request) {
   // What this seat costs: the chosen tier, or the one price.
   let amount = settings.ticketPrice;
   let tier: { id: number; name: string; price: number } | null = null;
+  /** Extra invitations the chosen tier comes with, once paid. */
+  let bonus = 0;
   if (settings.tiers.length) {
     const want = Number(body.tierId);
     const t = settings.tiers.find((x) => x.id === want);
@@ -68,6 +70,9 @@ export async function POST(req: Request) {
     }
     amount = t.price;
     tier = { id: t.id, name: t.name, price: t.price };
+    // Not in a sealed room: nobody is left to invite, and the tier card the
+    // guest picked from (the tiers route) did not offer it either.
+    bonus = t.bonusInvites > 0 && !(await isFull(node.world)) ? t.bonusInvites : 0;
   }
   if (amount <= 0) return NextResponse.json({ result: 'free' });
 
@@ -89,6 +94,9 @@ export async function POST(req: Request) {
     // Cents of the amount that are the camera. '0' rather than absent, so an
     // intent that once had a camera and has it taken off is overwritten.
     [CAMERA_META]: String(camera),
+    // What settling it owes the guest, as promised now. '0' rather than
+    // absent, so moving off a tier that had extra invitations clears it.
+    [BONUS_META]: String(bonus),
   };
   // What the receipt says was bought. Blank for one plain ticket, as before.
   const bought = [tier?.name ?? (camera ? 'TICKET' : ''), camera ? 'DISPOSABLE CAMERA' : '']
@@ -107,6 +115,7 @@ export async function POST(req: Request) {
       cameraPrice,
       camera: camera > 0,
       ticketAmount,
+      bonusInvites: bonus,
     });
 
   const s = stripe();
@@ -115,14 +124,15 @@ export async function POST(req: Request) {
     const existing = await s.paymentIntents.retrieve(node.intentId).catch(() => null);
     if (existing && existing.status === 'succeeded') {
       const paid = splitCharge(existing.amount, existing.metadata);
-      await markTicketPaid(code, existing.id, paid.ticket, paid.camera);
+      await markTicketPaid(code, existing.id, paid.ticket, paid.camera, bonusInvitesOf(existing.metadata));
       return NextResponse.json({ result: 'paid' });
     }
     if (existing && existing.client_secret && UPDATABLE.has(existing.status)) {
       if (
         existing.amount === amount &&
         existing.metadata?.tier_id === metadata.tier_id &&
-        (existing.metadata?.[CAMERA_META] ?? '0') === metadata[CAMERA_META]
+        (existing.metadata?.[CAMERA_META] ?? '0') === metadata[CAMERA_META] &&
+        (existing.metadata?.[BONUS_META] ?? '0') === metadata[BONUS_META]
       ) {
         return ok(existing);
       }

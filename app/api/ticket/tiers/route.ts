@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
-import { ticketState } from '@/lib/invites';
+import { isFull, ticketState } from '@/lib/invites';
 import { tierOffers } from '@/lib/tiers';
 import { TIER_HOLD_MINUTES } from '@/lib/config';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -26,6 +26,9 @@ export async function POST(req: Request) {
   if (!node) return NextResponse.json({ result: 'invalid' });
   if (node.status === 'paid') return NextResponse.json({ result: 'paid' });
 
-  const tiers = await tierOffers(code, node.world);
+  const [offers, full] = await Promise.all([tierOffers(code, node.world), isFull(node.world)]);
+  // A sealed room has nobody left to invite, so no tier offers an invitation:
+  // the card never promises what the payment could not deliver.
+  const tiers = full ? offers.map(({ bonusInvites: _, ...t }) => t) : offers;
   return NextResponse.json({ result: 'ok', tiers, holdMinutes: TIER_HOLD_MINUTES });
 }
