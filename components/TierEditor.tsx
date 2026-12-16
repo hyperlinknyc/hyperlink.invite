@@ -212,6 +212,9 @@ export default function TierEditor({
 }) {
   const [rows, setRows] = useState<Row[]>(() => savedRows(tiers));
   const dirty = useRef(false);
+  /** Edited since the last save or revert: drawn on screen, so nobody
+   *  leaves thinking [LOAD SUGGESTED] put anything on sale. */
+  const [touched, setTouched] = useState(false);
 
   // The admin page refreshes every 15 seconds. Half-typed tiers survive it.
   const savedKey = JSON.stringify(tiers);
@@ -253,6 +256,7 @@ export default function TierEditor({
 
   const edit = (next: Row[]) => {
     dirty.current = true;
+    setTouched(true);
     setRows(next);
   };
   const set = (i: number, patch: Partial<Row>) =>
@@ -281,6 +285,8 @@ export default function TierEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [JSON.stringify(usable), capacity]
   );
+  const unsaved =
+    touched && JSON.stringify(toDrafts(rows)) !== JSON.stringify(toDrafts(savedRows(tiers)));
   const stat = new Map((sales?.tiers ?? []).map((s) => [s.id, s]));
   const savedById = new Map(tiers.map((t) => [t.id, t]));
 
@@ -299,6 +305,7 @@ export default function TierEditor({
     const res = await post('/api/admin/tiers', { tiers: list });
     if (res.ok) {
       dirty.current = false;
+      setTouched(false);
       say(
         list.length
           ? `TIERS SAVED — ${list.length} ON SALE. LIVE IMMEDIATELY.`
@@ -310,9 +317,9 @@ export default function TierEditor({
     }
   }
 
-  /** The admin's view of a saved tier: real numbers, which guests never get. */
-  /** The numbers under a saved tier, as parts joined by " · ". Each part is
-   *  a few chunks that a phone may break between, never inside. */
+  /** The admin's view of a saved tier: real numbers, which guests never get.
+   *  Parts are joined by " · "; each is a few chunks that a phone may break
+   *  between, never inside. */
   function statLine(r: Row): string[][] | null {
     const s = r.id ? stat.get(r.id) : undefined;
     if (!s) return null;
@@ -497,6 +504,17 @@ export default function TierEditor({
         );
       })}
 
+      {unsaved ? (
+        <div className="line warn">
+          {`NOT SAVED — GUESTS STILL SEE ${
+            tiers.length ? `THE ${tiers.length} TIERS SAVED BEFORE` : 'ONE PRICE (TICKET $), NO PICKER'
+          }. PRESS [SAVE TIERS] TO PUT THESE ON SALE.`}
+        </div>
+      ) : tiers.length > 0 ? (
+        <div className="line dim">
+          {`ON SALE NOW: ${tiers.length} TIER${tiers.length === 1 ? '' : 'S'} — GUESTS PICK ONE. TICKET $ IS IGNORED WHILE ANY ARE SAVED.`}
+        </div>
+      ) : null}
       <div className="line">
         <span
           className="act"
@@ -519,13 +537,14 @@ export default function TierEditor({
         >
           [LOAD SUGGESTED]
         </span>{' '}
-        <span className="act" onClick={save}>
+        <span className={unsaved ? 'act warn' : 'act'} onClick={save}>
           [SAVE TIERS]
         </span>{' '}
         <span
           className="act"
           onClick={() => {
             dirty.current = false;
+            setTouched(false);
             setRows(savedRows(tiers));
             say('TIERS REVERTED.');
           }}

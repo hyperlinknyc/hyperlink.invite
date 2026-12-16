@@ -1007,7 +1007,15 @@ export default function Admin() {
                   }}
                   onKeyDown={(e) => e.key === 'Enter' && saveSettings()}
                 />
-                <span className="dim field-hint">{f.hint}</span>
+                {f.key === 'ticketPrice' && (state?.settings.tiers?.length ?? 0) > 0 ? (
+                  // Said where the price is typed: with tiers saved this
+                  // number is not what anyone pays.
+                  <span className="warn field-hint">
+                    ignored — {state!.settings.tiers!.length} ticket tiers are on sale
+                  </span>
+                ) : (
+                  <span className="dim field-hint">{f.hint}</span>
+                )}
               </div>
             ))}
           <div className="line">
