@@ -189,6 +189,14 @@ a {
   color: var(--amber);
 }
 
+/* A step is still to come: said in green so the colour card and the
+   Instagram card are not read as the end. */
+.next {
+  color: var(--green);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
 /* Green is reserved for a confirmed state — nothing decorative. */
 .ok {
   color: var(--green);
@@ -720,4 +728,31 @@ a.cta:active {
 
 @media (prefers-reduced-motion: reduce) {
   .card.peeking, .deck.decision .card { transition: none !important; }
+}
+
+/* The on-screen enter: a button that looks like one, with a tap area larger
+   than the word. Guests tapped the old bracketed text and missed it. */
+.ghost-form { display: contents; }
+.act.enter-btn {
+  position: relative;
+  display: inline-block;
+  margin-left: 0.9em;
+  padding: 0.15em 0.7em;
+  border: 1px solid var(--green);
+  border-radius: 6px;
+  color: var(--green);
+  font-size: 0.9em;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.act.enter-btn::after {
+  content: '';
+  position: absolute;
+  inset: -12px -10px;
+}
+.act.enter-btn:active {
+  background: var(--green);
+  color: var(--bg);
 }

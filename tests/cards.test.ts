@@ -66,6 +66,20 @@ function agreed(old: string[], tickets: boolean): string[] {
   return out;
 }
 
+/** Agreed since: the goodbye moved from the colour card to the end of the
+ *  Instagram card, and both cards say a step is left, because guests read
+ *  SEE YOU IN THE DARK as the end and closed the page before Instagram. */
+function lastStep(old: string[]): string[] {
+  const out = old.filter((t) => t !== 'SEE YOU IN THE DARK.');
+  const label = out.findIndex((t) => t.startsWith('// ') && t.endsWith(' CHAIN'));
+  if (label >= 0) out.splice(label + 1, 0, 'ONE LAST STEP ›');
+  const tap = out.indexOf('TAP THE GREEN LINK TO FOLLOW');
+  if (tap >= 0) out[tap] = 'LAST STEP: TAP THE GREEN LINK';
+  const cal = out.indexOf('>> ADD TO CALENDAR <<');
+  if (cal >= 0) out.splice(cal, 0, 'SAVE THE DATE: TAP THE GREEN LINK');
+  return [...out, 'SEE YOU IN THE DARK.'];
+}
+
 for (const [key, s] of Object.entries(SETTINGS)) {
   const tickets = !!s.tickets;
 
@@ -114,7 +128,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
       ...C.signOff(CHAIN, false),
       ...C.instagramLines(s),
     ];
-    assert.deepEqual(words(text(cards)), agreed(before[`after.${key}`], tickets));
+    assert.deepEqual(words(text(cards)), lastStep(agreed(before[`after.${key}`], tickets)));
 
     // Paid: the confirmation moved up onto the ticket card, so the same
     // lines arrive in a different order.
@@ -124,7 +138,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
     ];
     assert.deepEqual(
       [...words(text(paid))].sort(),
-      [...agreed(before[`after.${key}.paid`], tickets)].sort()
+      [...lastStep(agreed(before[`after.${key}.paid`], tickets))].sort()
     );
   });
 
@@ -139,7 +153,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
       ];
       assert.deepEqual(
         words(text(cards)),
-        agreed(before[`final.${key}${restored ? '.restored' : ''}`], tickets)
+        lastStep(agreed(before[`final.${key}${restored ? '.restored' : ''}`], tickets))
       );
     }
   });
@@ -215,12 +229,15 @@ const CARDS: [string, Line[], number][] = [
   ['invite, sending', [...C.sentLines('Jo', 1), ...C.inviteStep(named, 2)], BUDGET + 1],
   ['ticket, link', C.ticketLines(SETTINGS.link), BUDGET],
   ['ticket, paid', C.paidLines({ position: 7, email: 'sam@example.test' }), BUDGET],
-  // Known: the invitation board sits on top of this one, as agreed.
-  ['done', [...C.inviteSummary([{ ...named, shared: true }, { ...inv, slot: 2, invitedName: 'Ana', shared: true }]), ...C.doneLines(s)], BUDGET + 2],
+  // Known: the invitation board sits on top of this one, as agreed, and the
+  // calendar link has its instruction above it since guests skipped it.
+  ['done', [...C.inviteSummary([{ ...named, shared: true }, { ...inv, slot: 2, invitedName: 'Ana', shared: true }]), ...C.doneLines(s)], BUDGET + 3],
   ['final done', C.finalDoneLines(s), BUDGET],
   ['chain', C.signOff(CHAIN, false), BUDGET],
-  ['instagram', C.instagramLines(s), BUDGET],
-  ['instagram, no mail', C.instagramLines(SETTINGS.ticketsNomail), BUDGET + 1],
+  // Known: one over. The goodbye closes this card now, so it is not
+  // mistaken for the end one card early.
+  ['instagram', C.instagramLines(s), BUDGET + 1],
+  ['instagram, no mail', C.instagramLines(SETTINGS.ticketsNomail), BUDGET + 2],
   ['address, open', C.addressLines({ state: 'open', address: '123 MAIN ST\nBROOKLYN' }), BUDGET],
   ['full', C.FULL_LINES, BUDGET],
   ['dead', [...C.DEAD_LINES, ...C.accessPrompt(s)], BUDGET - 1],

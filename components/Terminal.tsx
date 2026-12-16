@@ -223,6 +223,8 @@ export type Swipe = {
   stamps?: { left?: string; right?: string };
   /** Shown under the card in place of the generic hint. */
   hint?: string;
+  /** In place of "TAP OR SWIPE TO CONTINUE", keeping the arrow. */
+  label?: string;
 };
 
 /** A phone is tapped and swiped; a computer is clicked and dragged. Read
@@ -231,6 +233,9 @@ const COARSE =
   typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 export const TAP_WORD = COARSE ? 'TAP' : 'CLICK';
 export const SWIPE_WORD = COARSE ? 'SWIPE' : 'DRAG';
+
+/** The one-time swipe nudge has been shown on this page. */
+let nudgedOnce = false;
 
 export function Screen({
   done,
@@ -293,6 +298,7 @@ export function Screen({
   swipe?: Swipe | null;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
+  const enterAtRef = useRef(0);
 
   // ── scrolling ──────────────────────────────────────────────────────
   // Each card opens at the top; the only time the view moves on its own is
@@ -385,6 +391,23 @@ export function Screen({
       setPeek(null);
     };
   }, [deciding, typed, cardId]);
+
+  // Guests tapped every reading card and never found the swipe. The first
+  // reading card that finishes typing leans over and back once, as if
+  // nudged, so the card reads as something that moves. Once per visit.
+  useEffect(() => {
+    if (deciding || !typed || !more || !swipe || nudgedOnce) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    nudgedOnce = true;
+    const timers = [
+      window.setTimeout(() => setPeek('right'), 500),
+      window.setTimeout(() => setPeek(null), 1150),
+    ];
+    return () => {
+      timers.forEach(clearTimeout);
+      setPeek(null);
+    };
+  }, [deciding, typed, more, swipe, cardId]);
 
   const startPress = (e: React.PointerEvent) => {
     pressRef.current = { x: e.clientX, y: e.clientY, at: Date.now(), id: e.pointerId };
@@ -547,18 +570,24 @@ export function Screen({
                 <span className="cursor" />
                 {onSubmit && (
                   <span
-                    className="act"
+                    className="act enter-btn"
                     role="button"
-                    tabIndex={0}
                     // pointerdown + preventDefault keeps focus on the hidden input,
-                    // so the keyboard does not flap shut on every tap.
+                    // so the keyboard does not flap shut on every tap. The click
+                    // is the fallback for a browser that drops the pointerdown;
+                    // whichever comes first sends it, once.
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      enterAtRef.current = Date.now();
                       onSubmit();
                     }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (Date.now() - enterAtRef.current > 800) onSubmit();
+                    }}
                   >
-                    {'  [ENTER]'}
+                    ENTER ↵
                   </span>
                 )}
               </div>
@@ -578,19 +607,13 @@ export function Screen({
                   swipe.hint
                 ) : (
                   <>
-                    {swipeable && (
-                      <span className="more-arrow left" aria-hidden="true">
-                        ‹
-                      </span>
-                    )}
                     <span className="more-label">
-                      {swipeable ? `${TAP_WORD} OR ${SWIPE_WORD} TO CONTINUE` : `${TAP_WORD} TO CONTINUE`}
+                      {swipe?.label ??
+                        (swipeable ? `${TAP_WORD} OR ${SWIPE_WORD} TO CONTINUE` : `${TAP_WORD} TO CONTINUE`)}
                     </span>
-                    {!swipeable && (
-                      <span className="more-arrow" aria-hidden="true">
-                        ›
-                      </span>
-                    )}
+                    <span className="more-arrow" aria-hidden="true">
+                      ›
+                    </span>
                   </>
                 )}
               </div>

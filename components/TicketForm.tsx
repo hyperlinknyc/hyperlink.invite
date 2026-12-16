@@ -116,6 +116,10 @@ function Inner({ code, email, onPaid, onMessage }: Props) {
       <PaymentElement
         options={{
           layout: 'tabs',
+          // No Link sign-up: its optional email and phone fields opened
+          // under the card form, and on a phone the keyboard hid them. The
+          // guest is buying one ticket, not an account.
+          wallets: { link: 'never' },
           // Belongs here, not on the Elements provider — that takes
           // clientSecret, appearance, fonts and locale, and silently ignores
           // anything else, which is why the address the guest typed two steps
