@@ -18,6 +18,9 @@ export type Settings = {
   /** In cents. `cover` is the copy; this is the charge. Ignored while any
    *  tier is on sale — the guest's chosen tier is the charge then. */
   ticketPrice: number;
+  /** The disposable camera offered beside the ticket at checkout, in cents.
+   *  0: not on sale. Only offered in embedded mode. */
+  cameraPrice: number;
   /** The sliding scale, in order. Empty: one price, ticketPrice. */
   tiers: Tier[];
   startsAt: string;
@@ -52,7 +55,7 @@ export async function getSettings(): Promise<Settings> {
   const rows = await q(
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
             s.ig_handle, s.ig_url, s.address, s.address_at,
-            s.ticket_url, s.ticket_price,
+            s.ticket_url, s.ticket_price, s.camera_price,
             s.starts_at, s.ends_at, s.split_pct, s.venue_first,
             (SELECT capacity FROM event_state WHERE id = $1) AS capacity,
             (SELECT capacity FROM event_state WHERE id = $2) AS demo_capacity
@@ -74,6 +77,7 @@ export async function getSettings(): Promise<Settings> {
     addressAt: String(r.address_at ?? ''),
     ticketUrl: String(r.ticket_url ?? ''),
     ticketPrice: Number(r.ticket_price ?? 0),
+    cameraPrice: Number(r.camera_price ?? 0),
     tiers,
     startsAt: String(r.starts_at ?? ''),
     endsAt: String(r.ends_at ?? ''),
@@ -160,6 +164,17 @@ export async function updateSettings(
       return { ok: false, error: 'ticketPrice must be between 0 and 1000000 cents' };
     }
     await q(`UPDATE settings SET ticket_price = $1 WHERE id = 1`, [n]);
+  }
+
+  // The camera add-on, the same way: cents, and zero takes it off sale.
+  // Capped well below the ticket ceiling — it is a disposable camera, and a
+  // stray zero here should be refused rather than charged.
+  if (patch.cameraPrice !== undefined) {
+    const n = Math.floor(Number(patch.cameraPrice));
+    if (!Number.isFinite(n) || n < 0 || n > 20000) {
+      return { ok: false, error: 'cameraPrice must be between 0 and 20000 cents ($200)' };
+    }
+    await q(`UPDATE settings SET camera_price = $1 WHERE id = 1`, [n]);
   }
 
   // The money arithmetic on the admin page: a percentage, and cents.

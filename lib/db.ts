@@ -194,6 +194,11 @@ const SCHEMA: Stmt[] = [
   // What was actually charged, in cents. With tiers the price is the guest's
   // choice, so the door total cannot be read off the settings any more.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS ticket_amount INT`,
+  // The disposable camera bought alongside the ticket, in cents; NULL when
+  // none was. It rides on the same charge, so it is split out here rather
+  // than left inside ticket_amount: the door total and the venue's split are
+  // about tickets, and the cameras are a separate count of things to hand out.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS camera_amount INT`,
 
   // ── ticket tiers ───────────────────────────────────────────────────────
   // A sliding scale: each tier is a price a guest may choose, some of them
@@ -326,6 +331,10 @@ const SCHEMA: Stmt[] = [
   // ("NONE", "$20 // $25 AT DOOR") and cannot be charged. 0 means nothing is
   // being charged here even if a URL is set.
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS ticket_price INT NOT NULL DEFAULT 0`,
+  // The camera add-on's price, in cents. 0 takes it off sale. Offered only
+  // where a ticket is being sold through the card form here.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS camera_price INT NOT NULL
+     DEFAULT ${Math.max(0, Math.floor(DEFAULTS.cameraPrice))}`,
   // The organiser's side of the money, for the admin page's arithmetic only:
   // their percentage of what is left once Stripe and the venue's first cut
   // (cents) are paid. Never charged, never shown to a guest.

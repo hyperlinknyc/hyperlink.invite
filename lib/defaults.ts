@@ -18,6 +18,10 @@ export const DEFAULTS = {
   // Blank until a ticket is actually being sold: the ticket step only exists
   // when this is set or Stripe keys are present.
   ticketUrl: '',
+  // A personal disposable camera, offered beside the ticket at checkout, in
+  // cents. Only shows where the card form mounts here (embedded mode); 0 in
+  // /admin takes it off sale.
+  cameraPrice: 1500,
   igHandle: '@hyperlink.nyc',
   igUrl: 'https://instagram.com/hyperlink.nyc',
   // Machine datetimes behind the calendar file, New York wall-clock.

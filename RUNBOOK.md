@@ -68,7 +68,10 @@ list. Day-of:
 
 `[EXPORT CSV]` gives you every accepted guest with email, Instagram handle,
 chain position, who invited them, and which ticket they bought for how much
-— sort by `position` and that's your door list.
+— sort by `position` and that's your door list. The `camera` column is filled
+for everyone who bought a disposable camera with their ticket: hand them one
+at the door. The admin door list marks them `+ CAMERA`, and its header says
+how many cameras you need.
 
 ## Instagram follow requests
 
@@ -212,6 +215,22 @@ matching rows by name, never by position.
   venue's $350. Waves and sponsorship don't change that: in a full room every
   wave is out, and a sponsored $5 place is paid for by the tickets that
   opened it. Real takings only go up from there.
+
+### Disposable camera add-on
+
+`/admin → CAMERA $` (default `15`). Above the card fields at checkout, guests
+can tick **ADD A DISPOSABLE CAMERA**. It's off until they tick it, and the
+PAY button shows the total with it included. They pay once: the camera goes on
+the same Stripe charge as the ticket, and the receipt reads
+`HYPERLINK — <TIER> + DISPOSABLE CAMERA`.
+
+- **`0` takes it off sale.** Do that the moment you run out of cameras: there
+  is no stock limit, so the site keeps selling until you stop it.
+- **Embedded checkout only.** With TICKET URL linking out to another seller,
+  the camera isn't offered. Add it on that seller's page if you want it there.
+- **It stays out of the ticket money.** `ticket_amount`, the door take and the
+  venue split above count tickets only. The camera money is in its own
+  `camera` column in the export.
 
 ### Testing the embedded form
 

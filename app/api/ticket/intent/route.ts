@@ -3,7 +3,7 @@ import type Stripe from 'stripe';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { ticketState, attachPaymentIntent, markTicketPaid } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { priceOf, ticketMode } from '@/lib/tickets';
+import { CAMERA_META, priceOf, splitCharge, ticketMode } from '@/lib/tickets';
 import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -26,6 +26,12 @@ const UPDATABLE = new Set(['requires_payment_method', 'requires_confirmation', '
  * than a second intent being opened — a guest who tries three tiers must not
  * end up with three live charges against the same seat. Only an intent that
  * can no longer change is replaced.
+ *
+ * The disposable camera works the same way. The browser says only whether it
+ * wants one (camera: true); the price is the setting's, added here, and the
+ * camera's share is written into the intent's metadata so whoever settles the
+ * payment can split it back out. Ticking or unticking it changes the same
+ * intent's amount in place, so the card form the guest is typing into stays.
  */
 export async function POST(req: Request) {
   if (await overLimit(clientIp(req))) {
@@ -65,6 +71,13 @@ export async function POST(req: Request) {
   }
   if (amount <= 0) return NextResponse.json({ result: 'free' });
 
+  // The camera, on top of whatever the ticket costs. Asked for by the browser,
+  // priced here. Off sale (0) means a stale tick from an old page buys nothing.
+  const cameraPrice = Math.max(0, settings.cameraPrice);
+  const camera = body.camera === true && cameraPrice > 0 ? cameraPrice : 0;
+  const ticketAmount = amount;
+  amount += camera;
+
   // The join key, and the tier for whoever reads the payment in Stripe.
   // Tickets may be sold through the venue's account, where this is the only
   // thing tying a payment row back to a node.
@@ -73,7 +86,15 @@ export async function POST(req: Request) {
     position: String(node.position ?? ''),
     tier: tier?.name ?? '',
     tier_id: tier ? String(tier.id) : '',
+    // Cents of the amount that are the camera. '0' rather than absent, so an
+    // intent that once had a camera and has it taken off is overwritten.
+    [CAMERA_META]: String(camera),
   };
+  // What the receipt says was bought. Blank for one plain ticket, as before.
+  const bought = [tier?.name ?? (camera ? 'TICKET' : ''), camera ? 'DISPOSABLE CAMERA' : '']
+    .filter(Boolean);
+  const description = bought.length ? `HYPERLINK — ${bought.join(' + ')}` : '';
+
   const ok = (intent: Stripe.PaymentIntent) =>
     NextResponse.json({
       result: 'ok',
@@ -81,6 +102,11 @@ export async function POST(req: Request) {
       amount: intent.amount,
       email: node.email,
       tier,
+      // What the add-on costs, so the checkout can offer it (0: not on sale),
+      // and whether this intent includes it.
+      cameraPrice,
+      camera: camera > 0,
+      ticketAmount,
     });
 
   const s = stripe();
@@ -88,15 +114,20 @@ export async function POST(req: Request) {
   if (node.intentId) {
     const existing = await s.paymentIntents.retrieve(node.intentId).catch(() => null);
     if (existing && existing.status === 'succeeded') {
-      await markTicketPaid(code, existing.id, existing.amount);
+      const paid = splitCharge(existing.amount, existing.metadata);
+      await markTicketPaid(code, existing.id, paid.ticket, paid.camera);
       return NextResponse.json({ result: 'paid' });
     }
     if (existing && existing.client_secret && UPDATABLE.has(existing.status)) {
-      if (existing.amount === amount && existing.metadata?.tier_id === metadata.tier_id) {
+      if (
+        existing.amount === amount &&
+        existing.metadata?.tier_id === metadata.tier_id &&
+        (existing.metadata?.[CAMERA_META] ?? '0') === metadata[CAMERA_META]
+      ) {
         return ok(existing);
       }
       const updated = await s.paymentIntents
-        .update(existing.id, { amount, metadata })
+        .update(existing.id, { amount, metadata, description })
         .catch(() => null);
       if (updated) return ok(updated);
     }
@@ -115,7 +146,7 @@ export async function POST(req: Request) {
     // account's dashboard — see RUNBOOK.
     automatic_payment_methods: { enabled: true },
     ...(node.email ? { receipt_email: node.email } : {}),
-    ...(tier ? { description: `HYPERLINK — ${tier.name}` } : {}),
+    ...(description ? { description } : {}),
     metadata,
   });
   await attachPaymentIntent(code, intent.id);

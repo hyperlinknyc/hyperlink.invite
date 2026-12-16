@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   // Sorted so the door list reads top-to-bottom in arrival order.
   // chain_color sits beside the name: it is the wristband the door hands out.
   const header =
-    'position,name,chain_color,email,instagram,ticket_status,ticket_tier,ticket_amount,phone,code,status,declined_reason,sms_status,depth,issuer_id,created_at,decided_at';
+    'position,name,chain_color,email,instagram,ticket_status,ticket_tier,ticket_amount,camera,phone,code,status,declined_reason,sms_status,depth,issuer_id,created_at,decided_at';
   const ordered = [...codes].sort((a, b) => {
     // Accepted guests first, in arrival order; everything else after.
     if (a.position != null && b.position != null) return a.position - b.position;
@@ -35,6 +35,9 @@ export async function GET(req: Request) {
       c.ticket_status,
       c.ticket_tier_id != null ? tiers.get(c.ticket_tier_id) ?? '' : '',
       c.ticket_amount != null ? (c.ticket_amount / 100).toFixed(2) : '',
+      // What they paid for a disposable camera; blank for none. Kept apart
+      // from ticket_amount so the ticket column still sums to the door take.
+      c.camera_amount != null ? (c.camera_amount / 100).toFixed(2) : '',
       c.invitee_phone,
       c.code,
       c.status,

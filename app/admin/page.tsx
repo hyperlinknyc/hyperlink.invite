@@ -51,6 +51,8 @@ type Settings = {
   ticketUrl: string;
   /** Dollars while it is in the form, cents everywhere else — see toForm. */
   ticketPrice: number | string;
+  /** The disposable camera add-on. Dollars in the form, cents elsewhere. */
+  cameraPrice: number | string;
   /** The sliding scale. Edited by TierEditor and saved on its own route. */
   tiers?: Tier[];
   startsAt: string;
@@ -81,6 +83,8 @@ type State = {
     tier: string;
     /** Cents charged, once paid. */
     amount: number | null;
+    /** Cents paid for a disposable camera; null for none. */
+    camera: number | null;
   }[];
   sales?: TierSales;
   palette: ChainColor[];
@@ -172,6 +176,7 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
   { key: 'addressAt', label: 'ADDR DROP ', hint: '2026-08-22T18:00 — blank = sealed' },
   { key: 'ticketUrl', label: 'TICKET URL', hint: 'blank = no ticket step' },
   { key: 'ticketPrice', label: 'TICKET $  ', hint: 'dollars — 20 or 20.00. 0 = free. unused while tiers are on' },
+  { key: 'cameraPrice', label: 'CAMERA $  ', hint: 'disposable camera add-on at checkout. 0 = off' },
   { key: 'startsAt', label: 'CAL START ', hint: '2026-08-22T21:00 (NY time)' },
   { key: 'endsAt', label: 'CAL END   ', hint: 'blank both = no calendar link' },
   { key: 'capacity', label: 'CAPACITY  ', hint: 'live party cap' },
@@ -187,8 +192,11 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
  * boundary and nowhere else: everything below the form stays in cents.
  */
 function toForm(s: Settings): Settings {
-  const cents = Number(s.ticketPrice ?? 0);
-  return { ...s, ticketPrice: cents === 0 ? '0' : (cents / 100).toFixed(2) };
+  const shown = (v: number | string | undefined) => {
+    const cents = Number(v ?? 0);
+    return cents === 0 ? '0' : (cents / 100).toFixed(2);
+  };
+  return { ...s, ticketPrice: shown(s.ticketPrice), cameraPrice: shown(s.cameraPrice) };
 }
 
 /** Dollars back to cents. Returns null for anything that is not a number, so
@@ -578,10 +586,19 @@ export default function Admin() {
       setMsg('REJECTED: TICKET $ must be a dollar amount, e.g. 20 or 20.00');
       return;
     }
+    const cameraCents = centsFromForm(draft.cameraPrice);
+    if (cameraCents === null) {
+      setMsg('REJECTED: CAMERA $ must be a dollar amount, e.g. 15 — or 0 for off');
+      return;
+    }
     // Tiers and the money arithmetic save from TierEditor; leave them out of
     // this one, or a stale copy here would put back what was just changed.
     const { tiers: _tiers, splitPct: _split, venueFirst: _venue, ...fields } = draft;
-    const res = await post('/api/admin/settings', { ...fields, ticketPrice: cents });
+    const res = await post('/api/admin/settings', {
+      ...fields,
+      ticketPrice: cents,
+      cameraPrice: cameraCents,
+    });
     if (res.ok) {
       dirtyRef.current = false;
       setMsg('SETTINGS SAVED. LIVE IMMEDIATELY — NO REDEPLOY NEEDED.');
@@ -601,6 +618,7 @@ export default function Admin() {
           g.chain || 'NO COLOR',
           g.instagram ? `@${g.instagram}` : 'NO IG',
           g.ticket === 'paid' ? `PAID${g.tier ? ` ${g.tier}` : ''}` : 'UNPAID',
+          g.camera ? '+CAMERA' : '',
           g.phone,
         ]
           .filter(Boolean)
@@ -887,6 +905,8 @@ export default function Admin() {
   const takenLive = new Set(state?.taken.live ?? []);
   const nextFree = state?.palette.find((p) => !takenLive.has(p.name))?.name ?? null;
   const chosen = pick ?? nextFree;
+  // Disposable cameras bought with tickets: the number to have at the door.
+  const cameras = state?.guests.filter((g) => g.camera).length ?? 0;
 
   return (
     <div className="crt">
@@ -1202,7 +1222,9 @@ export default function Admin() {
         {/* ── DOOR LIST ──────────────────────────────────────────── */}
         <div className="admin-block">
           <div className="line dim">
-            ── DOOR LIST ({state?.guests.length ?? 0}) ───────────
+            ── DOOR LIST ({state?.guests.length ?? 0})
+            {cameras ? ` · ${cameras} CAMERA${cameras === 1 ? '' : 'S'} TO HAND OUT` : ''}{' '}
+            ───────────
           </div>
           {state?.guests.length ? (
             state.guests.map((g, i) => (
@@ -1229,6 +1251,7 @@ export default function Admin() {
                 {g.ticket === 'paid' ? (
                   <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>
                 ) : null}
+                {g.camera ? <span>{'  + CAMERA'}</span> : null}
                 <span className="dim">{g.phone ? `  ${g.phone}` : ''}</span>
                 {g.invitedAs &&
                   !g.name.toLowerCase().startsWith(g.invitedAs.toLowerCase()) && (
