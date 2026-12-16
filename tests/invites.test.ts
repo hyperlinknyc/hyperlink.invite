@@ -248,7 +248,9 @@ test('reissue is refused once the room is sealed', async () => {
 test('reissue rejects a slot number outside the allowance', async () => {
   await reset(40);
   const g = await guest();
-  for (const bad of [0, 3, 99, -1, 1.5, NaN]) {
+  // 3 and 4 are real slots now — the extra invitations a ticket tier can
+  // come with — so the first number past the allowance is 5.
+  for (const bad of [0, 5, 99, -1, 1.5, NaN]) {
     const res = await reissueInvite(g.code, bad);
     assert.equal(res.ok, false, `slot ${bad} should be refused`);
     assert.equal(res.ok === false && res.reason, 'badslot');

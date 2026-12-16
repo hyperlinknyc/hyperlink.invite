@@ -341,6 +341,30 @@ test('a tiered ticket card asks the guest to pick, and promises no single cover'
   assert.ok(link.includes('[ GET YOUR TICKET ]'));
 });
 
+test('a ticket that came with an extra invitation says so, and that it is next', () => {
+  const t = text(
+    C.paidLines({ position: 7, email: 'a@b.co', tier: { name: 'PAY IT FORWARD', price: 3500 }, extraInvites: 1 })
+  );
+  assert.ok(t.includes('  + ONE MORE INVITE'));
+  assert.ok(t.includes('YOUR EXTRA INVITE IS NEXT.'));
+  // Not a word of it otherwise.
+  assert.ok(!text(C.paidLines({ position: 7, email: 'a@b.co' })).some((x) => x.includes('INVITE')));
+});
+
+test('the extra invitation says where it came from; the first two do not', () => {
+  const extra = text(C.inviteStep({ slot: 3, code: 'CCC333', status: 'unused' }, 3));
+  assert.equal(extra[0], 'INVITE 3 OF 3');
+  assert.ok(extra.includes('THE EXTRA ONE YOUR TICKET EARNED.'));
+  assert.ok(!text(C.inviteStep({ slot: 2, code: 'BBB222', status: 'unused' }, 3)).some((x) => x.includes('EXTRA')));
+});
+
+test('the done card counts what was sent', () => {
+  assert.equal(text(C.doneLines(s))[0], 'BOTH INVITATIONS ARE OUT.');
+  assert.equal(text(C.doneLines(s, undefined, 2))[0], 'BOTH INVITATIONS ARE OUT.');
+  assert.equal(text(C.doneLines(s, undefined, 3))[0], 'ALL THREE INVITATIONS ARE OUT.');
+  assert.equal(text(C.doneLines(s, undefined, 1))[0], 'YOUR INVITATION IS OUT.');
+});
+
 test('a paid tiered ticket says which tier', () => {
   const t = text(C.paidLines({ position: 7, email: 'a@b.co', tier: { name: 'SUGGESTED', price: 2500 } }));
   assert.ok(t.includes('  SUGGESTED · $25'));
@@ -352,6 +376,10 @@ for (const [name, lines, allowed] of [
   ['instagram, on return', [...C.resumeInstagramLead('Rivera Sam'), ...C.INSTAGRAM_ASK], BUDGET - 2],
   ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, L('> @sam'), ...C.contactConfirmLines({ email: 'sam@x.test', instagram: 'sam' })], BUDGET + 4],
   ['ticket, paid, tiered', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'HONOR SYSTEM — NEEDS BASED', price: 500 } }), BUDGET],
+  // Everything at once: the top tier, a camera and the extra invitation.
+  ['ticket, paid, everything', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'PAY IT FORWARD', price: 3500 }, camera: 1500, extraInvites: 1 }), BUDGET],
+  ['invite 3, naming', C.inviteStep({ slot: 3, code: 'CCC333', status: 'unused' }, 3), BUDGET - 2],
+  ['invite 3, sending', [...C.sentLines('Jo', 2), ...C.inviteStep({ slot: 3, code: 'CCC333', status: 'unused', invitedName: 'Ana' }, 3)], BUDGET + 2],
 ] as [string, Line[], number][]) {
   test(`card fits: ${name}`, () => {
     const r = rows(lines);

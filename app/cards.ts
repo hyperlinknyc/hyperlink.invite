@@ -2,7 +2,7 @@
 // the browser at import time, so the tests can read the copy directly.
 import { BLANK, L, LOGO, type Line } from '@/components/lines';
 import { DEFAULTS } from '@/lib/defaults';
-import type { ChainColor } from '@/lib/config';
+import { INVITES_PER_GUEST, type ChainColor } from '@/lib/config';
 import { dollars } from '@/lib/tierMath';
 
 export const EVENT_NAME = 'HYPERLINK';
@@ -936,9 +936,18 @@ export function alreadySentLines(slot: number): Line[] {
   ];
 }
 
+/** An invitation past the allowance: one a paid ticket tier came with. */
+export const isExtraInvite = (inv: { slot: number }) => inv.slot > INVITES_PER_GUEST;
+
 export function inviteStep(inv: Invite, total: number): Line[] {
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
-  const head = L(`INVITE ${inv.slot} OF ${total}`);
+  // The extra one says where it came from, whenever it comes up — straight
+  // after paying, or on a visit days later — so it never reads as a glitch
+  // in a flow that has told them two is every one they get.
+  const head: Line[] = [
+    L(`INVITE ${inv.slot} OF ${total}`),
+    ...(isExtraInvite(inv) ? [L('THE EXTRA ONE YOUR TICKET EARNED.', 'dim')] : []),
+  ];
 
   if (inv.status === 'declined') {
     return [
@@ -957,7 +966,7 @@ export function inviteStep(inv: Invite, total: number): Line[] {
   // the OS share sheet has to open inside a tap.
   if (!who) {
     return [
-      head,
+      ...head,
       L('WHO ARE YOU BRINGING?'),
       L('TYPE THEIR FIRST NAME — THAT IS ENOUGH', 'dim'),
       BLANK,
@@ -965,7 +974,7 @@ export function inviteStep(inv: Invite, total: number): Line[] {
   }
 
   return [
-    head,
+    ...head,
     L(`ADDRESSED TO ${who}.`),
     BLANK,
     { spans: [{ t: `>> SEND TO ${who} <<`, act: `share:${inv.slot}`, cls: 'cta' }] },
@@ -1074,10 +1083,19 @@ const CAMERA_LINES: Line[] = [
   L('WE SHOOT ON DISPOSABLES — STORIES LATER'),
 ];
 
-/** Card 13. `code` is the guest's own, for the calendar event. */
-export function doneLines(cfg: Settings, code?: string): Line[] {
+/** "BOTH INVITATIONS ARE OUT." for the usual two; a guest whose ticket came
+ *  with an extra one has three out, and is told so. */
+function allOut(n: number): Line {
+  if (n === 1) return L('YOUR INVITATION IS OUT.');
+  if (n === 2) return L('BOTH INVITATIONS ARE OUT.');
+  return L(`ALL ${countWord(n)} INVITATIONS ARE OUT.`);
+}
+
+/** Card 13. `code` is the guest's own, for the calendar event; `count`, how
+ *  many invitations they held. */
+export function doneLines(cfg: Settings, code?: string, count: number = INVITES_PER_GUEST): Line[] {
   return [
-    L('BOTH INVITATIONS ARE OUT.'),
+    allOut(count),
     L('THAT IS EVERY ONE YOU GET.'),
     BLANK,
     ...CAMERA_LINES,
@@ -1104,8 +1122,11 @@ export function paidLines(paid: {
   tier?: { name: string; price: number } | null;
   /** The disposable camera, in cents, if they added one. */
   camera?: number | null;
+  /** Extra invitations the tier came with, minted and waiting to be sent. */
+  extraInvites?: number;
 }): Line[] {
   const camera = paid.camera && paid.camera > 0 ? paid.camera : 0;
+  const extra = paid.extraInvites && paid.extraInvites > 0 ? paid.extraInvites : 0;
   return [
     L('> PAYMENT CONFIRMED', 'dim'),
     BLANK,
@@ -1114,10 +1135,18 @@ export function paidLines(paid: {
       : []),
     ...(paid.tier ? [L(`  ${paid.tier.name} · ${dollars(paid.tier.price)}`, 'dim')] : []),
     ...(camera ? [L(`  + DISPOSABLE CAMERA · ${dollars(camera)}`, 'dim')] : []),
-    ...(paid.position || paid.tier || camera ? [BLANK] : []),
+    ...(extra ? [L(`  + ${countWord(extra)} MORE INVITE${extra === 1 ? '' : 'S'}`, 'dim')] : []),
+    ...(paid.position || paid.tier || camera || extra ? [BLANK] : []),
     // Said here, the one moment they are certainly reading: where to collect
-    // it. The door list marks who bought one.
-    ...(camera ? [L('YOUR CAMERA IS WAITING AT THE DOOR.'), BLANK] : []),
+    // the camera (the door list marks who bought one), and that the tap leads
+    // to the extra invitation. One paragraph, so all of it fits one screen.
+    ...(camera || extra
+      ? [
+          ...(camera ? [L('YOUR CAMERA IS WAITING AT THE DOOR.')] : []),
+          ...(extra ? [L(extra === 1 ? 'YOUR EXTRA INVITE IS NEXT.' : 'YOUR EXTRA INVITES ARE NEXT.')] : []),
+          BLANK,
+        ]
+      : []),
     ...(paid.email
       ? [
           L(`CONFIRMATION SENT TO ${paid.email.toUpperCase()}`, 'dim'),

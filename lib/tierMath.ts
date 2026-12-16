@@ -2,11 +2,17 @@
 // Imported by the admin page as well as the server, so nothing here may
 // touch Postgres or Stripe. The database side is lib/tiers.ts.
 
+import { MAX_BONUS_INVITES } from './config';
+
 export type Tier = {
   id: number;
   name: string;
-  /** What the tier is for, in the guest's words. Shown under the name. */
+  /** What the tier is for, in the guest's words. Opens under the name once
+   *  the guest picks the tier on the list. */
   blurb: string;
+  /** A few words on the tier's row of the list, where every tier shows at
+   *  once: what it does, so the scale can be compared at a glance. */
+  tagline: string;
   /** Cents. */
   price: number;
   /** How many may be sold, per world. Null is no limit. */
@@ -20,6 +26,8 @@ export type Tier = {
    *  tier), up to the cap. Both null: the whole cap is on sale at once. */
   releaseStep: number | null;
   releaseEvery: number | null;
+  /** Extra invitations a guest gets once this ticket is paid. 0: none. */
+  bonusInvites: number;
 };
 
 /** A tier as the admin form edits it: no id until it has been saved. */
@@ -27,6 +35,7 @@ export type TierDraft = {
   id?: number;
   name: string;
   blurb: string;
+  tagline?: string | null;
   price: number;
   cap: number | null;
   /** The tier this one sponsors, as its INDEX in the same list — an index
@@ -35,7 +44,11 @@ export type TierDraft = {
   sponsorEvery?: number | null;
   releaseStep?: number | null;
   releaseEvery?: number | null;
+  bonusInvites?: number | null;
 };
+
+/** The most a tier's short line may run: one line on a phone's row. */
+export const TAGLINE_MAX = 40;
 
 /** Stripe will not charge less than this in USD. */
 export const MIN_TIER_CENTS = 50;
@@ -46,8 +59,8 @@ export const MIN_TIER_CENTS = 50;
  * a sale, and a $0 tier would put a ticket in the flow that Stripe cannot
  * charge.
  *
- * Cheapest first. Guests see the list left to right in that order, like a
- * number line or a price slider: paying more reads as moving forward.
+ * Cheapest first. Guests see the list top to bottom in that order, every
+ * tier at once, starting with SUGGESTED picked (see startTier).
  *
  * Worst case for a full 200-person room with these caps — everyone not on a
  * capped tier paying the cheapest uncapped price, $25 — is $4,200 gross,
@@ -59,11 +72,16 @@ export const MIN_TIER_CENTS = 50;
  * cheap places back while the room fills; in a full room they are all out.
  * A sponsored $5 place is paid for: two $35 tickets plus one $5 ticket come
  * to $75, the same as three tickets at $25, so it loses nothing against the
- * suggested price.
+ * suggested price. Nor do the extra invitations on the top two tiers: each
+ * brings a guest who buys their own ticket, and the room's cap is the same.
  */
 export const SUGGESTED_TIERS: TierDraft[] = [
   {
     name: 'HONOR SYSTEM — NEEDS BASED',
+    // Said on the row, where the closed list shows it: the one tier people
+    // should think twice about taking. Every limited tier also says LIMITED
+    // in its description once picked, the $20 one included.
+    tagline: 'FOR ANYONE SHORT ON FUNDS · LIMITED',
     blurb:
       'DEEPLY DISCOUNTED. FOR BIPOC, QUEER AND TRANS PEOPLE, STUDENTS, UNDEREMPLOYED FOLKS AND ANYONE WITH LIMITED FUNDS. HONOR SYSTEM — PLEASE LEAVE THESE FOR THOSE WHO NEED THEM.',
     price: 500,
@@ -73,6 +91,7 @@ export const SUGGESTED_TIERS: TierDraft[] = [
   },
   {
     name: 'ACCESSIBILITY',
+    tagline: 'THE SAME NIGHT, FOR A LITTLE LESS',
     blurb: 'PAYING LESS LETS YOUR COMMUNITY HOLD YOU AND SUPPORT YOU.',
     price: 2000,
     cap: 40,
@@ -81,25 +100,39 @@ export const SUGGESTED_TIERS: TierDraft[] = [
   },
   {
     name: 'SUGGESTED',
-    blurb: 'PAYING THE SUGGESTED AMOUNT HELPS US COVER COSTS.',
+    tagline: 'COVERS YOUR NIGHT',
+    blurb: 'COVERS YOUR NIGHT — THE ROOM, THE SOUND, THE ARTISTS.',
     price: 2500,
     cap: null,
   },
+  // The two above SUGGESTED say what the guest gets, not what the money is
+  // for in the abstract: an invitation of their own to hand out, and a $5
+  // place opened for someone else. A $5 place is $20 short of SUGGESTED, so
+  // it takes 4 tickets $5 over to open one, or 2 tickets $10 over. Their
+  // words leave the invitation out: the list adds it from EXTRA INVITES, so
+  // it is never promised once the room is full and none can be sent.
   {
-    name: 'SUSTAINABILITY',
+    name: 'BRING ONE MORE',
+    tagline: 'EVERY 4 OF THESE OPENS A $5 SPOT',
     blurb:
-      'PAYING MORE KEEPS THE NIGHT GOING — THE SPACE, THE ARTISTS, AND SOMEONE ELSE’S WAY IN.',
+      'COVERS YOUR NIGHT, PLUS $5 TOWARDS THE $5 SPOTS. EVERY 4 OF THESE OPENS ONE FOR SOMEONE WHO COULD NOT COME OTHERWISE.',
     price: 3000,
     cap: null,
+    sponsors: 0,
+    sponsorEvery: 4,
+    bonusInvites: 1,
   },
   {
-    name: 'MORE IS MORE',
-    blurb: '<3 EVERY 2 OF THESE OPENS ANOTHER $5 SPOT.',
+    name: 'PAY IT FORWARD',
+    tagline: 'EVERY 2 OF THESE OPENS A $5 SPOT',
+    blurb:
+      'COVERS YOUR NIGHT, PLUS $10 TOWARDS THE $5 SPOTS. EVERY 2 OF THESE OPENS ONE FOR SOMEONE WHO COULD NOT COME OTHERWISE.',
     price: 3500,
     cap: null,
     // Index 0: HONOR SYSTEM, at the top.
     sponsors: 0,
     sponsorEvery: 2,
+    bonusInvites: 1,
   },
 ];
 
@@ -113,6 +146,9 @@ export function validateTiers(list: TierDraft[]): string | null {
     if (!name) return `${n}: name cannot be empty`;
     if (name.length > 60) return `${n}: name is too long`;
     if (String(t?.blurb ?? '').length > 300) return `${n}: description is too long`;
+    if (String(t?.tagline ?? '').trim().length > TAGLINE_MAX) {
+      return `${n}: short line is too long — ${TAGLINE_MAX} characters at most`;
+    }
     const price = Number(t?.price);
     if (!Number.isInteger(price) || price < MIN_TIER_CENTS || price > 1000000) {
       return `${n}: price must be between $0.50 and $10,000`;
@@ -153,6 +189,13 @@ export function validateTiers(list: TierDraft[]): string | null {
         if (!Number.isInteger(v) || Number(v) < 1 || Number(v) > 10000) {
           return `${n}: wave numbers must be whole numbers from 1 to 10000`;
         }
+      }
+    }
+
+    const bonus = t?.bonusInvites;
+    if (bonus !== null && bonus !== undefined) {
+      if (!Number.isInteger(bonus) || bonus < 0 || bonus > MAX_BONUS_INVITES) {
+        return `${n}: extra invites must be a whole number from 0 to ${MAX_BONUS_INVITES}`;
       }
     }
   }
@@ -326,6 +369,9 @@ export type OrderLine = { label: string; note?: string; amount: number };
 export function orderSummary(o: {
   /** The tier's name, on a sliding scale. */
   tier?: string | null;
+  /** Extra invitations the tier comes with: a line of their own, at no
+   *  charge, because they are what the guest gets for paying more. */
+  invites?: number;
   /** Cents for the ticket itself. */
   ticket: number;
   /** Cents for the camera; 0 when it is not in the order. */
@@ -337,23 +383,26 @@ export function orderSummary(o: {
     { label: 'TICKET', ...(o.tier ? { note: o.tier } : {}), amount: o.ticket },
   ];
   if (o.camera > 0) lines.push({ label: 'DISPOSABLE CAMERA', amount: o.camera });
+  const n = o.invites && o.invites > 0 ? o.invites : 0;
+  if (n) lines.push({ label: n === 1 ? 'ONE MORE INVITE' : `${n} MORE INVITES`, amount: 0 });
   const sum = lines.reduce((n, l) => n + l.amount, 0);
   return { lines: o.ticket > 0 && sum === o.total ? lines : [], total: o.total };
 }
 
 /**
- * Which tier the carousel opens on.
+ * Which tier the ticket list starts with picked.
  *
- * A carousel shows one tier at a time, and the one shown first is the one
- * most people take — so this is a pricing decision, not a layout one. It
- * opens on the middle of the scale (with the suggested set, SUGGESTED $25):
- * neither the top price, which reads as pushy, nor the bottom, which quietly
- * makes the cheapest ticket the default. A guest who already picked a tier
- * comes back to it. If the middle cannot be bought right now it moves to the
- * nearest tier that can, trying the pricier neighbour first — so the answer
- * is the same whichever way round the admin has ordered the scale.
+ * Every tier is on the list, but one has to be picked to begin with, and the
+ * one picked first is the one most people take — so this is a pricing
+ * decision, not a layout one. It starts on the middle of the scale (with the
+ * suggested set, SUGGESTED $25): neither the top price, which reads as
+ * pushy, nor the bottom, which quietly makes the cheapest ticket the default.
+ * A guest who already picked a tier comes back to it. If the middle cannot be
+ * bought right now it moves to the nearest tier that can, trying the pricier
+ * neighbour first — so the answer is the same whichever way round the admin
+ * has ordered the scale.
  */
-export function carouselStart(
+export function startTier(
   offers: { status: TierStatus; mine?: boolean; price?: number }[]
 ): number {
   if (offers.length === 0) return 0;

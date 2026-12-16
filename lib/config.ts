@@ -13,13 +13,19 @@ export const CODE_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // ── Invitations per guest ────────────────────────────────────────────
 // How many invites an accepted guest is handed. Each one is a separate code
 // in its own numbered slot (1..INVITES_PER_GUEST), so a decline can be
-// replaced in place without ever giving anyone a third live invite.
+// replaced in place without ever giving anyone more live invites than slots.
 //
 // Changing this number changes what NEW guests get. Guests who already
 // accepted keep the slots they were given — nothing is minted retroactively.
 // The slot column and its unique index are in lib/db.ts; the one function
 // that decides how many a guest gets is invitesFor() in lib/invites.ts.
 export const INVITES_PER_GUEST = 2;
+
+// The most extra invitations a ticket tier can come with — the perk on the
+// pricier tiers ("pay $30 and you get one more invite"). Minted once the
+// ticket is paid, in the slots after INVITES_PER_GUEST, so they refill on a
+// decline like any other. See grantBonusInvites() in lib/invites.ts.
+export const MAX_BONUS_INVITES = 2;
 
 // ── Expiry ───────────────────────────────────────────────────────────
 // A code nobody passes on is worth less than one back in the inviter's hands,

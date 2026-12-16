@@ -51,6 +51,7 @@ import {
   namePromptLines,
   mergeInvites,
   nextInvite,
+  isExtraInvite,
   inviteSummary,
   inviteStep,
   payoffLines,
@@ -384,6 +385,10 @@ export default function Home() {
   /** A returning guest who has seen the closing cards sees them again, but
    *  after whatever they still have to do. */
   const closingOwedRef = useRef(false);
+  /** Set while the guest sends the extra invitation their ticket tier came
+   *  with: once it is out, the closing cards follow, as they would have
+   *  straight after the paid card. */
+  const extraClosingRef = useRef(false);
   /** The invitation board, once it has been on screen this visit. */
   const summaryShownRef = useRef(false);
   /** Where the invitations stand, held across the ticket for the Done card. */
@@ -1336,6 +1341,14 @@ export default function Home() {
         setPhase('end');
         return;
       }
+      if (extraClosingRef.current) {
+        // The extra invitation a paid tier came with is out. The ticket is
+        // behind them, so on to the closing cards rather than back to it.
+        extraClosingRef.current = false;
+        await closingScreen([...lead, ...board]);
+        setPhase('end');
+        return;
+      }
       // Not unconditional: the ticket step is still waiting on the guest.
       const waiting = await revealAfterSend(lead, board);
       if (!waiting) setPhase('end');
@@ -1870,16 +1883,29 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
+    // A tier that comes with an extra invitation: the node minted it as the
+    // payment settled, whichever way the news came. Read before the paid
+    // card, so the card mentions it only when it is really there (a room
+    // that sealed in the meantime has nobody left to invite).
+    const extra = sess && !addressAfterPayRef.current ? await unsentExtraInvites() : 0;
     const ok = await showCard(
       paidLines({
         position: sess?.seat ?? sess?.position,
         email: sess?.email,
         tier: paid?.tier,
         camera: paid?.camera,
+        extraInvites: extra,
       }),
       { advance: 'tap', flash: false }
     );
     if (!ok) return;
+    if (extra > 0) {
+      // Through the same invitation card as the first two — name them, send
+      // it — and presentStep takes them on to the closing cards after.
+      extraClosingRef.current = true;
+      await presentStep();
+      return;
+    }
     if (addressAfterPayRef.current) {
       const res = await api('/api/code', { code: codeRef.current, last4: last4Ref.current });
       if (res?.result === 'yours') {
@@ -1891,6 +1917,14 @@ export default function Home() {
       return;
     }
     await closingScreen(closingBoardRef.current);
+  }
+
+  /** Re-read the invitations and count the extra ones not yet sent. */
+  async function unsentExtraInvites(): Promise<number> {
+    if (!(await refreshInvites({ print: false }))) return 0;
+    const sess = sessionRef.current;
+    if (!sess || sess.full) return 0;
+    return sess.invites.filter((i) => isExtraInvite(i) && i.status === 'unused' && !i.shared).length;
   }
 
   /** The closing cards, for a first-time guest. Reached once the ticket step
@@ -1916,7 +1950,8 @@ export default function Home() {
     // The guest's own code rides along into the calendar event, so the
     // reminder on their phone is also the way back in.
     const code = sessionRef.current?.code;
-    const done = o.final ? finalDoneLines(cfg, code) : doneLines(cfg, code);
+    const held = sessionRef.current?.invites.length;
+    const done = o.final ? finalDoneLines(cfg, code) : doneLines(cfg, code, held || undefined);
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return;
     const animate = claimChainReveal();
     // The button only appears once the label has typed, and the label

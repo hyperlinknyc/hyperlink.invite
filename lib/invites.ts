@@ -8,6 +8,7 @@ import {
   CHAIN_PALETTE,
   chainColor,
   INVITES_PER_GUEST,
+  MAX_BONUS_INVITES,
   CODE_TTL_HOURS,
   NODE_TTL_HOURS,
 } from './config';
@@ -245,9 +246,11 @@ export function invitesFor(seatsLeftAfter: number): number {
 export const INVITE_COUNT_SQL =
   `CASE WHEN accepted_count >= capacity THEN 0 ELSE ${INVITES_PER_GUEST} END`;
 
-/** Slot numbers a guest's invitations occupy: 1..INVITES_PER_GUEST. */
+/** Slot numbers a guest's invitations can occupy: 1..INVITES_PER_GUEST for
+ *  the ones every guest gets, and the slots after those for the extra ones a
+ *  ticket tier can come with (grantBonusInvites). */
 export function isValidSlot(slot: number): boolean {
-  return Number.isInteger(slot) && slot >= 1 && slot <= INVITES_PER_GUEST;
+  return Number.isInteger(slot) && slot >= 1 && slot <= INVITES_PER_GUEST + MAX_BONUS_INVITES;
 }
 
 /** Fresh, distinct codes for one guest's invitations. */
@@ -378,6 +381,67 @@ export async function acceptInvite(
     }
   }
   throw new Error('could not generate unique invite codes');
+}
+
+/**
+ * The extra invitations a paid ticket tier comes with ("pay $30 and you get
+ * one more invite"), minted into the slots after INVITES_PER_GUEST.
+ *
+ * Called every time a payment is settled — by the webhook, the browser's
+ * confirmation and the intent route alike — and safe to call any number of
+ * times: a slot that has ever held a code is never minted again, so the
+ * guest gets each extra invitation once, whichever path got there first.
+ * The live-slot unique index is the backstop for two paths landing at the
+ * same moment; the loser retries and finds the slot already filled.
+ *
+ * The same rules as the invitations everyone gets: the guest must be in and
+ * paid, and the room must still have space — in a sealed room there is
+ * nobody left to invite (invitesFor() says the same of the final seat). A
+ * declined extra invitation is refilled like any other, by reissueInvite.
+ */
+export async function grantBonusInvites(
+  code: string,
+  n: number
+): Promise<{ slot: number; code: string }[]> {
+  const count = Math.min(Math.max(0, Math.floor(Number(n) || 0)), MAX_BONUS_INVITES);
+  if (count === 0) return [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const minting = newInviteCodes(count);
+    try {
+      const rows = await q(
+        `WITH parent AS (
+           SELECT id, depth, world, chain_color FROM codes
+           WHERE code = $1 AND status = 'accepted' AND ticket_status = 'paid'
+         ),
+         room AS (
+           SELECT 1 FROM event_state e
+           JOIN parent p ON e.id = p.world
+           WHERE e.accepted_count < e.capacity
+         ),
+         minted AS (
+           INSERT INTO codes (code, issuer_id, depth, world, chain_color, slot)
+           SELECT v.code, p.id, p.depth + 1, p.world, p.chain_color, $3::int + v.n::int
+           FROM parent p
+           CROSS JOIN unnest(string_to_array($2, ',')) WITH ORDINALITY AS v(code, n)
+           WHERE EXISTS (SELECT 1 FROM room)
+             AND NOT EXISTS (
+               SELECT 1 FROM codes x
+               WHERE x.issuer_id = p.id AND x.slot = $3::int + v.n::int
+             )
+           RETURNING code, slot
+         )
+         SELECT string_agg(code || ':' || slot, ',' ORDER BY slot) AS invites FROM minted`,
+        [code, minting.join(','), INVITES_PER_GUEST]
+      );
+      return parseMinted((rows[0]?.invites as string | null) ?? null);
+    } catch (e: unknown) {
+      // 23505: another settlement filled the slot a moment earlier (the retry
+      // finds it and mints nothing), or a freak collision on a code string.
+      if ((e as { code?: string })?.code === '23505' && attempt < 2) continue;
+      throw e;
+    }
+  }
+  throw new Error('could not mint extra invitations');
 }
 
 /** "ABC123:1,XYZ789:2" as returned by the accept statement. */
@@ -527,7 +591,7 @@ export type ReissueResult =
  * One statement, and every rule is a gate inside it:
  *  - the caller must be an accepted guest (their own code proves it),
  *  - that slot must hold a declined code,
- *  - that slot must hold no live code, so nobody ever has three live invites,
+ *  - that slot must hold no live code, so nobody holds two in one slot,
  *  - the room must still have space.
  * The unique index on (issuer_id, slot) is the backstop: two taps landing at
  * once cannot both insert, and the loser is reported as alreadyLive after
@@ -1124,7 +1188,9 @@ export async function markTicketPaid(
    *  The camera is not in this: splitCharge (lib/tickets.ts) takes it out. */
   amount?: number | null,
   /** The disposable camera bought on the same charge, in cents, if any. */
-  camera?: number | null
+  camera?: number | null,
+  /** Extra invitations the tier paid for comes with (bonusInvitesOf). */
+  bonus?: number | null
 ): Promise<boolean> {
   const cam = Number.isFinite(camera) && Number(camera) > 0 ? Number(camera) : null;
   const rows = await q(
@@ -1139,6 +1205,10 @@ export async function markTicketPaid(
       RETURNING id`,
     [code, intentId, Number.isFinite(amount) ? Number(amount) : null, cam]
   );
+  // Whether or not this call is the one that marked it paid: the guest is
+  // owed the invitations either way, and minting them is idempotent. So
+  // whichever path the browser hears "paid" from, they already exist.
+  if (bonus && bonus > 0) await grantBonusInvites(code, bonus);
   return rows.length > 0;
 }
 

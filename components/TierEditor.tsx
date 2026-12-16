@@ -5,6 +5,7 @@ import {
   DEFAULT_SPLIT_PCT,
   DEFAULT_VENUE_FIRST_CENTS,
   SUGGESTED_TIERS,
+  TAGLINE_MAX,
   dollars,
   floorEstimate,
   validateTiers,
@@ -42,6 +43,8 @@ type Row = {
   id?: number;
   name: string;
   blurb: string;
+  /** The few words on the tier's row of the guest's list. */
+  tagline: string;
   price: string;
   cap: string;
   /** Key of the row this one sponsors, or ''. */
@@ -49,6 +52,8 @@ type Row = {
   every: string;
   step: string;
   per: string;
+  /** Extra invitations once paid. Blank is none. */
+  bonus: string;
 };
 
 let fresh = 0;
@@ -62,12 +67,14 @@ const savedRows = (tiers: Tier[]): Row[] =>
     id: t.id,
     name: t.name,
     blurb: t.blurb,
+    tagline: t.tagline ?? '',
     price: money(t.price),
     cap: str(t.cap),
     sponsors: t.sponsorsTierId === null ? '' : `t${t.sponsorsTierId}`,
     every: str(t.sponsorEvery),
     step: str(t.releaseStep),
     per: str(t.releaseEvery),
+    bonus: t.bonusInvites ? String(t.bonusInvites) : '',
   }));
 
 /** A preset (sponsorship by index) as rows, keeping the keys and ids of the
@@ -89,12 +96,14 @@ function presetRows(list: TierDraft[], over: Row[]): Row[] {
     ...(match[i]?.id ? { id: match[i]!.id } : {}),
     name: t.name,
     blurb: t.blurb,
+    tagline: t.tagline ?? '',
     price: money(t.price),
     cap: str(t.cap),
     sponsors: t.sponsors === null || t.sponsors === undefined ? '' : (keys[t.sponsors] ?? ''),
     every: str(t.sponsorEvery),
     step: str(t.releaseStep),
     per: str(t.releaseEvery),
+    bonus: t.bonusInvites ? String(t.bonusInvites) : '',
   }));
 }
 
@@ -144,6 +153,7 @@ function toDrafts(rows: Row[]): (TierDraft & { bad?: string })[] {
     const every = whole(r.every);
     const step = whole(r.step);
     const per = whole(r.per);
+    const bonus = whole(r.bonus ?? '');
     const sponsors = r.sponsors ? (at.get(r.sponsors) ?? -1) : null;
     const bad = !okPrice
       ? 'price must be a dollar amount'
@@ -151,17 +161,21 @@ function toDrafts(rows: Row[]): (TierDraft & { bad?: string })[] {
         ? 'limit must be blank or a whole number'
         : [every, step, per].some((n) => Number.isNaN(n))
           ? 'sponsor and wave numbers must be whole numbers'
-          : undefined;
+          : Number.isNaN(bonus)
+            ? 'extra invites must be blank or a whole number'
+            : undefined;
     return {
       ...(r.id ? { id: r.id } : {}),
       name: r.name.trim(),
       blurb: r.blurb.trim(),
+      tagline: r.tagline.trim(),
       price: okPrice ? Math.round(parseFloat(price) * 100) : NaN,
       cap,
       sponsors,
       sponsorEvery: sponsors === null ? null : every,
       releaseStep: cap === null ? null : step,
       releaseEvery: cap === null ? null : per,
+      bonusInvites: bonus ?? 0,
       ...(bad ? { bad } : {}),
     };
   });
@@ -412,15 +426,41 @@ export default function TierEditor({
                 </span>
               </div>
               <div className="line field">
+                <span className="grp shrink" style={{ flex: '1 1 auto' }}>
+                  <span className="dim">SHORT LINE</span>
+                  <input
+                    style={{ ...field, flex: '1 1 auto', minWidth: 0 }}
+                    value={r.tagline}
+                    maxLength={TAGLINE_MAX}
+                    placeholder="A FEW WORDS (on its row of the list)"
+                    aria-label={`tier ${i + 1} short line, shown on its row of the list`}
+                    onChange={(e) => set(i, { tagline: e.target.value })}
+                  />
+                </span>
+              </div>
+              <div className="line field">
                 <Grow
                   style={{ ...field, flex: '1 1 20em' }}
                   value={r.blurb}
-                  placeholder="WHAT IT IS FOR (shown under the name)"
+                  placeholder="WHAT IT IS FOR (opens once the tier is picked)"
                   aria-label={`tier ${i + 1} description`}
                   onChange={(e) => set(i, { blurb: e.target.value.replace(/\s*\n\s*/g, ' ') })}
                 />
               </div>
               <div className="line field">
+                {/* The perk that makes a pricier tier about what the guest
+                    gets: invitations of their own, minted once it is paid. */}
+                <span className="grp">
+                  <span className="dim">EXTRA INVITES</span>
+                  <input
+                    style={{ ...field, flex: '0 0 auto', width: '2.5em' }}
+                    value={r.bonus}
+                    placeholder="0"
+                    inputMode="numeric"
+                    aria-label={`tier ${i + 1} extra invites once paid, blank for none`}
+                    onChange={(e) => set(i, { bonus: e.target.value })}
+                  />
+                </span>
                 <span className="grp shrink">
                   <span className="dim">SPONSORS</span>
                   <select
@@ -521,7 +561,7 @@ export default function TierEditor({
           onClick={() =>
             edit([
               ...rows,
-              { key: newKey(), name: '', blurb: '', price: '', cap: '', sponsors: '', every: '', step: '', per: '' },
+              { key: newKey(), name: '', blurb: '', tagline: '', price: '', cap: '', sponsors: '', every: '', step: '', per: '', bonus: '' },
             ])
           }
         >
