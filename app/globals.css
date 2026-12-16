@@ -164,7 +164,7 @@ a {
   justify-content: space-between;
 }
 
-/* ── the chain, pinned above the steps ───────────────────────────
+/* ── the chain, pinned under the steps, above the card ───────────
    Off-white and grey on purpose until the chain's colour is revealed on the
    last cards: green here would read as a colour, and the brand green is one
    of the chains. Each link draws half of the line to each neighbour, so the
@@ -174,8 +174,8 @@ a {
   flex: none;
   width: min(100%, calc(42ch + 30px));
   margin: 0 auto;
-  padding: calc(12px + env(safe-area-inset-top)) 6px 0;
-  /* The strip's size, so 42ch is the same width as the strip below; the
+  padding: 14px 6px 0;
+  /* The strip's size, so 42ch is the same width as the strip above; the
      rows inside are a step smaller. */
   font-size: 0.78em;
   letter-spacing: 0.06em;
@@ -186,9 +186,6 @@ a {
 .cb-meta,
 .cb-row {
   font-size: 0.9em;
-}
-.chainbar + .progress {
-  padding-top: 10px;
 }
 .cb-meta {
   display: flex;
