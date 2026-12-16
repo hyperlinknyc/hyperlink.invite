@@ -751,19 +751,25 @@ export async function takenChainColors(world: World): Promise<string[]> {
   return rows.map((r) => String(r.chain_color));
 }
 
+/**
+ * A seed's colour. `color` names one; left out, the next unused one is taken.
+ * A colour can hold several seeds: that is a group, one wristband at the door.
+ * Joining a group is always on purpose, so a named colour that is already in
+ * use needs `allowDuplicate` (the admin sets it by picking that colour).
+ */
 export type ColorChoice = { color?: string; allowDuplicate?: boolean };
 
 export type ColorRefusal = {
   ok: false;
-  /** exhausted: every colour is on a live chain and none was named.
-   *  taken: the one named is, and allowDuplicate was not set. */
+  /** exhausted: every colour already has a group and none was named.
+   *  taken: the one named has, and allowDuplicate was not set. */
   reason: 'exhausted' | 'taken' | 'badcolor';
 };
 
 /**
- * Pick a seed's colour. Unasked, the next free one in palette order; once
- * they are all on live chains it refuses rather than hand out a duplicate.
- * Doubling up is only ever deliberate: a named colour plus allowDuplicate.
+ * Pick a seed's colour. Unasked, the next one nobody holds, in palette order;
+ * once every colour has a group it refuses rather than choose one for you.
+ * Joining a group is only ever deliberate: a named colour plus allowDuplicate.
  */
 async function resolveColor(
   world: World,
@@ -781,29 +787,56 @@ async function resolveColor(
   return free ? { ok: true, color: free.name } : { ok: false, reason: 'exhausted' };
 }
 
-export type MintResult = { ok: true; code: string; color: string } | ColorRefusal;
+/** The most seeds one press of the admin button mints. */
+export const MAX_SEEDS_PER_MINT = 20;
 
-/** Admin: mint a seed code (no issuer, depth 0) that starts a new chain. */
-export async function mintSeedCode(
-  world: World = WORLD_LIVE,
+export type MintManyResult = { ok: true; codes: string[]; color: string } | ColorRefusal;
+
+/**
+ * Admin: mint `n` seed codes (no issuer, depth 0) in ONE colour, so everyone
+ * they bring in wears the same wristband. The colour is settled once, before
+ * any code exists: the seeds after the first are the group being made, not
+ * a second chain stumbling onto a taken colour, so they never ask again.
+ *
+ * One INSERT, so a batch lands whole or not at all. `n` is clamped to
+ * 1..MAX_SEEDS_PER_MINT.
+ */
+export async function mintSeedCodes(
+  world: World,
+  n: number,
   choice: ColorChoice = {}
-): Promise<MintResult> {
+): Promise<MintManyResult> {
+  const count = Math.min(Math.max(Math.floor(Number(n)) || 1, 1), MAX_SEEDS_PER_MINT);
   const picked = await resolveColor(world, choice);
   if (!picked.ok) return picked;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const code = generateCode();
+    const codes = newInviteCodes(count);
+    // ($3, $1, $2), ($4, $1, $2), ... in order, so the tree lists them as minted.
+    const rows = codes.map((_, i) => `($${i + 3}, $1, $2)`).join(', ');
     try {
-      await q(
-        `INSERT INTO codes (code, world, chain_color) VALUES ($1, $2, $3)`,
-        [code, world, picked.color]
-      );
-      return { ok: true, code, color: picked.color };
+      await q(`INSERT INTO codes (code, world, chain_color) VALUES ${rows}`, [
+        world,
+        picked.color,
+        ...codes,
+      ]);
+      return { ok: true, codes, color: picked.color };
     } catch (e: unknown) {
       if ((e as { code?: string })?.code === '23505' && attempt < 2) continue;
       throw e;
     }
   }
-  throw new Error('could not generate a unique seed code');
+  throw new Error('could not generate unique seed codes');
+}
+
+export type MintResult = { ok: true; code: string; color: string } | ColorRefusal;
+
+/** Admin: mint one seed code that starts a new chain. */
+export async function mintSeedCode(
+  world: World = WORLD_LIVE,
+  choice: ColorChoice = {}
+): Promise<MintResult> {
+  const res = await mintSeedCodes(world, 1, choice);
+  return res.ok ? { ok: true, code: res.codes[0], color: res.color } : res;
 }
 
 export type ColorChainResult =

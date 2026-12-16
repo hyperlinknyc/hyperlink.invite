@@ -55,9 +55,10 @@ export const RATE_LIMIT_MAX = 40;
 export const RATE_LIMIT_WINDOW_MIN = 10;
 
 // ── Chain colours ────────────────────────────────────────────────────
-// Every seed starts a chain with its own colour and everyone it brings in
-// inherits it. The colour is the wristband at the door, so each name must
-// match a glow stick or band you can actually buy.
+// Every seed starts a chain with a colour and everyone it brings in inherits
+// it. Several seeds can share one colour on purpose: that is a group, and the
+// whole group wears one wristband. The colour is the wristband at the door,
+// so each name must match a glow stick or band you can actually buy.
 //
 // The database stores the NAME. `hex` and `glow` are only how the terminal
 // draws it, so tune those freely. Renaming or removing an entry strands any
