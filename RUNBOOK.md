@@ -170,12 +170,16 @@ THIS LETS YOU IN."), and there is no visible way past it at the start.
   `NO ACCOUNT?` appear under it. Anyone with an account has typed theirs by
   then and never sees it. Typing something like `none`, `n/a` or
   `i don't have one` gets the same card straight away — they've said so.
-- That card leads with what they lose (the DJ reveal, the photos, everything
-  posted), then says any account works, even a private one — for the guest
-  who has one but would rather not give it. It never suggests making one.
-  The one lit button is `[ ADD MY HANDLE ]`. Going without is a grey
-  `CONTINUE WITHOUT` under one dim line saying their link still gets the
-  address 48 hours before.
+- That card is a confirmation: `ARE YOU SURE YOU WANT TO OPT OUT OF
+  INSTAGRAM?`, then that the DJ reveal and the night's photos are only
+  posted on Instagram. It offers no other way to have an account and never
+  suggests making one. The one lit button is `[ ADD MY HANDLE ]`. Going
+  without is a grey `CONTINUE WITHOUT` under the note: open your invite
+  link 48 hours before to see the address (once the ticket is paid, on a
+  ticketed night), and the link is in the calendar invite.
+- **Set ADDR DROP to 48 hours before** — that card tells them 48 hours.
+  If they open their link early anyway, they're shown when it really
+  drops (or that it isn't set yet) before anything else.
 - It stays honest on purpose. Tell people there's no way in without an
   account and they type a stranger's handle to get past — that is how
   `@none` ended up on the list before.

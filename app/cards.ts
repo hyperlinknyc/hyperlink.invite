@@ -322,38 +322,47 @@ export const NO_INSTAGRAM_OFFER: Line[] = [
  */
 function linkHomes(cfg: Settings): Line[] {
   const homes: Line[] = [];
-  if (cfg.hasCalendar) homes.push(L('THE CALENDAR EVENT CARRIES IT.', 'dim'));
+  if (cfg.hasCalendar) homes.push(L('THE CALENDAR INVITE CARRIES IT.', 'dim'));
   if (cfg.guestMail) homes.push(L('IT IS IN YOUR EMAIL TOO.', 'dim'));
   if (!homes.length) homes.push(L('IT IS THE ONE YOUR INVITE CAME IN.', 'dim'));
   return homes;
 }
 
 /**
- * The card behind NO ACCOUNT?, built to bring them back to the handle:
+ * The card behind NO ACCOUNT?, built as a confirmation, to bring them back
+ * to the handle:
  *
- *   1. The loss first. What only followers get, said before anything else.
- *   2. The hesitation answered. Some who tap this have an account and
- *      would rather not give it — a private or second one. Any account
- *      works. It never suggests making one.
+ *   1. The question first: ARE YOU SURE. Opting out is the thing being
+ *      confirmed, not an option being offered.
+ *   2. What it costs, named and checkable: the DJ reveal and the night's
+ *      photos are only posted on Instagram. Nothing vaguer — "all we post"
+ *      took in the address too, which they do still get.
  *   3. One lit button, and it is ADD MY HANDLE.
- *   4. Going without last, in grey under it: one honest line on how the
- *      address still reaches them, and a quiet link rather than a button.
+ *   4. Going without last, in grey under it. Said as something they must
+ *      do (open their invite link), because it is: nothing is sent to them.
+ *      Where the link lives is named only where it really is, and on a
+ *      ticketed night the address waits for the ticket.
  *
- * Honest, though, because squeezing harder backfires here: someone told
- * there is no way in without an account types a stranger's handle to get
- * past, and that is worse for the follow list than a guest who says no.
+ * It never offers another way to have an account (a private one, a second
+ * one) and never suggests making one. And it stays honest about the
+ * address, because squeezing harder backfires: someone told there is no
+ * way in without an account types a stranger's handle to get past.
  */
-export function noInstagramLines(_cfg?: Settings): Line[] {
+export function noInstagramLines(cfg: Settings): Line[] {
   return [
-    L('WITHOUT INSTAGRAM YOU MISS THE DJ'),
-    L('REVEAL, THE PHOTOS AND ALL WE POST.'),
+    L('ARE YOU SURE YOU WANT TO'),
+    L('OPT OUT OF INSTAGRAM?'),
     BLANK,
-    L('ANY ACCOUNT WORKS, EVEN A PRIVATE ONE.'),
+    L("THE DJ REVEAL AND THE NIGHT'S PHOTOS"),
+    L('ARE ONLY POSTED ON INSTAGRAM.'),
     BLANK,
     { spans: [{ t: '[ ADD MY HANDLE ]', act: 'no-ig-back', cls: 'cta' }] },
     BLANK,
-    L('WITHOUT ONE, YOUR LINK GETS THE', 'dim'),
-    L('ADDRESS 48 HOURS BEFORE.', 'dim'),
+    L('WITHOUT ONE, OPEN YOUR INVITE LINK', 'dim'),
+    ...(cfg.tickets
+      ? [L('48 HOURS BEFORE TO SEE THE ADDRESS,', 'dim'), L('ONCE YOUR TICKET IS PAID.', 'dim')]
+      : [L('48 HOURS BEFORE TO SEE THE ADDRESS.', 'dim')]),
+    ...(cfg.hasCalendar ? [L('THE LINK IS IN THE CALENDAR INVITE.', 'dim')] : []),
     { spans: [{ t: 'CONTINUE WITHOUT', act: 'no-ig-confirm', cls: 'quiet' }] },
   ];
 }
@@ -981,8 +990,8 @@ export function noInstagramClosingLines(cfg: Settings, code?: string): Line[] {
   return [
     ...calendarLink(cfg, code, 'LAST STEP'),
     ...(cfg.hasCalendar ? [BLANK] : []),
-    L('NO INSTAGRAM, SO YOUR LINK IS HOW'),
-    L('THE ADDRESS REACHES YOU.'),
+    L('NO INSTAGRAM, SO YOUR INVITE LINK IS'),
+    L('HOW THE ADDRESS REACHES YOU.'),
     L('48 HOURS BEFORE, OPEN IT AGAIN AND'),
     L('THE ADDRESS WILL BE THERE.'),
     ...linkHomes(cfg),

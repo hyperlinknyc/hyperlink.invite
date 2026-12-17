@@ -629,6 +629,19 @@ export default function Home() {
           return;
         }
 
+        // A guest with no Instagram was told to open their invite link 48
+        // hours before. ADDR DROP is set by hand and may not be 48 hours, so
+        // if they come early they are told where it really stands — when it
+        // drops, or that it is not set yet — before their board, instead of
+        // a replay of the cards that ends on "OPEN IT AGAIN" with no time.
+        if (
+          own?.result === 'yours' &&
+          saved.noInstagram &&
+          (own.address?.state === 'early' || own.address?.state === 'sealed')
+        ) {
+          if (!(await showCard(addressLines(own.address), { advance: 'tap' }))) return;
+        }
+
         // The address comes before anything else. It is asked for straight
         // after the name, so a guest who left in between was never asked —
         // and it is the only way back to someone who has not paid, and where

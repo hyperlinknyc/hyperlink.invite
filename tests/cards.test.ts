@@ -395,7 +395,11 @@ for (const [name, lines, allowed] of [
   // The input line sits under the offer.
   ['contact, asking the handle', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, ...C.NO_INSTAGRAM_OFFER], BUDGET - 1],
   ['contact, confirming no instagram', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test', noInstagram: true })], BUDGET],
-  ['no instagram', C.noInstagramLines(s), BUDGET],
+  // Known: one over with a ticket and a calendar both on. The ticket line
+  // keeps the address promise true, and the calendar line says where the
+  // link is; neither can go.
+  ['no instagram', C.noInstagramLines(s), BUDGET + 1],
+  ['no instagram, no ticket', C.noInstagramLines(SETTINGS.off), BUDGET],
   ['no instagram, last card', C.noInstagramClosingLines(s, 'ABC123'), BUDGET],
   ['no instagram, last card, no calendar', C.noInstagramClosingLines({ ...s, hasCalendar: false }), BUDGET],
   ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, L('> @sam'), ...C.contactConfirmLines({ email: 'sam@x.test', instagram: 'sam' })], BUDGET + 4],
@@ -427,25 +431,36 @@ test('the handle is sold before it is asked for', () => {
   assert.match(t, /PRIVATE ACCOUNT/);
 });
 
-test('the no-account card leads with the loss and lights only ADD MY HANDLE', () => {
+test('the no-account card asks for confirmation and lights only ADD MY HANDLE', () => {
   const ls = C.noInstagramLines(s);
   const t = text(ls);
-  assert.equal(t[0], 'WITHOUT INSTAGRAM YOU MISS THE DJ');
-  assert.ok(t.includes('ANY ACCOUNT WORKS, EVEN A PRIVATE ONE.'));
-  // It never suggests making one.
-  assert.ok(!t.some((l) => /TAKES A|MAKE|CREATE|SIGN UP/.test(l)), 'no nudge to open an account');
+  assert.deepEqual(t.slice(0, 2), ['ARE YOU SURE YOU WANT TO', 'OPT OUT OF INSTAGRAM?']);
+  assert.ok(t.includes("THE DJ REVEAL AND THE NIGHT'S PHOTOS"));
+  assert.ok(t.includes('ARE ONLY POSTED ON INSTAGRAM.'));
   // One lit button, and it is the handle. Going without is a quiet link.
   assert.deepEqual(acts(ls), { 'no-ig-back': 'cta', 'no-ig-confirm': 'quiet' });
   const at = (a: string) => ls.findIndex((l) => l.spans.some((sp) => sp.act === a));
   assert.ok(at('no-ig-back') < at('no-ig-confirm'), 'the handle comes first');
-  // Still honest: going without is told how the address reaches them.
-  assert.ok(t.includes('WITHOUT ONE, YOUR LINK GETS THE'));
+  // No other way to have an account is offered, and making one is never suggested.
+  assert.ok(!t.some((l) => /ANY ACCOUNT|PRIVATE ONE|MAIN ONE|TAKES A|MAKE|CREATE|SIGN UP/.test(l)), 'no out, no nudge');
   for (const line of t) assert.ok(line.length <= 38, line);
+});
+
+test('going without is said as something they do, with the link and the ticket where they apply', () => {
+  const free = text(C.noInstagramLines(SETTINGS.off));
+  assert.ok(free.includes('WITHOUT ONE, OPEN YOUR INVITE LINK'));
+  assert.ok(free.includes('48 HOURS BEFORE TO SEE THE ADDRESS.'));
+  assert.ok(free.includes('THE LINK IS IN THE CALENDAR INVITE.'));
+  assert.ok(!free.some((l) => l.includes('TICKET')));
+  // The address waits for the ticket on a ticketed night.
+  assert.ok(text(C.noInstagramLines(SETTINGS.embedded)).includes('ONCE YOUR TICKET IS PAID.'));
+  // No calendar, no claim that the link is in one.
+  assert.ok(!text(C.noInstagramLines({ ...SETTINGS.off, hasCalendar: false })).some((l) => l.includes('CALENDAR')));
 });
 
 test('their last card names only the places their link really is', () => {
   const both = text(C.noInstagramClosingLines(SETTINGS.off));
-  assert.ok(both.includes('THE CALENDAR EVENT CARRIES IT.'));
+  assert.ok(both.includes('THE CALENDAR INVITE CARRIES IT.'));
   assert.ok(both.includes('IT IS IN YOUR EMAIL TOO.'));
   const noCal = text(C.noInstagramClosingLines({ ...SETTINGS.off, hasCalendar: false }));
   assert.ok(!noCal.some((l) => l.includes('CALENDAR')));
