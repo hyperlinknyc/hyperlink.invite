@@ -162,14 +162,23 @@ their code. When follow requests pile up:
 
 ### Guests with no Instagram
 
-Under the handle prompt there's a dim `[ NO INSTAGRAM? ]`. Tapping it — or
-typing something like `none`, `n/a` or `i don't have one` — opens a card that
-says what they miss (the DJ reveal, the developed photos) and how the
-address still reaches them: 48 hours before, they open their own link (the
-one their invite came in, the one in their calendar event, the one in their
-acceptance email) and it's there. They choose `[ CONTINUE WITHOUT ]` or
-`[ I HAVE ONE ]`. Going without still needs the email, read back once.
+The handle is asked for as the expected next answer, never as optional. The
+prompt sells it first ("THE DJ AND THE ADDRESS DROP ON OUR PRIVATE ACCOUNT —
+THIS LETS YOU IN."), and there is no visible way past it at the start.
 
+- Only if the prompt sits empty for **10 seconds** does a small grey
+  `NO ACCOUNT?` appear under it. Anyone with an account has typed theirs by
+  then and never sees it. Typing something like `none`, `n/a` or
+  `i don't have one` gets the same card straight away — they've said so.
+- That card leads with what they lose (the DJ reveal, the photos, everything
+  posted), then tells them a private account takes a minute and never needs
+  a post. The one lit button is `[ ADD MY HANDLE ]`. Going without is a grey
+  `CONTINUE WITHOUT` under one dim line saying their link still gets the
+  address 48 hours before.
+- It stays honest on purpose. Tell people there's no way in without an
+  account and they type a stranger's handle to get past — that is how
+  `@none` ended up on the list before.
+- Going without still needs the email, read back once.
 - Door list: `NO IG (CHOSE)` with their email, apart from plain `NO IG`
   (never asked, or left before answering). The CSV says `NONE` in the
   instagram column for them.

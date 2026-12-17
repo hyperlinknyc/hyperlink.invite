@@ -329,7 +329,7 @@ test('the contact card says the handle is coming, and why it is asked', () => {
   for (const s of Object.values(SETTINGS)) {
     assert.ok(text(C.emailPrompt(s)).includes('THEN YOUR INSTAGRAM HANDLE.'));
   }
-  assert.match(text(C.INSTAGRAM_ASK).join(' '), /FOLLOW REQUEST/);
+  assert.match(text(C.INSTAGRAM_ASK).join(' '), /PRIVATE ACCOUNT — THIS LETS YOU IN\./);
   assert.equal(C.stepPlan(false, false)[2].label, 'LEAVE YOUR EMAIL + INSTAGRAM');
 });
 
@@ -396,7 +396,6 @@ for (const [name, lines, allowed] of [
   ['contact, asking the handle', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, ...C.NO_INSTAGRAM_OFFER], BUDGET - 1],
   ['contact, confirming no instagram', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test', noInstagram: true })], BUDGET],
   ['no instagram', C.noInstagramLines(s), BUDGET],
-  ['no instagram, no calendar', C.noInstagramLines({ ...s, hasCalendar: false }), BUDGET],
   ['no instagram, last card', C.noInstagramClosingLines(s, 'ABC123'), BUDGET],
   ['no instagram, last card, no calendar', C.noInstagramClosingLines({ ...s, hasCalendar: false }), BUDGET],
   ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, L('> @sam'), ...C.contactConfirmLines({ email: 'sam@x.test', instagram: 'sam' })], BUDGET + 4],
@@ -414,31 +413,43 @@ for (const [name, lines, allowed] of [
 
 // ── no instagram ─────────────────────────────────────────────────────
 
-test('the way past the handle prompt is a quiet tap, not the main ask', () => {
-  assert.deepEqual(acts(C.NO_INSTAGRAM_OFFER), { 'no-instagram': 'dim' });
-  // The ask itself is unchanged: the offer prints under it, and goes with
-  // the echo once a handle is typed.
+test('the way past the handle prompt is quiet: grey, unbracketed, no "Instagram"', () => {
+  assert.deepEqual(acts(C.NO_INSTAGRAM_OFFER), { 'no-instagram': 'quiet' });
+  assert.deepEqual(words(text(C.NO_INSTAGRAM_OFFER)), ['NO ACCOUNT?']);
+  // The ask itself offers no way out: the offer prints under it only after
+  // the prompt has sat empty (app/page.tsx), and goes with the echo.
   assert.deepEqual(acts(C.INSTAGRAM_ASK), {});
 });
 
-test('the no-instagram card says what is missed and how the address still comes', () => {
-  const t = text(C.noInstagramLines(s));
-  assert.ok(t.includes('WITHOUT IT YOU MISS THE DJ REVEAL'));
-  assert.ok(t.includes('AND THE DEVELOPED PHOTOS AFTERWARDS.'));
-  assert.ok(t.includes('48 HOURS BEFORE, OPEN YOUR LINK'));
-  assert.deepEqual(acts(C.noInstagramLines(s)), { 'no-ig-confirm': 'cta', 'no-ig-back': 'btn2' });
+test('the handle is sold before it is asked for', () => {
+  const t = words(text(C.INSTAGRAM_ASK)).join(' ');
+  assert.match(t, /THE DJ AND THE ADDRESS DROP ON OUR/);
+  assert.match(t, /PRIVATE ACCOUNT/);
+});
+
+test('the no-account card leads with the loss and lights only ADD MY HANDLE', () => {
+  const ls = C.noInstagramLines(s);
+  const t = text(ls);
+  assert.equal(t[0], 'WITHOUT INSTAGRAM YOU MISS THE DJ');
+  assert.ok(t.includes('NO ACCOUNT? A PRIVATE ONE TAKES A'));
+  // One lit button, and it is the handle. Going without is a quiet link.
+  assert.deepEqual(acts(ls), { 'no-ig-back': 'cta', 'no-ig-confirm': 'quiet' });
+  const at = (a: string) => ls.findIndex((l) => l.spans.some((sp) => sp.act === a));
+  assert.ok(at('no-ig-back') < at('no-ig-confirm'), 'the handle comes first');
+  // Still honest: going without is told how the address reaches them.
+  assert.ok(t.includes('WITHOUT ONE, YOUR LINK GETS THE'));
   for (const line of t) assert.ok(line.length <= 38, line);
 });
 
-test('the card names only the places their link really is', () => {
-  const both = text(C.noInstagramLines(SETTINGS.off));
-  assert.ok(both.includes('SAVE IT TO YOUR CALENDAR AT THE END.'));
+test('their last card names only the places their link really is', () => {
+  const both = text(C.noInstagramClosingLines(SETTINGS.off));
+  assert.ok(both.includes('THE CALENDAR EVENT CARRIES IT.'));
   assert.ok(both.includes('IT IS IN YOUR EMAIL TOO.'));
-  const noCal = text(C.noInstagramLines({ ...SETTINGS.off, hasCalendar: false }));
+  const noCal = text(C.noInstagramClosingLines({ ...SETTINGS.off, hasCalendar: false }));
   assert.ok(!noCal.some((l) => l.includes('CALENDAR')));
-  const noMail = text(C.noInstagramLines(SETTINGS.nomail));
+  const noMail = text(C.noInstagramClosingLines(SETTINGS.nomail));
   assert.ok(!noMail.some((l) => l.includes('EMAIL')));
-  const neither = text(C.noInstagramLines({ ...SETTINGS.nomail, hasCalendar: false }));
+  const neither = text(C.noInstagramClosingLines({ ...SETTINGS.nomail, hasCalendar: false }));
   assert.ok(neither.includes('IT IS THE ONE YOUR INVITE CAME IN.'));
 });
 

@@ -79,6 +79,13 @@ const KEYBOARD_DELAY_MS = 1000;
 const TRACE_MS = 1200;
 /** How long the chain card stays once its colour has landed. */
 const CHAIN_AUTO_MS = 2600;
+/**
+ * How long the handle prompt sits empty before NO ACCOUNT? appears under it.
+ * Someone with an account is typing well before this and never sees it;
+ * someone without one is the person still staring at the prompt. Typing
+ * starts the wait over, and so does a refused handle.
+ */
+const NO_ACCOUNT_AFTER_MS = 10_000;
 /** On the colour card's button: there is one more card, and it matters. */
 const LAST_STEP_LABEL = 'TO THE LAST STEP';
 
@@ -91,7 +98,7 @@ type Phase =
   | 'nameConfirm'
   | 'email'
   | 'instagram'
-  /** The card behind [ NO INSTAGRAM? ]: tap-only, CONTINUE WITHOUT or back. */
+  /** The card behind NO ACCOUNT?: tap-only, ADD MY HANDLE or CONTINUE WITHOUT. */
   | 'noInstagram'
   | 'emailConfirm'
   | 'recover'
@@ -192,6 +199,8 @@ export default function Home() {
   const pendingInstagramRef = useRef('');
   /** In place of a handle: they have no Instagram and chose to go without. */
   const pendingNoInstagramRef = useRef(false);
+  /** NO ACCOUNT? is on the card under the handle prompt right now. */
+  const noAccountShownRef = useRef(false);
   /** What sat above the prompts on the contact card (a returning guest's
    *  welcome back), so the card can be put back as it was. */
   const contactLeadRef = useRef<Line[]>([]);
@@ -669,7 +678,9 @@ export default function Home() {
     setSubmitting(true);
     setInput('');
     // The last attempt's echo and error go; the card's own copy stays.
+    // NO ACCOUNT? goes with them, if it was showing, and waits again.
     truncate(baseRef.current);
+    noAccountShownRef.current = false;
     try {
       const p = phaseRef.current; // ref, not closure state — boot autofill calls this
       if (p === 'code') await submitCode(value);
@@ -1109,18 +1120,7 @@ export default function Home() {
     // The address and the ask stay on the card; a wrong handle is cleared
     // back to here, not to the top.
     baseRef.current = count();
-    await offerNoInstagram();
     setPhase('instagram');
-  }
-
-  /** [ NO INSTAGRAM? ] under the handle prompt. Below the card's own copy,
-   *  so the next answer clears it along with the echo; put back wherever
-   *  the prompt waits for a handle again. Typed the first time, with the
-   *  card; put back at once after that, so an error does not hold the
-   *  prompt back any longer than it used to. */
-  async function offerNoInstagram(again = false) {
-    if (again) print(NO_INSTAGRAM_OFFER);
-    else await typeLines(NO_INSTAGRAM_OFFER);
   }
 
   /**
@@ -1140,7 +1140,7 @@ export default function Home() {
   /**
    * Back onto the contact card from the no-Instagram card, put back as it
    * stood: the address they typed (it is not asked again) and then either
-   * the handle prompt (I HAVE ONE) or the read-back with INSTAGRAM NONE
+   * the handle prompt (ADD MY HANDLE) or the read-back with INSTAGRAM NONE
    * (CONTINUE WITHOUT). The read-back stays even though only the address is
    * left to check: with no story to fall back on, that address and their
    * link are how the night reaches them, and a typo in it is silent.
@@ -1162,7 +1162,6 @@ export default function Home() {
       pendingNoInstagramRef.current = false;
       if (both) print(INSTAGRAM_ASK);
       baseRef.current = count();
-      print(NO_INSTAGRAM_OFFER);
       setPhase('instagram');
       return;
     }
@@ -1198,7 +1197,6 @@ export default function Home() {
         L('THAT IS NOT A HANDLE I CAN FIND.', 'warn'),
         L('LETTERS, NUMBERS, . AND _ ONLY.', 'dim'),
       ]);
-      await offerNoInstagram(true);
       return;
     }
     pendingInstagramRef.current = handle;
@@ -1224,7 +1222,6 @@ export default function Home() {
       { input: true }
     );
     contactBaseRef.current = count();
-    if (ask === 'instagram') await offerNoInstagram();
     setPhase(ask === 'both' ? 'email' : 'instagram');
   }
 
@@ -1309,7 +1306,6 @@ export default function Home() {
             ? [L('THAT IS NOT AN ADDRESS I CAN REACH.', 'warn')]
             : FAULT_LINES
       );
-      if (!both) await offerNoInstagram(true);
       return;
     }
     const sess = sessionRef.current;
@@ -1885,10 +1881,8 @@ export default function Home() {
       // is read back together again rather than half of it.
       truncate(contactBaseRef.current);
       baseRef.current = contactBaseRef.current;
-      // Both answers go, the no-Instagram choice with them: it is offered
-      // again under the handle prompt.
+      // Both answers go, the no-Instagram choice with them.
       pendingNoInstagramRef.current = false;
-      if (contactAskRef.current === 'instagram') print(NO_INSTAGRAM_OFFER);
       setPhase(contactAskRef.current === 'both' ? 'email' : 'instagram');
       return;
     }
@@ -2247,6 +2241,26 @@ export default function Home() {
     phase === 'claimname' ||
     numeric;
   const inputType = numeric ? 'tel' : 'text';
+
+  // NO ACCOUNT? under the handle prompt, only once it has sat empty for a
+  // while. Not on the card from the start: printed there, it was the first
+  // thing everyone saw under the ask, and a way out that is always in view
+  // gets taken by people who had an account and could not be bothered. A
+  // keystroke, a refused handle or leaving the prompt starts the wait over.
+  useEffect(() => {
+    if (phase !== 'instagram') {
+      noAccountShownRef.current = false;
+      return;
+    }
+    if (!awaiting || input !== '' || noAccountShownRef.current) return;
+    const t = setTimeout(() => {
+      if (phaseRef.current !== 'instagram' || noAccountShownRef.current) return;
+      noAccountShownRef.current = true;
+      print(NO_INSTAGRAM_OFFER);
+    }, NO_ACCOUNT_AFTER_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, awaiting, input]);
 
   // Raise the keyboard whenever the terminal is waiting for input, after a
   // short pause so the prompt text can be read first. The input already holds

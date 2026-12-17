@@ -281,74 +281,81 @@ export function emailPrompt(cfg: Settings): Line[] {
  * Under the address, once it is in: the handle. The account is private and
  * follow requests are approved against the list, and a request from an
  * account called something else entirely cannot be matched to a name.
+ *
+ * It sells before it asks. What drops there (the DJ, the address) is the
+ * reason to give it, and "private" plus "lets you in" makes the follow the
+ * door rather than a chore. Said as the next thing on a card they already
+ * agreed to — the agenda read LEAVE YOUR EMAIL + INSTAGRAM, and the line
+ * above the address prompt said THEN YOUR INSTAGRAM HANDLE — so it reads as
+ * finishing something, not as a new ask.
  */
 export const INSTAGRAM_ASK: Line[] = [
   BLANK,
   L('NOW YOUR INSTAGRAM HANDLE.'),
-  L('THE ACCOUNT IS PRIVATE — THIS IS HOW', 'dim'),
-  L('WE KNOW WHICH FOLLOW REQUEST IS YOURS.', 'dim'),
+  L('THE DJ AND THE ADDRESS DROP ON OUR', 'dim'),
+  L('PRIVATE ACCOUNT — THIS LETS YOU IN.', 'dim'),
 ];
 
 /**
- * Under the handle prompt, right above the input. Dim and framed, like LOST
- * YOUR CODE?: there for whoever needs it, not the thing the card asks for.
+ * Under the handle prompt, right above the input — but only once a guest
+ * has sat at the prompt without typing (see NO_ACCOUNT_AFTER_MS in
+ * app/page.tsx). Everyone with an account types theirs and never sees it;
+ * only someone stuck does. Grey, small, unbracketed, and it says "account",
+ * not "Instagram": a way out kept for whoever needs it, not one advertised.
  * Without it a guest with no account had no way past this prompt but to
  * type a handle that is not theirs.
  *
  * Printed below the card's own copy rather than as part of it, so it goes
- * with the echo once a handle is typed: on the read-back it is only noise.
+ * with the echo once a handle is typed.
  */
 export const NO_INSTAGRAM_OFFER: Line[] = [
   BLANK,
-  { spans: [{ t: '[ NO INSTAGRAM? ]', act: 'no-instagram', cls: 'dim' }] },
+  { spans: [{ t: 'NO ACCOUNT?', act: 'no-instagram', cls: 'quiet' }] },
 ];
 
 /**
- * How the address reaches someone with no Instagram, said the same way on
- * the explainer and on their last card. Their own link — the one the invite
- * came in, the one in the calendar event, the one in the email — opens on
- * the address once it drops. Each place it lives is named only where it
- * really is: the calendar only with a datetime set, the email only with
- * guest mail configured.
+ * Where their link lives, on the last card of a guest with no Instagram.
+ * Their own link — the one the invite came in, the one in the calendar
+ * event, the one in the email — opens on the address once it drops. Each
+ * place is named only where it really is: the calendar only with a datetime
+ * set, the email only with guest mail configured.
  */
-function linkHomes(cfg: Settings, calendarNext: boolean): Line[] {
+function linkHomes(cfg: Settings): Line[] {
   const homes: Line[] = [];
-  if (cfg.hasCalendar) {
-    homes.push(
-      L(calendarNext ? 'THE CALENDAR EVENT CARRIES IT.' : 'SAVE IT TO YOUR CALENDAR AT THE END.', 'dim')
-    );
-  }
+  if (cfg.hasCalendar) homes.push(L('THE CALENDAR EVENT CARRIES IT.', 'dim'));
   if (cfg.guestMail) homes.push(L('IT IS IN YOUR EMAIL TOO.', 'dim'));
   if (!homes.length) homes.push(L('IT IS THE ONE YOUR INVITE CAME IN.', 'dim'));
   return homes;
 }
 
 /**
- * The card behind [ NO INSTAGRAM? ]: what going without costs, and how the
- * address reaches them instead, before they choose. Honest both ways — the
- * DJ and the photos really are story-only, and the address really is not.
- * Saying what is missed is also the only push someone who does have an
- * account gets to give it instead; the card does not hide the way through.
+ * The card behind NO ACCOUNT?, built to bring them back to the handle:
+ *
+ *   1. The loss first. What only followers get, said before anything else.
+ *   2. The barrier taken away. Most people without an account just don't
+ *      want one in public; a private one with nothing posted is enough,
+ *      and takes a minute.
+ *   3. One lit button, and it is ADD MY HANDLE.
+ *   4. Going without last, in grey under it: one honest line on how the
+ *      address still reaches them, and a quiet link rather than a button.
+ *
+ * Honest, though, because squeezing harder backfires here: someone told
+ * there is no way in without an account types a stranger's handle to get
+ * past, and that is worse for the follow list than a guest who says no.
  */
-export function noInstagramLines(cfg: Settings): Line[] {
+export function noInstagramLines(_cfg?: Settings): Line[] {
   return [
-    L('NO INSTAGRAM? YOU CAN STILL COME.'),
+    L('WITHOUT INSTAGRAM YOU MISS THE DJ'),
+    L('REVEAL, THE PHOTOS AND ALL WE POST.'),
     BLANK,
-    L('WITHOUT IT YOU MISS THE DJ REVEAL'),
-    L('AND THE DEVELOPED PHOTOS AFTERWARDS.'),
+    L('NO ACCOUNT? A PRIVATE ONE TAKES A'),
+    L('MINUTE, AND YOU NEVER HAVE TO POST.'),
     BLANK,
-    L('THE ADDRESS STILL REACHES YOU.'),
-    L('48 HOURS BEFORE, OPEN YOUR LINK'),
-    L('AGAIN AND IT WILL BE THERE.'),
-    ...linkHomes(cfg, false),
+    { spans: [{ t: '[ ADD MY HANDLE ]', act: 'no-ig-back', cls: 'cta' }] },
     BLANK,
-    {
-      spans: [
-        { t: '[ CONTINUE WITHOUT ]', act: 'no-ig-confirm', cls: 'cta' },
-        { t: '  ' },
-        { t: '[ I HAVE ONE ]', act: 'no-ig-back', cls: 'btn2' },
-      ],
-    },
+    L('WITHOUT ONE, YOUR LINK GETS THE', 'dim'),
+    L('ADDRESS 48 HOURS BEFORE.', 'dim'),
+    { spans: [{ t: 'CONTINUE WITHOUT', act: 'no-ig-confirm', cls: 'quiet' }] },
   ];
 }
 
@@ -979,7 +986,7 @@ export function noInstagramClosingLines(cfg: Settings, code?: string): Line[] {
     L('THE ADDRESS REACHES YOU.'),
     L('48 HOURS BEFORE, OPEN IT AGAIN AND'),
     L('THE ADDRESS WILL BE THERE.'),
-    ...linkHomes(cfg, true),
+    ...linkHomes(cfg),
     BLANK,
     SIGN_OFF,
   ];

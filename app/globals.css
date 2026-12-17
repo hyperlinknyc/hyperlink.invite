@@ -464,6 +464,21 @@ a.cta {
   .live-hint { animation: none; }
 }
 
+/* The one tappable thing that is deliberately not green: a way out we keep
+   for the guest who needs it, not one we want found. Grey, small, no
+   brackets — underlined so it still reads as tappable once someone looks. */
+.act.quiet {
+  color: var(--dim);
+  font-size: 0.85em;
+  text-decoration: underline;
+  text-decoration-color: #4a4a47;
+  text-underline-offset: 0.2em;
+  /* Quiet, not fiddly: the tap area is a thumb's height even though the
+     text is small. */
+  display: inline-block;
+  padding: 0.6em 0;
+}
+
 /* Pressing a green button fills it, so a tap visibly lands. */
 .act.cta:hover,
 .act.cta:active,
