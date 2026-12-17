@@ -81,11 +81,13 @@ const TRACE_MS = 1200;
 const CHAIN_AUTO_MS = 2600;
 /**
  * How long the handle prompt sits empty before NO ACCOUNT? appears under it.
- * Someone with an account is typing well before this and never sees it;
- * someone without one is the person still staring at the prompt. Typing
- * starts the wait over, and so does a refused handle.
+ * Long enough to read the two lines under the ask (four or five seconds)
+ * and start typing, so someone with an account is typing before this and
+ * never sees it; someone without one is the person still staring at the
+ * prompt. Typing takes it away and starts the wait over, and so does a
+ * refused handle.
  */
-const NO_ACCOUNT_AFTER_MS = 10_000;
+const NO_ACCOUNT_AFTER_MS = 8_000;
 /** On the colour card's button: there is one more card, and it matters. */
 const LAST_STEP_LABEL = 'TO THE LAST STEP';
 
@@ -201,6 +203,9 @@ export default function Home() {
   const pendingNoInstagramRef = useRef(false);
   /** NO ACCOUNT? is on the card under the handle prompt right now. */
   const noAccountShownRef = useRef(false);
+  /** How many lines the card held just before NO ACCOUNT? went under it,
+   *  so a keystroke can take it away and leave the rest as it was. */
+  const noAccountAtRef = useRef(0);
   /** What sat above the prompts on the contact card (a returning guest's
    *  welcome back), so the card can be put back as it was. */
   const contactLeadRef = useRef<Line[]>([]);
@@ -2265,10 +2270,20 @@ export default function Home() {
       noAccountShownRef.current = false;
       return;
     }
+    // Whoever is typing has an account, so the way out goes as soon as they
+    // start, rather than sitting under the handle they are typing. Nothing
+    // prints under it while they type, so only it goes. Emptying the input
+    // again starts the wait over.
+    if (input !== '' && noAccountShownRef.current) {
+      truncate(noAccountAtRef.current);
+      noAccountShownRef.current = false;
+      return;
+    }
     if (!awaiting || input !== '' || noAccountShownRef.current) return;
     const t = setTimeout(() => {
       if (phaseRef.current !== 'instagram' || noAccountShownRef.current) return;
       noAccountShownRef.current = true;
+      noAccountAtRef.current = count();
       print(NO_INSTAGRAM_OFFER);
     }, NO_ACCOUNT_AFTER_MS);
     return () => clearTimeout(t);
