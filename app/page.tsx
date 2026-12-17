@@ -85,7 +85,7 @@ const CHAIN_AUTO_MS = 2600;
  * someone without one is the person still staring at the prompt. Typing
  * starts the wait over, and so does a refused handle.
  */
-const NO_ACCOUNT_AFTER_MS = 10_000;
+const NO_ACCOUNT_AFTER_MS = 5_000;
 /** On the colour card's button: there is one more card, and it matters. */
 const LAST_STEP_LABEL = 'TO THE LAST STEP';
 
