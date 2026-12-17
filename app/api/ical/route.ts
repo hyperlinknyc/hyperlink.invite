@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * The calendar file. Contains the date, hour and neighborhood — never the
- * street.
+ * street. Once ADDR DROP is set, it also carries an alert for the drop.
  *
  * With ?c=CODE it is made for one guest and carries their entry code, so the
  * reminder on their phone is also the way back in. Only an accepted code is
@@ -44,6 +44,7 @@ export async function GET(req: Request) {
     code,
     link: code ? `${url.origin}/?c=${code}` : undefined,
     noInstagram,
+    addressAt: s.addressAt,
   });
   if (!ics) return new Response('calendar not configured', { status: 404 });
 

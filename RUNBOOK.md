@@ -137,8 +137,10 @@ their own link instead. Day-of:
 3. BCC the email list as backup — that's what it's for. Optional for
    everyone else, but **not for the guests with no Instagram**:
    `[COPY IG HANDLES]` lists them with their emails. The site already shows
-   them the address at their own link once ADDR DROP passes, but nothing
-   tells them it's out except you.
+   them the address at their own link once ADDR DROP passes, and their
+   calendar event alerts them then if they saved it — but not everyone
+   saves it, and not every calendar keeps the alert (see "Calendar file").
+   The email is the one you know arrives.
 
 ## Door list
 
@@ -177,9 +179,11 @@ THIS LETS YOU IN."), and there is no visible way past it at the start.
   without is a grey `CONTINUE WITHOUT` under the note: open your invite
   link 48 hours before to see the address (once the ticket is paid, on a
   ticketed night), and the link is in the calendar invite.
-- **Set ADDR DROP to 48 hours before** — that card tells them 48 hours.
-  If they open their link early anyway, they're shown when it really
-  drops (or that it isn't set yet) before anything else.
+- **Set ADDR DROP to 48 hours before, before the invites go out** — that
+  card tells them 48 hours, and their calendar alert for the drop is
+  written when they save the event. If they open their link early anyway,
+  they're shown when it really drops (or that it isn't set yet) before
+  anything else.
 - It stays honest on purpose. Tell people there's no way in without an
   account and they type a stranger's handle to get past — that is how
   `@none` ended up on the list before.
@@ -202,6 +206,21 @@ link back in, in the event notes and on the reminder alert. Someone who
 lost the text can open the calendar event and get back in from there. The
 code is only written in for an accepted code; anything else gets the plain
 file.
+
+It has two alerts:
+
+- **3 hours before the start** — "HYPERLINK tonight", with their code.
+- **At ADDR DROP** — "the address is out", with their link (a guest with
+  no Instagram is pointed at the link alone; everyone else at Instagram and
+  the link; the plain file at Instagram). Only there once ADDR DROP is set
+  and still to come.
+
+Both are fixed when the guest saves the event. **Set ADDR DROP before the
+invites go out:** anyone who saves the event before it's set gets no drop
+alert, and moving it later doesn't move alerts already saved. Not every
+calendar app keeps alerts from a downloaded file — Google Calendar
+generally uses its own default reminders instead — so the day-of email
+still matters.
 
 ## If something breaks
 
