@@ -299,8 +299,8 @@ export const INSTAGRAM_ASK: Line[] = [
 /**
  * Under the handle prompt, right above the input — but only once a guest
  * has sat at the prompt without typing (see NO_ACCOUNT_AFTER_MS in
- * app/page.tsx). Everyone with an account types theirs and never sees it;
- * only someone stuck does. Grey, small, unbracketed, and it says "account",
+ * app/page.tsx), and gone again at their first keystroke. Everyone with
+ * an account types theirs and never sees it; only someone stuck does. Grey, small, unbracketed, and it says "account",
  * not "Instagram": a way out kept for whoever needs it, not one advertised.
  * Without it a guest with no account had no way past this prompt but to
  * type a handle that is not theirs.
