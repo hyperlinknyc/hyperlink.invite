@@ -28,6 +28,7 @@ Capacity is enforced atomically in Postgres.
 | How many, in SQL (accept is one atomic statement) | `INVITE_COUNT_SQL`, same file. A test asserts the two agree. |
 | Never more than 2 live per guest | `codes_issuer_slot_live` unique index, `lib/db.ts` |
 | Capacity | `event_state.capacity`, edited at `/admin` |
+| What counts as a handle, and as "no Instagram" (`none`, `n/a` …) | `normalizeInstagram()` / `looksLikeNoInstagram()` in `lib/instagram.ts`. A guest can go without; see RUNBOOK → Guests with no Instagram. |
 | When guests are told how many spots are left | `spotsLeftShown()` in `app/cards.ts`, against SHOW LEFT at `/admin`. Display only. The capacity is shown to guests only beside that count. |
 
 ## Stack

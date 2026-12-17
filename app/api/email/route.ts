@@ -3,6 +3,7 @@ import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import {
   setGuestEmail,
   setGuestInstagram,
+  setGuestNoInstagram,
   ticketState,
   tokenForCode,
 } from '@/lib/invites';
@@ -26,6 +27,9 @@ const SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
  * Both are asked on one card, so they normally arrive together. A guest who
  * accepted before the handle was asked for comes back and gives the handle
  * alone, which is why each is optional here as long as one is present.
+ *
+ * `noInstagram: true` stands in for the handle: the guest has none, was told
+ * what that costs and how the address reaches them instead, and went on.
  */
 export async function POST(req: Request) {
   if (await overLimit(clientIp(req))) {
@@ -38,9 +42,11 @@ export async function POST(req: Request) {
     .trim()
     .toLowerCase();
   const igRaw = String(body.instagram ?? '').trim();
+  // A handle, when one comes too, wins: it is the more specific answer.
+  const noInstagram = body.noInstagram === true && !igRaw;
 
   if (!isPlausibleCode(code)) return NextResponse.json({ result: 'invalid' });
-  if (!email && !igRaw) return NextResponse.json({ result: 'bademail' });
+  if (!email && !igRaw && !noInstagram) return NextResponse.json({ result: 'bademail' });
   if (email && (!SHAPE.test(email) || email.length > 254)) {
     return NextResponse.json({ result: 'bademail' });
   }
@@ -50,7 +56,10 @@ export async function POST(req: Request) {
   if (instagram && !(await setGuestInstagram(code, instagram))) {
     return NextResponse.json({ result: 'invalid' });
   }
-  if (!email) return NextResponse.json({ result: 'ok', instagram });
+  if (noInstagram && !(await setGuestNoInstagram(code))) {
+    return NextResponse.json({ result: 'invalid' });
+  }
+  if (!email) return NextResponse.json({ result: 'ok', instagram, noInstagram });
 
   const ok = await setGuestEmail(code, email);
   if (!ok) return NextResponse.json({ result: 'invalid' });
@@ -75,8 +84,9 @@ export async function POST(req: Request) {
       ticketUnpaid: !!node &&
         ticketsOn(settings.ticketUrl, priceOf(settings), node.world) &&
         node.status !== 'paid',
+      noInstagram,
     });
   })().catch(() => {});
 
-  return NextResponse.json({ result: 'ok', instagram });
+  return NextResponse.json({ result: 'ok', instagram, noInstagram });
 }

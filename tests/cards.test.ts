@@ -329,7 +329,7 @@ test('the contact card says the handle is coming, and why it is asked', () => {
   for (const s of Object.values(SETTINGS)) {
     assert.ok(text(C.emailPrompt(s)).includes('THEN YOUR INSTAGRAM HANDLE.'));
   }
-  assert.match(text(C.INSTAGRAM_ASK).join(' '), /FOLLOW REQUEST/);
+  assert.match(text(C.INSTAGRAM_ASK).join(' '), /PRIVATE ACCOUNT — THIS LETS YOU IN\./);
   assert.equal(C.stepPlan(false, false)[2].label, 'LEAVE YOUR EMAIL + INSTAGRAM');
 });
 
@@ -391,7 +391,17 @@ test('a paid tiered ticket says which tier', () => {
 for (const [name, lines, allowed] of [
   ['ticket, tiered', C.ticketLines(tiered), BUDGET],
   ['ticket, tiered, own code', C.unpaidTicketLines(tiered), BUDGET],
-  ['instagram, on return', [...C.resumeInstagramLead('Rivera Sam'), ...C.INSTAGRAM_ASK], BUDGET - 2],
+  ['instagram, on return', [...C.resumeInstagramLead('Rivera Sam'), ...C.INSTAGRAM_ASK, ...C.NO_INSTAGRAM_OFFER], BUDGET - 2],
+  // The input line sits under the offer.
+  ['contact, asking the handle', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, ...C.NO_INSTAGRAM_OFFER], BUDGET - 1],
+  ['contact, confirming no instagram', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test', noInstagram: true })], BUDGET],
+  // Known: one over with a ticket and a calendar both on. The ticket line
+  // keeps the address promise true, and the calendar line says where the
+  // link is; neither can go.
+  ['no instagram', C.noInstagramLines(s), BUDGET + 1],
+  ['no instagram, no ticket', C.noInstagramLines(SETTINGS.off), BUDGET],
+  ['no instagram, last card', C.noInstagramClosingLines(s, 'ABC123'), BUDGET],
+  ['no instagram, last card, no calendar', C.noInstagramClosingLines({ ...s, hasCalendar: false }), BUDGET],
   ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, L('> @sam'), ...C.contactConfirmLines({ email: 'sam@x.test', instagram: 'sam' })], BUDGET + 4],
   ['ticket, paid, tiered', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'HONOR SYSTEM — NEEDS BASED', price: 500 } }), BUDGET],
   // Everything at once: the top tier, a camera and the extra invitation.
@@ -404,3 +414,82 @@ for (const [name, lines, allowed] of [
     assert.ok(r <= allowed, `${name} takes ${r} rows, allowed ${allowed}`);
   });
 }
+
+// ── no instagram ─────────────────────────────────────────────────────
+
+test('the way past the handle prompt is quiet: grey, unbracketed, no "Instagram"', () => {
+  assert.deepEqual(acts(C.NO_INSTAGRAM_OFFER), { 'no-instagram': 'quiet' });
+  assert.deepEqual(words(text(C.NO_INSTAGRAM_OFFER)), ['NO ACCOUNT?']);
+  // The ask itself offers no way out: the offer prints under it only after
+  // the prompt has sat empty (app/page.tsx), and goes with the echo.
+  assert.deepEqual(acts(C.INSTAGRAM_ASK), {});
+});
+
+test('the handle is sold before it is asked for', () => {
+  const t = words(text(C.INSTAGRAM_ASK)).join(' ');
+  assert.match(t, /THE DJ AND THE ADDRESS DROP ON OUR/);
+  assert.match(t, /PRIVATE ACCOUNT/);
+});
+
+test('the no-account card asks for confirmation and lights only ADD MY HANDLE', () => {
+  const ls = C.noInstagramLines(s);
+  const t = text(ls);
+  assert.deepEqual(t.slice(0, 2), ['ARE YOU SURE YOU WANT TO', 'OPT OUT OF INSTAGRAM?']);
+  assert.ok(t.includes("THE DJ REVEAL AND THE NIGHT'S PHOTOS"));
+  assert.ok(t.includes('ARE ONLY POSTED ON INSTAGRAM.'));
+  // One lit button, and it is the handle. Going without is a quiet link.
+  assert.deepEqual(acts(ls), { 'no-ig-back': 'cta', 'no-ig-confirm': 'quiet' });
+  const at = (a: string) => ls.findIndex((l) => l.spans.some((sp) => sp.act === a));
+  assert.ok(at('no-ig-back') < at('no-ig-confirm'), 'the handle comes first');
+  // No other way to have an account is offered, and making one is never suggested.
+  assert.ok(!t.some((l) => /ANY ACCOUNT|PRIVATE ONE|MAIN ONE|TAKES A|MAKE|CREATE|SIGN UP/.test(l)), 'no out, no nudge');
+  for (const line of t) assert.ok(line.length <= 38, line);
+});
+
+test('going without is said as something they do, with the link and the ticket where they apply', () => {
+  const free = text(C.noInstagramLines(SETTINGS.off));
+  assert.ok(free.includes('WITHOUT ONE, OPEN YOUR INVITE LINK'));
+  assert.ok(free.includes('48 HOURS BEFORE TO SEE THE ADDRESS.'));
+  assert.ok(free.includes('THE LINK IS IN THE CALENDAR INVITE.'));
+  assert.ok(!free.some((l) => l.includes('TICKET')));
+  // The address waits for the ticket on a ticketed night.
+  assert.ok(text(C.noInstagramLines(SETTINGS.embedded)).includes('ONCE YOUR TICKET IS PAID.'));
+  // No calendar, no claim that the link is in one.
+  assert.ok(!text(C.noInstagramLines({ ...SETTINGS.off, hasCalendar: false })).some((l) => l.includes('CALENDAR')));
+});
+
+test('their last card names only the places their link really is', () => {
+  const both = text(C.noInstagramClosingLines(SETTINGS.off));
+  assert.ok(both.includes('THE CALENDAR INVITE CARRIES IT.'));
+  assert.ok(both.includes('IT IS IN YOUR EMAIL TOO.'));
+  const noCal = text(C.noInstagramClosingLines({ ...SETTINGS.off, hasCalendar: false }));
+  assert.ok(!noCal.some((l) => l.includes('CALENDAR')));
+  const noMail = text(C.noInstagramClosingLines(SETTINGS.nomail));
+  assert.ok(!noMail.some((l) => l.includes('EMAIL')));
+  const neither = text(C.noInstagramClosingLines({ ...SETTINGS.nomail, hasCalendar: false }));
+  assert.ok(neither.includes('IT IS THE ONE YOUR INVITE CAME IN.'));
+});
+
+test('going without is read back as NONE, with the address', () => {
+  assert.deepEqual(words(text(C.contactConfirmLines({ email: 'sam@x.test', noInstagram: true }))).slice(0, 3), [
+    'CONFIRM',
+    '  EMAIL      SAM@X.TEST',
+    '  INSTAGRAM  NONE',
+  ]);
+  // A handle, if there is one, is what is read back.
+  assert.ok(text(C.contactConfirmLines({ instagram: 'sam', noInstagram: true })).includes('  INSTAGRAM  @SAM'));
+});
+
+test('their last card makes the calendar the step, not the follow', () => {
+  const last = C.noInstagramClosingLines(s, 'ABC123');
+  const hrefs = last.flatMap((l) => l.spans).map((sp) => sp.href).filter(Boolean);
+  assert.deepEqual(hrefs, ['/api/ical?c=ABC123']);
+  const t = text(last);
+  assert.equal(t[0], 'LAST STEP: TAP THE GREEN LINK');
+  assert.ok(!t.some((l) => l.includes('INSTAGRAM <<')));
+  assert.equal(t[t.length - 1], 'SEE YOU IN THE DARK.');
+  // So the done card before it does not offer the calendar a second time.
+  assert.ok(!text(C.doneLines(s, 'ABC123', 2, true)).includes('>> ADD TO CALENDAR <<'));
+  assert.ok(!text(C.finalDoneLines(s, 'ABC123', true)).includes('>> ADD TO CALENDAR <<'));
+  assert.ok(text(C.doneLines(s, 'ABC123')).includes('>> ADD TO CALENDAR <<'));
+});

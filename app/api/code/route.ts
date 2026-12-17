@@ -12,6 +12,7 @@ import {
   killAllUnused,
   phoneMatches,
   nameMatches,
+  hasNoInstagram,
 } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 import { WORLD_DEMO } from '@/lib/defaults';
@@ -50,10 +51,11 @@ export async function POST(req: Request) {
   // re-entering their own code that it had expired. This is the path the link
   // in the Instagram bio lands on once the night is close.
   if (info.status === 'accepted') {
-    const [address, ticket, settings] = await Promise.all([
+    const [address, ticket, settings, noInstagram] = await Promise.all([
       addressFor(code),
       ticketState(code),
       getSettings(),
+      hasNoInstagram(code),
     ]);
     // Owing a ticket is said apart from the address, because the address
     // may not be out yet: a guest who left at the payment card and comes
@@ -72,6 +74,9 @@ export async function POST(req: Request) {
       address,
       demo: info.world === WORLD_DEMO,
       unpaid,
+      // Whether they went without Instagram, so a restored session ends on
+      // the card that points at their link rather than at the follow.
+      noInstagram,
       ...(resume
         ? { resume: { ...resume, chain: chainColor(resume.chainColor), chainColor: undefined } }
         : {}),

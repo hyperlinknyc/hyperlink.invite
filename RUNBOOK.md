@@ -79,6 +79,8 @@ invite screen. They will not know to unless you tell them.
   chain colour and who turned them down. `[COPY DM]` writes the message.
 - Send it from the Instagram account. They already had to follow it, so it
   lands somewhere they'll see, and it reads as a person rather than a system.
+  A guest marked `NO IG (CHOSE)` on the door list has no account to DM: text
+  or email them the same message instead.
 - They reopen their invite link, tap `[GET A NEW CODE]`, and name someone new.
 - If `NTFY_TOPIC` or `RESEND_API_KEY` is set (see README), you get pushed a
   note the moment it happens instead of having to check.
@@ -124,13 +126,21 @@ invite screen. They will not know to unless you tell them.
 
 ## Announcing the address
 
-The site never shows the address. It tells every accepted guest to follow
-**@hyperlink_nyc** and that the address drops via that account's broadcast
-list. Day-of:
+The site shows the address only to an accepted (and, with tickets on, paid)
+guest, and only after ADDR DROP — see "The address" below. It tells every
+accepted guest to follow **@hyperlink_nyc** and that the address drops via
+that account's broadcast list; a guest with no Instagram is told to open
+their own link instead. Day-of:
 
-1. `/admin` → `[COPY ALL EMAILS]` (or `[EXPORT CSV]` for a spreadsheet).
+1. `/admin` → `[EXPORT CSV]` — the `email` column is the list.
 2. Post the address + door time to the Instagram broadcast channel.
-3. Optionally BCC the email list as backup — that's what it's for.
+3. BCC the email list as backup — that's what it's for. Optional for
+   everyone else, but **not for the guests with no Instagram**:
+   `[COPY IG HANDLES]` lists them with their emails. The site already shows
+   them the address at their own link once ADDR DROP passes, and their
+   calendar event alerts them then if they saved it — but not everyone
+   saves it, and not every calendar keeps the alert (see "Calendar file").
+   The email is the one you know arrives.
 
 ## Door list
 
@@ -152,6 +162,43 @@ their code. When follow requests pile up:
 - The door list shows each guest's handle as a link to their profile, or
   `NO IG` if they never left one.
 
+### Guests with no Instagram
+
+The handle is asked for as the expected next answer, never as optional. The
+prompt sells it first ("THE DJ AND THE ADDRESS DROP ON OUR PRIVATE ACCOUNT —
+THIS LETS YOU IN."), and there is no visible way past it at the start.
+
+- Only if the prompt sits empty for **10 seconds** does a small grey
+  `NO ACCOUNT?` appear under it. Anyone with an account has typed theirs by
+  then and never sees it. Typing something like `none`, `n/a` or
+  `i don't have one` gets the same card straight away — they've said so.
+- That card is a confirmation: `ARE YOU SURE YOU WANT TO OPT OUT OF
+  INSTAGRAM?`, then that the DJ reveal and the night's photos are only
+  posted on Instagram. It offers no other way to have an account and never
+  suggests making one. The one lit button is `[ ADD MY HANDLE ]`. Going
+  without is a grey `CONTINUE WITHOUT` under the note: open your invite
+  link 48 hours before to see the address (once the ticket is paid, on a
+  ticketed night), and the link is in the calendar invite.
+- **Set ADDR DROP to 48 hours before, before the invites go out** — that
+  card tells them 48 hours, and their calendar alert for the drop is
+  written when they save the event. If they open their link early anyway,
+  they're shown when it really drops (or that it isn't set yet) before
+  anything else.
+- It stays honest on purpose. Tell people there's no way in without an
+  account and they type a stranger's handle to get past — that is how
+  `@none` ended up on the list before.
+- Going without still needs the email, read back once.
+- Door list: `NO IG (CHOSE)` with their email, apart from plain `NO IG`
+  (never asked, or left before answering). The CSV says `NONE` in the
+  instagram column for them.
+- `[COPY IG HANDLES]` lists them in their own block with emails — that's
+  who to email the address to on the day (see "Announcing the address").
+- Their last card swaps `>> OPEN INSTAGRAM <<` for `>> ADD TO CALENDAR <<`,
+  and their calendar event says the address is at their link rather than
+  telling them to follow.
+- `none`, `na`, `x`, `idk` and the like are no longer accepted as handles.
+  Before this, `none` went on the list as `@none`.
+
 ## Calendar file
 
 The `>> ADD TO CALENDAR <<` file carries the guest's own entry code and their
@@ -159,6 +206,21 @@ link back in, in the event notes and on the reminder alert. Someone who
 lost the text can open the calendar event and get back in from there. The
 code is only written in for an accepted code; anything else gets the plain
 file.
+
+It has two alerts:
+
+- **3 hours before the start** — "HYPERLINK tonight", with their code.
+- **At ADDR DROP** — "the address is out", with their link (a guest with
+  no Instagram is pointed at the link alone; everyone else at Instagram and
+  the link; the plain file at Instagram). Only there once ADDR DROP is set
+  and still to come.
+
+Both are fixed when the guest saves the event. **Set ADDR DROP before the
+invites go out:** anyone who saves the event before it's set gets no drop
+alert, and moving it later doesn't move alerts already saved. Not every
+calendar app keeps alerts from a downloaded file — Google Calendar
+generally uses its own default reminders instead — so the day-of email
+still matters.
 
 ## If something breaks
 
@@ -393,6 +455,12 @@ Two settings in `/admin`:
 After that, a guest who enters their own code on the site gets it. That is
 what the link in the Instagram bio is for: someone who lost the story, got a
 new phone or never saw the post can still find out where to go.
+
+Opening their own link on the phone they accepted on gets it too — the
+calendar event and the acceptance email both carry that link. (It used to
+replay their board and the closing cards instead; only a fresh browser got
+the address.) For a guest with no Instagram, that link is how the address
+reaches them.
 
 Four answers, kept apart so each one tells a guest what to do:
 

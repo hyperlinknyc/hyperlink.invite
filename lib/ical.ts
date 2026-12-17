@@ -57,6 +57,18 @@ function fold(line: string): string {
   return out.join('\r\n');
 }
 
+/**
+ * How long before the start an alert goes off, as an RFC 5545 duration.
+ * Hours and minutes only: a "D" is a calendar day, and across a clock
+ * change some calendars read it as 23 or 25 hours.
+ */
+function before(ms: number): string {
+  const total = Math.max(1, Math.round(ms / 60000));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `-PT${h ? `${h}H` : ''}${m ? `${m}M` : ''}`;
+}
+
 const esc = (s: string) =>
   s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
 
@@ -72,13 +84,28 @@ export type IcsInput = {
   code?: string;
   /** Where that code opens the terminal again. */
   link?: string;
+  /** The guest has no Instagram: the address reaches them at their link,
+   *  so the event says that instead of telling them to follow. */
+  noInstagram?: boolean;
+  /** ADDR DROP, New York time, as the admin set it. When it is still to
+   *  come, the event carries a second alert that goes off then. */
+  addressAt?: string;
 };
 
 /** Returns null when the datetimes are unset or unparseable. */
-export function buildIcs(opts: IcsInput): string | null {
+export function buildIcs(opts: IcsInput, now: Date = new Date()): string | null {
   const start = nyLocalToUtc(opts.startsAt);
   const end = nyLocalToUtc(opts.endsAt);
   if (!start || !end || end <= start) return null;
+
+  // The address-drop alert. Written relative to the start, which more
+  // calendars honour than an alert at a fixed time. Left out once the drop
+  // has passed (the address is already out), and when it is unset or not
+  // before the party. Fixed when the guest saves the event: moving ADDR DROP
+  // later does not move it on their phone.
+  const drop = opts.addressAt ? nyLocalToUtc(opts.addressAt) : null;
+  const dropAlert = !!drop && drop > now && drop < start;
+  const own = !!(opts.code && opts.link);
 
   const lines = [
     'BEGIN:VCALENDAR',
@@ -106,16 +133,43 @@ export function buildIcs(opts: IcsInput): string | null {
           (opts.link ? `Back in any time: ${opts.link}\n` : '') +
           `Keep it — it is how you get back in.\n\n`
         : '') +
-        `You're on the list.\n\nExact address drops on Instagram — follow ${opts.igHandle}. ` +
-        `The account is private; request it and we'll let you in.\n\n` +
+        `You're on the list.\n\n` +
+        (opts.noInstagram && opts.link
+          ? `The exact address drops 48 hours before, at your link above. ` +
+            (dropAlert ? `This event alerts you when it does. ` : '') +
+            `Open it then and it will be there.\n\n`
+          : `Exact address drops on Instagram — follow ${opts.igHandle}. ` +
+            `The account is private; request it and we'll let you in.\n\n`) +
         `Cover: ${opts.cover}. Bar: ${opts.bar}.`
     )}`,
     'BEGIN:VALARM',
     'TRIGGER:-PT3H',
     'ACTION:DISPLAY',
     // The alert is the one part of the event most people actually see.
-    `DESCRIPTION:${esc(opts.code ? `HYPERLINK tonight — your code: ${opts.code}` : 'HYPERLINK tonight')}`,
+    `DESCRIPTION:${esc(
+      opts.code
+        ? `HYPERLINK tonight — your code: ${opts.code}` +
+            (opts.noInstagram && opts.link ? '. The address is at your link.' : '')
+        : 'HYPERLINK tonight'
+    )}`,
     'END:VALARM',
+    ...(dropAlert
+      ? [
+          'BEGIN:VALARM',
+          `TRIGGER:${before(start.getTime() - drop!.getTime())}`,
+          'ACTION:DISPLAY',
+          // Their link shows the address to them once it is out (after the
+          // ticket, on a ticketed night), so that is where this points.
+          `DESCRIPTION:${esc(
+            own && opts.noInstagram
+              ? `HYPERLINK — the address is out. Open your link: ${opts.link}`
+              : own
+                ? `HYPERLINK — the address is out. On our Instagram and at your link: ${opts.link}`
+                : `HYPERLINK — the address is out on Instagram: ${opts.igHandle}`
+          )}`,
+          'END:VALARM',
+        ]
+      : []),
     'END:VEVENT',
     'END:VCALENDAR',
   ];

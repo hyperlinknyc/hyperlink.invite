@@ -13,7 +13,7 @@ import {
   type ChainBar,
   type ExitDir,
 } from '@/components/Terminal';
-import { normalizeInstagram } from '@/lib/instagram';
+import { normalizeInstagram, looksLikeNoInstagram } from '@/lib/instagram';
 import { INTRO_MS, Logo } from '@/components/Logo';
 import {
   FALLBACK,
@@ -27,6 +27,9 @@ import {
   resumeEmailLead,
   resumeInstagramLead,
   INSTAGRAM_ASK,
+  NO_INSTAGRAM_OFFER,
+  noInstagramLines,
+  noInstagramClosingLines,
   contactConfirmLines,
   unpaidTicketLines,
   inviteeConfirmLines,
@@ -76,6 +79,13 @@ const KEYBOARD_DELAY_MS = 1000;
 const TRACE_MS = 1200;
 /** How long the chain card stays once its colour has landed. */
 const CHAIN_AUTO_MS = 2600;
+/**
+ * How long the handle prompt sits empty before NO ACCOUNT? appears under it.
+ * Someone with an account is typing well before this and never sees it;
+ * someone without one is the person still staring at the prompt. Typing
+ * starts the wait over, and so does a refused handle.
+ */
+const NO_ACCOUNT_AFTER_MS = 10_000;
 /** On the colour card's button: there is one more card, and it matters. */
 const LAST_STEP_LABEL = 'TO THE LAST STEP';
 
@@ -88,6 +98,8 @@ type Phase =
   | 'nameConfirm'
   | 'email'
   | 'instagram'
+  /** The card behind NO ACCOUNT?: tap-only, ADD MY HANDLE or CONTINUE WITHOUT. */
+  | 'noInstagram'
   | 'emailConfirm'
   | 'recover'
   | 'ticket'
@@ -108,6 +120,9 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
   'name-retype': ['nameConfirm'],
   'email-confirm': ['emailConfirm'],
   'email-retype': ['emailConfirm'],
+  'no-instagram': ['instagram'],
+  'no-ig-confirm': ['noInstagram'],
+  'no-ig-back': ['noInstagram'],
   'invitee-confirm': ['inviteeConfirm'],
   'invitee-retype': ['inviteeConfirm'],
   recover: ['code'],
@@ -182,6 +197,13 @@ export default function Home() {
   const pendingEmailRef = useRef('');
   /** The handle, held the same way, bare (no @). */
   const pendingInstagramRef = useRef('');
+  /** In place of a handle: they have no Instagram and chose to go without. */
+  const pendingNoInstagramRef = useRef(false);
+  /** NO ACCOUNT? is on the card under the handle prompt right now. */
+  const noAccountShownRef = useRef(false);
+  /** What sat above the prompts on the contact card (a returning guest's
+   *  welcome back), so the card can be put back as it was. */
+  const contactLeadRef = useRef<Line[]>([]);
   /** What the contact card is asking for: both, or the handle alone for a
    *  returning guest whose address is already on file. */
   const contactAskRef = useRef<'both' | 'instagram'>('both');
@@ -588,7 +610,37 @@ export default function Home() {
         if (own?.result === 'yours' && own.unpaid === false && cfgNow().tickets) {
           saved.ticketPaid = true;
         }
+        if (own?.result === 'yours' && typeof own.noInstagram === 'boolean') {
+          saved.noInstagram = own.noInstagram;
+        }
         saveSession();
+
+        // Once the address is out, it is what someone opening their own link
+        // came for. This is the link in their calendar event and their
+        // acceptance mail, and for a guest with no Instagram it is the only
+        // way the address reaches them — but on the phone they accepted on,
+        // the saved session used to replay the board and the closing cards
+        // and never show it. Only a fresh browser typing the code got it.
+        // A ticket still owed reads 'unpaid', not 'open', so paying still
+        // comes first.
+        if (own?.result === 'yours' && own.address?.state === 'open') {
+          await showCard(addressLines(own.address));
+          setPhase('end');
+          return;
+        }
+
+        // A guest with no Instagram was told to open their invite link 48
+        // hours before. ADDR DROP is set by hand and may not be 48 hours, so
+        // if they come early they are told where it really stands — when it
+        // drops, or that it is not set yet — before their board, instead of
+        // a replay of the cards that ends on "OPEN IT AGAIN" with no time.
+        if (
+          own?.result === 'yours' &&
+          saved.noInstagram &&
+          (own.address?.state === 'early' || own.address?.state === 'sealed')
+        ) {
+          if (!(await showCard(addressLines(own.address), { advance: 'tap' }))) return;
+        }
 
         // The address comes before anything else. It is asked for straight
         // after the name, so a guest who left in between was never asked —
@@ -639,7 +691,9 @@ export default function Home() {
     setSubmitting(true);
     setInput('');
     // The last attempt's echo and error go; the card's own copy stays.
+    // NO ACCOUNT? goes with them, if it was showing, and waits again.
     truncate(baseRef.current);
+    noAccountShownRef.current = false;
     try {
       const p = phaseRef.current; // ref, not closure state — boot autofill calls this
       if (p === 'code') await submitCode(value);
@@ -677,6 +731,7 @@ export default function Home() {
         chain: ChainColor | null;
         emailOnFile: boolean;
         instagramOnFile?: boolean;
+        noInstagram?: boolean;
         epoch: string;
       };
     },
@@ -709,6 +764,7 @@ export default function Home() {
           chain: r.chain ?? null,
           emailOnFile: r.emailOnFile,
           instagramOnFile: !!r.instagramOnFile,
+          noInstagram: !!r.noInstagram,
           fromNode: true,
         };
         sessionRef.current = sess;
@@ -1081,6 +1137,59 @@ export default function Home() {
   }
 
   /**
+   * What going without Instagram costs, and how the address reaches them
+   * instead, on its own card before they choose. Reached by the tap, or by
+   * typing something that means "I don't have one" — answering `none` with
+   * THAT IS NOT A HANDLE told the guest nothing they could act on.
+   */
+  async function showNoInstagram() {
+    // Nothing on this card is typed, and its buttons belong to it only once
+    // its lines are down (see ACT_PHASES).
+    setPhase('end');
+    if (!(await showCard(noInstagramLines(cfgNow())))) return;
+    setPhase('noInstagram');
+  }
+
+  /**
+   * Back onto the contact card from the no-Instagram card, put back as it
+   * stood: the address they typed (it is not asked again) and then either
+   * the handle prompt (ADD MY HANDLE) or the read-back with INSTAGRAM NONE
+   * (CONTINUE WITHOUT). The read-back stays even though only the address is
+   * left to check: with no story to fall back on, that address and their
+   * link are how the night reaches them, and a typo in it is silent.
+   */
+  async function returnToContact(mode: 'ask' | 'confirm') {
+    const both = contactAskRef.current === 'both';
+    const lead = contactLeadRef.current;
+    exitRef.current = mode === 'ask' ? 'right' : 'left';
+    // An input card either way, as the contact card always is: the read-back
+    // has RETYPE, which puts the address prompt straight back on it.
+    const ok = await showCard(
+      both ? [...lead, ...emailPrompt(cfgNow())] : [...lead, ...INSTAGRAM_ASK],
+      { input: true, instant: true }
+    );
+    if (!ok) return;
+    contactBaseRef.current = count();
+    if (both) print([L(`> ${pendingEmailRef.current}`, 'dim')]);
+    if (mode === 'ask') {
+      pendingNoInstagramRef.current = false;
+      if (both) print(INSTAGRAM_ASK);
+      baseRef.current = count();
+      setPhase('instagram');
+      return;
+    }
+    pendingNoInstagramRef.current = true;
+    pendingInstagramRef.current = '';
+    print(
+      contactConfirmLines({
+        email: both ? pendingEmailRef.current : undefined,
+        noInstagram: true,
+      })
+    );
+    setPhase('emailConfirm');
+  }
+
+  /**
    * Second answer: the handle. Then both are read back together before
    * anything is sent — this address is the only way back to a guest who has
    * not paid, the handle is how their follow request is matched, and a typo
@@ -1088,6 +1197,12 @@ export default function Home() {
    */
   async function submitInstagram(value: string) {
     const typed = value.trim();
+    // "none", "n/a", "i don't have one": the answer to that is the card
+    // that says what going without means, not an error about the spelling.
+    if (looksLikeNoInstagram(typed)) {
+      await showNoInstagram();
+      return;
+    }
     print([L(`> ${typed.startsWith('@') ? typed : `@${typed}`}`, 'dim')]);
     const handle = normalizeInstagram(typed);
     if (!handle) {
@@ -1098,6 +1213,7 @@ export default function Home() {
       return;
     }
     pendingInstagramRef.current = handle;
+    pendingNoInstagramRef.current = false;
     await typeLines(
       contactConfirmLines({
         email: contactAskRef.current === 'both' ? pendingEmailRef.current : undefined,
@@ -1110,8 +1226,10 @@ export default function Home() {
   /** Put the contact card up, asking for what is missing. */
   async function askContact(lead: Line[], ask: 'both' | 'instagram') {
     contactAskRef.current = ask;
+    contactLeadRef.current = lead;
     pendingEmailRef.current = '';
     pendingInstagramRef.current = '';
+    pendingNoInstagramRef.current = false;
     await showCard(
       ask === 'both' ? [...lead, ...emailPrompt(cfgNow())] : [...lead, ...INSTAGRAM_ASK],
       { input: true }
@@ -1131,7 +1249,7 @@ export default function Home() {
       await askContact(resumeEmailLead(saved.name), 'both');
       return;
     }
-    if (!saved.instagram && !saved.instagramOnFile) {
+    if (!saved.instagram && !saved.instagramOnFile && !saved.noInstagram) {
       pendingResumeRef.current = true;
       await askContact(resumeInstagramLead(saved.name), 'instagram');
       return;
@@ -1178,19 +1296,21 @@ export default function Home() {
     const both = contactAskRef.current === 'both';
     const typed = both ? pendingEmailRef.current : '';
     const handle = pendingInstagramRef.current;
-    if ((both && !typed) || !handle) return;
+    const noInstagram = !handle && pendingNoInstagramRef.current;
+    if ((both && !typed) || (!handle && !noInstagram)) return;
     // Printed, not typed: the node is asked at once.
     print([L('TRANSMITTING ...', 'dim')]);
     const res = await api('/api/email', {
       code: codeRef.current,
       ...(typed ? { email: typed } : {}),
-      instagram: handle,
+      ...(handle ? { instagram: handle } : { noInstagram: true }),
     });
     if (res?.result !== 'ok') {
       // Nothing is burned by a failed send — the answers come off the card
       // and the first prompt is put back, with the reason under it.
       truncate(contactBaseRef.current);
       baseRef.current = contactBaseRef.current;
+      pendingNoInstagramRef.current = false;
       setPhase(both ? 'email' : 'instagram');
       await typeLines(
         res?.result === 'badinstagram'
@@ -1205,7 +1325,13 @@ export default function Home() {
     const { minted } = payoffRef.current;
     if (!sess) return;
     if (typed) sess.email = typed;
-    sess.instagram = String(res.instagram ?? handle);
+    if (noInstagram) {
+      sess.instagram = undefined;
+      sess.noInstagram = true;
+    } else {
+      sess.instagram = String(res.instagram ?? handle);
+      sess.noInstagram = false;
+    }
     saveSession();
     if (pendingResumeRef.current) {
       // A returning guest who was missing only this: on to their board.
@@ -1519,7 +1645,12 @@ export default function Home() {
         ? [
             ...carry,
             L('ONE DOWN. ONE TO GO —', 'dim'),
-            L('THEN INSTAGRAM, AND YOU ARE DONE.', 'dim'),
+            L(
+              sess.noInstagram
+                ? 'THEN ONE LAST CARD, AND YOU ARE DONE.'
+                : 'THEN INSTAGRAM, AND YOU ARE DONE.',
+              'dim'
+            ),
             BLANK,
           ]
         : []
@@ -1763,7 +1894,26 @@ export default function Home() {
       // is read back together again rather than half of it.
       truncate(contactBaseRef.current);
       baseRef.current = contactBaseRef.current;
+      // Both answers go, the no-Instagram choice with them.
+      pendingNoInstagramRef.current = false;
       setPhase(contactAskRef.current === 'both' ? 'email' : 'instagram');
+      return;
+    }
+    if (act === 'no-instagram') {
+      await showNoInstagram();
+      return;
+    }
+    if (act === 'no-ig-confirm') {
+      // Off the card at once, so a second tap cannot run it twice.
+      setPhase('end');
+      await returnToContact('confirm');
+      return;
+    }
+    if (act === 'no-ig-back') {
+      // Inside the tap, so iOS will raise the keyboard for the prompt.
+      inputRef.current?.focus({ preventScroll: true });
+      setPhase('end');
+      await returnToContact('ask');
       return;
     }
     if (act === 'invitee-confirm') {
@@ -1997,7 +2147,12 @@ export default function Home() {
     // reminder on their phone is also the way back in.
     const code = sessionRef.current?.code;
     const held = sessionRef.current?.invites.length;
-    const done = o.final ? finalDoneLines(cfg, code) : doneLines(cfg, code, held || undefined);
+    // No Instagram: the calendar is their last step (it carries their link,
+    // which is how the address reaches them), so it moves to the last card.
+    const noInstagram = !!sessionRef.current?.noInstagram;
+    const done = o.final
+      ? finalDoneLines(cfg, code, noInstagram)
+      : doneLines(cfg, code, held || undefined, noInstagram);
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return;
     const animate = claimChainReveal();
     // The bar lights up in the chain's colour as the mark arrives at it.
@@ -2028,7 +2183,7 @@ export default function Home() {
     ) {
       return;
     }
-    await showCard(instagramLines(cfg));
+    await showCard(noInstagram ? noInstagramClosingLines(cfg, code) : instagramLines(cfg));
   }
 
   /** Clipboard, with the raw text to send by hand if that is refused. */
@@ -2099,6 +2254,26 @@ export default function Home() {
     phase === 'claimname' ||
     numeric;
   const inputType = numeric ? 'tel' : 'text';
+
+  // NO ACCOUNT? under the handle prompt, only once it has sat empty for a
+  // while. Not on the card from the start: printed there, it was the first
+  // thing everyone saw under the ask, and a way out that is always in view
+  // gets taken by people who had an account and could not be bothered. A
+  // keystroke, a refused handle or leaving the prompt starts the wait over.
+  useEffect(() => {
+    if (phase !== 'instagram') {
+      noAccountShownRef.current = false;
+      return;
+    }
+    if (!awaiting || input !== '' || noAccountShownRef.current) return;
+    const t = setTimeout(() => {
+      if (phaseRef.current !== 'instagram' || noAccountShownRef.current) return;
+      noAccountShownRef.current = true;
+      print(NO_INSTAGRAM_OFFER);
+    }, NO_ACCOUNT_AFTER_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, awaiting, input]);
 
   // Raise the keyboard whenever the terminal is waiting for input, after a
   // short pause so the prompt text can be read first. The input already holds
