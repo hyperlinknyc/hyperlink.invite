@@ -54,7 +54,9 @@ export type ChainBar = {
   /** One per invitation they get: who it is addressed to, or null while it
    *  is still theirs to pick. Empty for the final seat. */
   picks: (string | null)[];
-  open: number;
+  /** Spots left, or null while there are too many to say (spotsLeftShown);
+   *  the bar shows the capacity alone then. */
+  open: number | null;
   capacity: number;
   /** Their chain's colour, once revealed. */
   lit: ChainColor | null;

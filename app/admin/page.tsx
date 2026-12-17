@@ -59,6 +59,8 @@ type Settings = {
   endsAt: string;
   capacity: number;
   demoCapacity: number;
+  /** Guests see the spots-left count only at this many left or fewer. */
+  spotsShownAt: number;
   /** The money arithmetic under the tiers. Saved by TierEditor. */
   splitPct?: number;
   venueFirst?: number;
@@ -221,6 +223,7 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
   { key: 'startsAt', label: 'CAL START ', hint: '2026-08-22T21:00 (NY time)' },
   { key: 'endsAt', label: 'CAL END   ', hint: 'blank both = no calendar link' },
   { key: 'capacity', label: 'CAPACITY  ', hint: 'live party cap' },
+  { key: 'spotsShownAt', label: 'SHOW LEFT ', hint: 'guests see spots left at this many or fewer' },
   { key: 'demoCapacity', label: 'DEMO CAP  ', hint: 'small = fills fast' },
 ];
 
@@ -1180,7 +1183,9 @@ export default function Admin() {
                   style={inputStyle}
                   value={String(draft[f.key] ?? '')}
                   inputMode={
-                    f.key === 'capacity' || f.key === 'demoCapacity' ? 'numeric' : 'text'
+                    f.key === 'capacity' || f.key === 'demoCapacity' || f.key === 'spotsShownAt'
+                      ? 'numeric'
+                      : 'text'
                   }
                   // The keyboard covers the bottom of a fixed-height screen,
                   // so bring the field being edited into the middle of what
@@ -1199,6 +1204,14 @@ export default function Admin() {
                   // number is not what anyone pays.
                   <span className="warn field-hint">
                     ignored — {state!.settings.tiers!.length} ticket tiers are on sale
+                  </span>
+                ) : f.key === 'spotsShownAt' && state ? (
+                  // What guests see right now, from the saved number: the
+                  // count only appears once this few are left.
+                  <span className="dim field-hint">
+                    {state.counts.remaining <= state.settings.spotsShownAt
+                      ? `showing now — ${state.counts.remaining} left`
+                      : `hidden now — ${state.counts.remaining} left, shows at ${state.settings.spotsShownAt}`}
                   </span>
                 ) : (
                   <span className="dim field-hint">{f.hint}</span>

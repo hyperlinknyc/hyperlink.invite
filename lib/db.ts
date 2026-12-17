@@ -365,6 +365,12 @@ const SCHEMA: Stmt[] = [
   [`UPDATE settings SET cover = $1 WHERE id = 1 AND cover = ''`, [DEFAULTS.cover]],
   [`UPDATE settings SET bar = $1 WHERE id = 1 AND bar = ''`, [DEFAULTS.bar]],
 
+  // How few spots must be left before guests are told the number. An existing
+  // row takes the default too, so from this deploy a mostly-empty room stops
+  // saying how empty it is. Edited at /admin as SHOW LEFT.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS spots_shown_at INT NOT NULL
+     DEFAULT ${Math.max(0, Math.floor(DEFAULTS.spotsShownAt))}`,
+
   `CREATE TABLE IF NOT EXISTS attempts (
     id SERIAL PRIMARY KEY,
     ip TEXT NOT NULL,

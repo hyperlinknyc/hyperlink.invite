@@ -1,5 +1,5 @@
 import { q } from './db';
-import { WORLD_DEMO, WORLD_LIVE } from './defaults';
+import { DEFAULTS, WORLD_DEMO, WORLD_LIVE } from './defaults';
 import { activeTiers, type Tier } from './tiers';
 import { DEFAULT_SPLIT_PCT, DEFAULT_VENUE_FIRST_CENTS } from './tierMath';
 
@@ -27,6 +27,9 @@ export type Settings = {
   endsAt: string;
   capacity: number;
   demoCapacity: number;
+  /** Guests are told how many spots are left only at this many or fewer.
+   *  The total is shown regardless. At or over capacity: always shown. */
+  spotsShownAt: number;
   /** The organiser's percentage of what is left after Stripe and the
    *  venue's first cut. Admin arithmetic only. */
   splitPct: number;
@@ -56,7 +59,7 @@ export async function getSettings(): Promise<Settings> {
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
             s.ig_handle, s.ig_url, s.address, s.address_at,
             s.ticket_url, s.ticket_price, s.camera_price,
-            s.starts_at, s.ends_at, s.split_pct, s.venue_first,
+            s.starts_at, s.ends_at, s.split_pct, s.venue_first, s.spots_shown_at,
             (SELECT capacity FROM event_state WHERE id = $1) AS capacity,
             (SELECT capacity FROM event_state WHERE id = $2) AS demo_capacity
      FROM settings s WHERE s.id = 1`,
@@ -83,6 +86,7 @@ export async function getSettings(): Promise<Settings> {
     endsAt: String(r.ends_at ?? ''),
     capacity: Number(r.capacity ?? 0),
     demoCapacity: Number(r.demo_capacity ?? 0),
+    spotsShownAt: Number(r.spots_shown_at ?? DEFAULTS.spotsShownAt),
     splitPct: Number(r.split_pct ?? DEFAULT_SPLIT_PCT),
     venueFirst: Number(r.venue_first ?? DEFAULT_VENUE_FIRST_CENTS),
   };
@@ -191,6 +195,18 @@ export async function updateSettings(
       return { ok: false, error: 'venueFirst must be between 0 and 100000000 cents' };
     }
     await q(`UPDATE settings SET venue_first = $1 WHERE id = 1`, [n]);
+  }
+
+  // A whole number, and zero is allowed: it means the count is never said
+  // short of a full room. Blank is refused rather than read as zero, so
+  // clearing the field by accident cannot quietly hide the count for good.
+  if (patch.spotsShownAt !== undefined) {
+    const text = String(patch.spotsShownAt).trim();
+    const n = Number(text);
+    if (!text || !Number.isInteger(n) || n < 0 || n > 10000) {
+      return { ok: false, error: 'spotsShownAt must be a whole number from 0 to 10000' };
+    }
+    await q(`UPDATE settings SET spots_shown_at = $1 WHERE id = 1`, [n]);
   }
 
   for (const [key, world] of [

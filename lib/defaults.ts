@@ -31,6 +31,11 @@ export const DEFAULTS = {
   startsAt: '',
   endsAt: '',
   capacity: 40,
+  // Guests see how many spots are left only once this many or fewer remain.
+  // Early on, "194 OF 200 SPOTS LEFT" reads as an empty room; near the end,
+  // "18 LEFT" is what makes people send their invitations. The total is
+  // still shown either way. At or over capacity: always shown.
+  spotsShownAt: 25,
   // Small on purpose: lets you hit the "room is full" state in a few clicks.
   demoCapacity: 5,
 };

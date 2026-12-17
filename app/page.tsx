@@ -38,6 +38,7 @@ import {
   stepPlan,
   stepNumber,
   nodeRevealLines,
+  spotsLeftShown,
   ticketLines,
   addressLines,
   invitationLines,
@@ -1005,6 +1006,9 @@ export default function Home() {
     expiresIn?: number | null;
   }) {
     const above = Array.isArray(res.above) ? res.above : [];
+    // Null while the room is too empty for its numbers to help: the bar, the
+    // trace and the plan card then give the capacity alone.
+    const open = spotsLeftShown(res.spotsRemaining, settingsRef.current.spotsShownAt);
     setChainBar({
       above,
       more: !!res.more,
@@ -1013,7 +1017,7 @@ export default function Home() {
         typeof res.expiresIn === 'number' ? Date.now() + res.expiresIn * 1000 : null,
       // The final seat brings nobody.
       picks: res.spotsRemaining === 1 ? [] : Array.from({ length: INVITES_PER_GUEST }, () => null),
-      open: res.spotsRemaining,
+      open,
       capacity: res.capacity,
       lit: null,
     });
@@ -1026,7 +1030,7 @@ export default function Home() {
       nodeRevealLines(
         Array.isArray(res.lineage) ? res.lineage : [],
         Number(res.depth ?? 0),
-        Number(res.network ?? 0),
+        open === null ? null : Number(res.network ?? 0),
         { above, more: !!res.more }
       ),
       { advance: 'auto' }
@@ -1629,7 +1633,9 @@ export default function Home() {
         c && {
           ...c,
           deadline: null,
-          open: Number.isFinite(res.spotsRemaining) ? res.spotsRemaining : c.open,
+          open: Number.isFinite(res.spotsRemaining)
+            ? spotsLeftShown(res.spotsRemaining, settingsRef.current.spotsShownAt)
+            : c.open,
           capacity: Number.isFinite(res.capacity) ? res.capacity : c.capacity,
         }
       );

@@ -8,7 +8,10 @@
 //     one line (the warning on the next). Since then: the swipe is gone and
 //     those are real buttons again (same words), and the contact step
 //     asks for the Instagram handle as well as the address, so its line in
-//     the agenda names both. Everything else is checked
+//     the agenda names both. And the spots-left count is said only once it
+//     is low (SHOW LEFT in /admin), so the fixture guest — number 7 of 40,
+//     33 behind them — keeps their number but not the count behind it.
+//     Everything else is checked
 //     against tests/fixtures/copy-before.json, taken from the builders as
 //     they stood before the split.
 //  2. A card fits a phone. Cards are counted in rows at a 360px screen's
@@ -53,11 +56,16 @@ const ADDRESS_SWAPS: [string, string][] = [
 /** The contact step's agenda line, before → after: it asks for the handle too. */
 const EMAIL_STEP: [string, string] = ['LEAVE AN EMAIL', 'LEAVE YOUR EMAIL + INSTAGRAM'];
 
+/** The guest-number line, before → after, for the fixture's 33 left of 40:
+ *  over the default SHOW LEFT of 25, so the count behind them goes. */
+const QUIET_SEAT = /^(GUEST \d+ OF \d+) — \d+ SPOTS REMAIN BEHIND YOU$/;
+
 /** The old copy with exactly the agreed changes applied. */
 function agreed(old: string[], tickets: boolean): string[] {
   const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS]);
   const out = words(old)
     .filter((t) => !gone.has(t))
+    .map((t) => t.replace(QUIET_SEAT, '$1'))
     .map((t) => (t.endsWith(EMAIL_STEP[0]) ? t.slice(0, -EMAIL_STEP[0].length) + EMAIL_STEP[1] : t))
     .map((t) => {
       if (!tickets) return t;

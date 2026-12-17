@@ -42,6 +42,8 @@ export async function GET() {
       bar: settings.bar,
       igHandle: settings.igHandle,
       igUrl: settings.igUrl,
+      // The terminal says how many spots are left only at this many or fewer.
+      spotsShownAt: settings.spotsShownAt,
       // Only offer the calendar when there is a real datetime behind it.
       hasCalendar: Boolean(settings.startsAt && settings.endsAt),
       // Whether a ticket is part of the flow, and where it is bought when the

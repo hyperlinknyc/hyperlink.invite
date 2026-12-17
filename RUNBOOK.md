@@ -59,7 +59,8 @@ On a first visit, a bar just above the card shows the guest's chain:
   code really has left (72 hours from when it was sent; a seed never runs
   out). Once they're in, their number shows instead.
 - **Their two picks:** `YOUR PICK` until they name someone, then the name.
-- **Spots:** `n OF CAPACITY SPOTS LEFT`, the same numbers as the plan card.
+- **Spots:** `CAPACITY 200` while plenty are left, then `n OF 200 SPOTS
+  LEFT` once few are — see "What guests are told about spots" below.
 - **No colour until the reveal.** The bar stays white and grey, so it never
   gives the chain's colour away. When the mark turns to the chain's colour
   on the last cards, the whole bar turns with it.
@@ -92,6 +93,29 @@ invite screen. They will not know to unless you tell them.
   whoever loses is told the room sealed, not that their code was bad.
 - A guest who takes the final seat mints nothing and is told the chain ends
   with them.
+- **Don't lower capacity to make the room look fuller.** Reaching it seals the
+  room for real: every unused code dies, including ones already texted, and
+  raising it again does not bring them back. Use SHOW LEFT (below) instead.
+
+### What guests are told about spots
+
+"194 OF 200 SPOTS LEFT" tells an early guest the room is empty. So guests
+are told how many are left only once that number is small — at or under
+**SHOW LEFT** in `/admin` → EVENT SETTINGS (25 to start). Its note says
+whether guests see it right now.
+
+- **While it's hidden:** the chain bar says `CAPACITY 200`, the plan card
+  `CAPACITY: 200` without `SPOTS OPEN`, the trace card drops its
+  `NETWORK … NODES ACTIVE` line, and a guest's own line is `GUEST 06 OF 200`
+  without the count behind them.
+- **Once it's showing:** all of those give the real numbers, the same as
+  before. The total (200) is shown either way, and so are the texts and the
+  link preview ("200 people").
+- Set it to the capacity or more to always show the count; 0 never shows it.
+- It only changes what is shown. The real capacity, and when the room seals,
+  are untouched.
+- The demo world uses the same number. With DEMO CAP at 5 the count always
+  shows there; raise DEMO CAP above SHOW LEFT to see the hidden version.
 
 ## Announcing the address
 
