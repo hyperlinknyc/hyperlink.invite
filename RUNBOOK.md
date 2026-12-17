@@ -59,8 +59,8 @@ On a first visit, a bar just above the card shows the guest's chain:
   code really has left (72 hours from when it was sent; a seed never runs
   out). Once they're in, their number shows instead.
 - **Their two picks:** `YOUR PICK` until they name someone, then the name.
-- **Spots:** `CAPACITY 200` while plenty are left, then `n OF 200 SPOTS
-  LEFT` once few are — see "What guests are told about spots" below.
+- **Spots:** nothing while plenty are left, then `n SPOTS LEFT` once few
+  are. Never the capacity — see "What guests are told about spots" below.
 - **No colour until the reveal.** The bar stays white and grey, so it never
   gives the chain's colour away. When the mark turns to the chain's colour
   on the last cards, the whole bar turns with it.
@@ -99,18 +99,22 @@ invite screen. They will not know to unless you tell them.
 
 ### What guests are told about spots
 
-"194 OF 200 SPOTS LEFT" tells an early guest the room is empty. So guests
-are told how many are left only once that number is small — at or under
-**SHOW LEFT** in `/admin` → EVENT SETTINGS (25 to start). Its note says
-whether guests see it right now.
+"194 OF 200 SPOTS LEFT" tells an early guest the room is empty, and so does
+"GUEST 06 OF 200" — it's the same subtraction. So:
 
-- **While it's hidden:** the chain bar says `CAPACITY 200`, the plan card
-  `CAPACITY: 200` without `SPOTS OPEN`, the trace card drops its
-  `NETWORK … NODES ACTIVE` line, and a guest's own line is `GUEST 06 OF 200`
-  without the count behind them.
-- **Once it's showing:** all of those give the real numbers, the same as
-  before. The total (200) is shown either way, and so are the texts and the
-  link preview ("200 people").
+- **Guests are never shown the capacity.** Not on any card, not on the chain
+  bar, not in the invite text ("it's a party — one room in east
+  williamsburg."), not on the link preview (the neighbourhood alone). Only
+  `/admin` shows it.
+- **How many are left is said only once it's small** — at or under
+  **SHOW LEFT** in `/admin` → EVENT SETTINGS (25 to start). Its note says
+  whether guests see it right now.
+- **While it's hidden:** the chain bar says only `YOUR CHAIN`, the plan card
+  has no spots line, the trace card drops its `NETWORK … NODES ACTIVE` line,
+  and a guest's own line is just `GUEST 06`.
+- **Once it's showing:** `18 SPOTS LEFT` on the bar, `SPOTS OPEN: 18` on the
+  plan card, the node count is back, and `GUEST 180 — 20 SPOTS REMAIN BEHIND
+  YOU`. Still no capacity.
 - Set it to the capacity or more to always show the count; 0 never shows it.
 - It only changes what is shown. The real capacity, and when the room seals,
   are untouched.

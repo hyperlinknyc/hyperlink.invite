@@ -39,12 +39,9 @@ export async function POST(req: Request) {
 
   const origin = new URL(req.url).origin;
   const fromHost = info.depth === 0;
-  // The neighbourhood and headcount set in admin, not the first-run seed
-  // values. A demo code quotes the demo room's size, not the real party's.
-  const settings = await getSettings();
-  const hood = settings.hood;
-  const capacity =
-    info.world === WORLD_DEMO ? settings.demoCapacity : settings.capacity;
+  // The neighbourhood set in admin, not the first-run seed value. No
+  // headcount: guests are never told the capacity.
+  const hood = (await getSettings()).hood;
 
   // ── share-sheet path ────────────────────────────────────────────────
   if (body.name !== undefined) {
@@ -57,7 +54,7 @@ export async function POST(req: Request) {
 
     // The name never goes into the message body — it is the challenge that
     // opens the invite. It comes back only so the UI can say who it is for.
-    const message = buildInviteMessage({ code, origin, fromHost, hood, capacity });
+    const message = buildInviteMessage({ code, origin, fromHost, hood });
     return NextResponse.json({
       result: 'named',
       alreadyNamed: claim.alreadyNamed,
@@ -74,7 +71,7 @@ export async function POST(req: Request) {
   const claim = await claimInvite(code, phone.e164, '');
   if (!claim.ok) return NextResponse.json({ result: 'invalid' });
 
-  const message = buildInviteMessage({ code, origin, fromHost, hood, capacity });
+  const message = buildInviteMessage({ code, origin, fromHost, hood });
 
   if (claim.alreadySent) {
     return NextResponse.json({

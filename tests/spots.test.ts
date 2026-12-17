@@ -1,11 +1,13 @@
-// The spots-left count, said only once it is low.
+// What guests are told about the size of the room.
 //
-// "194 OF 200 SPOTS LEFT" told an early guest the room was empty. Now every
-// place a guest could read how many are left (or how many are in) asks
-// spotsLeftShown first, and says it only at SHOW LEFT (/admin) or fewer. The
-// capacity itself is still said wherever it was: a room for 200 sells. This
-// is display only — the real capacity, the accept gate and the sealed room
-// are untouched, and nothing here may change them.
+// "194 OF 200 SPOTS LEFT" told an early guest the room was empty. So:
+//  - the capacity is never shown to a guest — not on a card, not on the
+//    chain bar, not in the invite text, not on the link preview. Next to a
+//    seat number it does the subtraction for them ("GUEST 06 OF 200");
+//  - the spots-left count (and how many are in) is said only at SHOW LEFT
+//    (/admin) or fewer, through spotsLeftShown.
+// This is display only — the real capacity, the accept gate and the sealed
+// room are untouched, and nothing here may change them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -14,6 +16,7 @@ import { lineText } from '../components/lines';
 import { DEFAULTS } from '../lib/defaults';
 import { getSettings, updateSettings } from '../lib/settings';
 import { worldState } from '../lib/invites';
+import { buildInviteMessage } from '../lib/sms';
 import { GET as statusRoute } from '../app/api/status/route';
 import { SETTINGS, session } from './fixtures/scenarios';
 import { reset } from './helpers';
@@ -28,40 +31,42 @@ test('the count is said at the threshold or under it, and not above', () => {
   assert.equal(DEFAULTS.spotsShownAt, 25);
   assert.equal(C.spotsLeftShown(26, undefined), null);
   assert.equal(C.spotsLeftShown(25, undefined), 25);
-  // At or over the capacity: always said, as before this setting existed.
+  // At or over the capacity: always said.
   assert.equal(C.spotsLeftShown(194, 200), 194);
   // Zero: never, short of a full room.
   assert.equal(C.spotsLeftShown(1, 0), null);
 });
 
-test('the plan card keeps the capacity and drops SPOTS OPEN while it is high', () => {
+test('the plan card never gives the capacity, and SPOTS OPEN only once few are left', () => {
   const s = { ...SETTINGS.off, spotsShownAt: 25 };
-  assert.ok(text(C.planLines(194, 200, s)).includes('CAPACITY: 200'));
-  assert.ok(!text(C.planLines(194, 200, s)).some((t) => t.includes('SPOTS OPEN')));
-  assert.ok(text(C.planLines(25, 200, s)).includes('CAPACITY: 200 // SPOTS OPEN: 25'));
+  const early = text(C.planLines(194, s));
+  assert.ok(!early.some((t) => /CAPACITY|SPOTS|200|194/.test(t)), early.join('\n'));
+  assert.ok(early.some((t) => t.startsWith('COVER:')));
+  assert.ok(text(C.planLines(25, s)).includes('SPOTS OPEN: 25'));
+  assert.ok(!text(C.planLines(25, s)).some((t) => t.includes('CAPACITY')));
   // The final-seat agenda still keys off the real count, shown or not:
-  // only the capacity line differs between the two.
-  const noCount = (ls: string[]) => ls.filter((t) => !t.startsWith('CAPACITY:'));
-  const hidden = text(C.planLines(1, 200, { ...s, spotsShownAt: 0 }));
-  const shown = text(C.planLines(1, 200, s));
-  assert.ok(hidden.includes('CAPACITY: 200'));
-  assert.ok(shown.includes('CAPACITY: 200 // SPOTS OPEN: 1'));
+  // only the SPOTS OPEN line differs between the two.
+  const noCount = (ls: string[]) => ls.filter((t) => !t.startsWith('SPOTS OPEN:'));
+  const hidden = text(C.planLines(1, { ...s, spotsShownAt: 0 }));
+  const shown = text(C.planLines(1, s));
+  assert.ok(shown.includes('SPOTS OPEN: 1'));
   assert.deepEqual(noCount(hidden), noCount(shown));
-  assert.notDeepEqual(noCount(hidden), noCount(text(C.planLines(2, 200, s))));
+  assert.notDeepEqual(noCount(hidden), noCount(text(C.planLines(2, s))));
 });
 
-test('a guest keeps their number; the count behind them waits until it is few', () => {
-  const early = session({ seat: 6, position: 6, capacity: 200, settings: { ...SETTINGS.off, spotsShownAt: 25 } });
-  const lines = C.payoffLines(early).map(lineText);
-  assert.ok(lines.includes('GUEST 06 OF 200'), lines.join('\n'));
-  assert.ok(!lines.some((t) => t.includes('REMAIN BEHIND')));
+test('a guest keeps their number, never out of the capacity', () => {
+  const at = (seat: number, settings: C.Settings = { ...SETTINGS.off, spotsShownAt: 25 }) =>
+    session({ seat, position: seat, capacity: 200, settings });
+  const early = C.payoffLines(at(6)).map(lineText);
+  assert.ok(early.includes('GUEST 06'), early.join('\n'));
+  assert.ok(!early.some((t) => /200|194|REMAIN BEHIND/.test(t)));
 
-  const late = session({ seat: 180, position: 180, capacity: 200, settings: { ...SETTINGS.off, spotsShownAt: 25 } });
-  assert.ok(C.payoffLines(late).map(lineText).includes('GUEST 180 OF 200 — 20 SPOTS REMAIN BEHIND YOU'));
+  const late = C.payoffLines(at(180)).map(lineText);
+  assert.ok(late.includes('GUEST 180 — 20 SPOTS REMAIN BEHIND YOU'), late.join('\n'));
+  assert.ok(!late.some((t) => t.includes('200')));
 
   // A session saved before the setting existed falls back to the default.
-  const old = session({ seat: 6, position: 6, capacity: 200, settings: SETTINGS.off });
-  assert.ok(C.payoffLines(old, true).map(lineText).includes('GUEST 06 OF 200'));
+  assert.ok(C.payoffLines(at(6, SETTINGS.off), true).map(lineText).includes('GUEST 06'));
 });
 
 test('the trace leaves out the node count while the room is still mostly empty', () => {
@@ -72,12 +77,28 @@ test('the trace leaves out the node count while the room is still mostly empty',
   assert.ok(shown.includes('  NETWORK      175 NODES ACTIVE'));
 });
 
-test('a screen reader hears the capacity alone while the count is hidden', () => {
-  const bar = { above: [{ name: 'RYAN' }], more: false, you: null, picks: [null, null], open: null, capacity: 200 };
+test('a screen reader hears no room size while the count is hidden', () => {
+  const bar = { above: [{ name: 'RYAN' }], more: false, you: null, picks: [null, null], open: null };
+  assert.equal(C.chainBarLabel(bar, null), 'Your chain: Ryan, you, your pick, your pick.');
   assert.equal(
-    C.chainBarLabel(bar, null),
-    'Your chain: Ryan, you, your pick, your pick. Capacity 200.'
+    C.chainBarLabel({ ...bar, open: 18 }, null),
+    'Your chain: Ryan, you, your pick, your pick. 18 spots left.'
   );
+});
+
+test('the invite text names the neighbourhood and no headcount', () => {
+  for (const fromHost of [true, false]) {
+    const msg = buildInviteMessage({
+      code: 'ABC123',
+      origin: 'https://x.test',
+      fromHost,
+      hood: 'EAST WILLIAMSBURG, BROOKLYN',
+    });
+    assert.match(msg, /one room in east williamsburg, brooklyn\./);
+    assert.doesNotMatch(msg, /people,|\b\d+ people\b|capacity/i);
+    // The link is still the last line: iOS drops the preview otherwise.
+    assert.ok(msg.trimEnd().endsWith('https://x.test/?c=ABC123'));
+  }
 });
 
 // ── the setting ──────────────────────────────────────────────────────────
@@ -106,10 +127,9 @@ test('the boot payload carries the threshold, and the real capacity is untouched
   assert.ok((await updateSettings({ spotsShownAt: 25 })).ok);
   const body = await (await statusRoute()).json();
   assert.equal(body.settings.spotsShownAt, 25);
-  assert.equal(body.capacity, 200);
-  assert.equal(body.spotsRemaining, 200);
   // The setting is display only: the accept gate still reads the real cap.
   const state = await worldState();
   assert.equal(state.capacity, 200);
+  assert.equal(state.remaining, 200);
   assert.equal(state.full, false);
 });

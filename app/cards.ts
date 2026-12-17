@@ -118,9 +118,10 @@ export type Session = {
  * "194 OF 200 SPOTS LEFT" tells a guest the room is empty; "18 SPOTS LEFT"
  * tells them to stop sitting on their invitations. So every place a guest
  * would see the count asks here first, and says it only once it is at or
- * under SHOW LEFT in /admin. The total stays wherever it was said — a room
- * for 200 is a selling point. Missing (an outage, an old saved session), the
- * seed default applies. At or over the capacity, it is always said.
+ * under SHOW LEFT in /admin. The capacity itself is never shown to a guest
+ * at all: next to a seat number it does the same subtraction ("GUEST 06 OF
+ * 200" is 194 left). Missing (an outage, an old saved session), the seed
+ * default applies. At or over the capacity, it is always said.
  */
 export function spotsLeftShown(left: number, showAt: number | undefined): number | null {
   const at = typeof showAt === 'number' && Number.isFinite(showAt) ? showAt : DEFAULTS.spotsShownAt;
@@ -457,7 +458,6 @@ export function chainBarLabel(b: {
   you: number | null;
   picks: (string | null)[];
   open: number | null;
-  capacity: number;
 }, secondsLeft: number | null): string {
   const cap = (n: string) => n.charAt(0) + n.slice(1).toLowerCase();
   const parts = [
@@ -470,8 +470,8 @@ export function chainBarLabel(b: {
     secondsLeft === null
       ? ''
       : ` Your invite expires in about ${Math.max(1, Math.round(secondsLeft / 3600))} hours.`;
-  const room = b.open === null ? `Capacity ${b.capacity}.` : `${b.open} of ${b.capacity} spots left.`;
-  return `Your chain: ${parts.join(', ')}. ${room}${left}`;
+  const room = b.open === null ? '' : ` ${b.open} spots left.`;
+  return `Your chain: ${parts.join(', ')}.${room}${left}`;
 }
 
 /**
@@ -660,11 +660,11 @@ export function invitationLines(
 }
 
 /** Card 4: the door terms, then what the next minute holds. */
-export function planLines(spotsRemaining: number, capacity: number, s: Settings): Line[] {
+export function planLines(spotsRemaining: number, s: Settings): Line[] {
   const open = spotsLeftShown(spotsRemaining, s.spotsShownAt);
   return [
     L(`COVER: ${s.cover || FALLBACK.cover} // BAR: ${s.bar || FALLBACK.bar}`, 'dim'),
-    L(`CAPACITY: ${capacity}${open === null ? '' : ` // SPOTS OPEN: ${open}`}`, 'dim'),
+    ...(open === null ? [] : [L(`SPOTS OPEN: ${open}`, 'dim')]),
     L('DJ + ADDRESS: REVEALED ON INSTAGRAM', 'dim'),
     BLANK,
     ...agendaLines(spotsRemaining === 1, !!s.tickets),
@@ -1086,13 +1086,14 @@ export function payoffLines(s: Session, restored = false): Line[] {
   // Occupancy, not the chain position. `position` never reuses a number, so
   // once anyone is removed it runs ahead of how full the room actually is —
   // showing it would read as "GUEST 45 OF 40".
-  // Their guest number stays: being early reads as being in on something.
-  // How many are left behind them is said only once it is few.
+  // Their guest number stays, but never "OF" the capacity: alone, being
+  // early reads as being in on something; out of 200, it reads as an empty
+  // room. How many are left behind them is said only once it is few.
   const taken = s.seat ?? s.position;
   const behind = spotsLeftShown(Math.max(0, s.capacity - taken), s.settings?.spotsShownAt);
   const seat: Line[] = [
     L(
-      `GUEST ${String(taken).padStart(2, '0')} OF ${s.capacity}` +
+      `GUEST ${String(taken).padStart(2, '0')}` +
         (behind === null ? '' : ` — ${behind} SPOTS REMAIN BEHIND YOU`)
     ),
     BLANK,

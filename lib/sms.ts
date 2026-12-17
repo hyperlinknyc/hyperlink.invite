@@ -47,11 +47,9 @@ export function buildInviteMessage(opts: {
   fromHost?: boolean;
   /** Live settings if you have them; falls back to the seed values. */
   hood?: string;
-  capacity?: number;
 }): string {
   const link = `${opts.origin}/?c=${opts.code}`;
   const hood = (opts.hood ?? DEFAULTS.hood).toLowerCase();
-  const cap = opts.capacity ?? DEFAULTS.capacity;
 
   /*
    * The bareness here used to be the whole point — no date, no neighbourhood,
@@ -72,8 +70,12 @@ export function buildInviteMessage(opts: {
    * like them the whole way down: one voice, not a friend's line followed by a
    * press release followed by a disclaimer.
    *
-   * So it names the category once ("a party"), gives scale and neighbourhood,
-   * and stops. The date and the address are still the payoff for opening it.
+   * So it names the category once ("a party"), names the neighbourhood, and
+   * stops. The date and the address are still the payoff for opening it.
+   *
+   * No headcount. It used to say "200 people", but guests are never told the
+   * capacity: next to the seat number the terminal shows them, it does the
+   * subtraction for them and an early room reads as an empty one.
    */
   const lead = opts.passphrase
     ? [`"${opts.passphrase}"`, ``, `whoever that means to you put you on a list.`]
@@ -107,8 +109,8 @@ export function buildInviteMessage(opts: {
     // The host's lead already said "party" — naming it twice reads clumsy.
     // Only the guest and passphrase leads need the category stated.
     opts.fromHost
-      ? `${cap} people, one room in ${hood}.`
-      : `it's a party — ${cap} people, one room in ${hood}.`,
+      ? `one room in ${hood}.`
+      : `it's a party — one room in ${hood}.`,
     `everyone there was brought by someone.`,
     ``,
     `one code, one use. this one's yours.`,
