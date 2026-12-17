@@ -81,13 +81,14 @@ const TRACE_MS = 1200;
 const CHAIN_AUTO_MS = 2600;
 /**
  * How long the handle prompt sits empty before NO ACCOUNT? appears under it.
- * Long enough to read the two lines under the ask (four or five seconds)
- * and start typing, so someone with an account is typing before this and
- * never sees it; someone without one is the person still staring at the
- * prompt. Typing takes it away and starts the wait over, and so does a
- * refused handle.
+ * Someone with an account is usually typing by then and never sees it;
+ * someone without one is the person still staring at the prompt. It is
+ * about as long as the two lines under the ask take to read, so a slow
+ * reader may see it come up as they start — but their first keystroke
+ * takes it away again. Emptying the input or a refused handle starts the
+ * wait over.
  */
-const NO_ACCOUNT_AFTER_MS = 8_000;
+const NO_ACCOUNT_AFTER_MS = 5_000;
 /** On the colour card's button: there is one more card, and it matters. */
 const LAST_STEP_LABEL = 'TO THE LAST STEP';
 
