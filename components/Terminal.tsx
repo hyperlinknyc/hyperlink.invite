@@ -74,7 +74,7 @@ function ChainBarView({ bar }: { bar: ChainBar }) {
     >
       <div className="cb-meta" aria-hidden="true">
         <span>YOUR CHAIN</span>
-        <span>{`${bar.open} OF ${bar.capacity} SPOTS LEFT`}</span>
+        {bar.open !== null && <span>{`${bar.open} OF ${bar.capacity} SPOTS LEFT`}</span>}
       </div>
       <div className="cb-row" aria-hidden="true">
         {nodes.map((n) => (

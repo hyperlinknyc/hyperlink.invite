@@ -20,7 +20,7 @@ import { getSettings } from '@/lib/settings';
    back to PGlite when DATABASE_URL is unset, which will not bundle for edge.
    force-dynamic because the card has to follow the admin console — a cached
    build-time render is exactly how it came to be advertising the wrong
-   neighbourhood and the wrong capacity. */
+   neighbourhood. */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -39,16 +39,17 @@ export default async function Image() {
      a stale card still beats a missing one, because with no og:image iMessage
      renders a bare grey rectangle. */
   let hood = DEFAULTS.hood;
-  let capacity: number = DEFAULTS.capacity;
   try {
     const s = await getSettings();
     if (s.hood) hood = s.hood;
-    if (s.capacity > 0) capacity = s.capacity;
   } catch {
-    // Keep the seed values.
+    // Keep the seed value.
   }
 
-  const detail = `${hood.toUpperCase()} · ${capacity} PEOPLE`;
+  /* No headcount: the capacity is only ever shown beside a low spots-left
+     count (see spotsLeftShown in app/cards.ts), and this card is fetched
+     whenever. The neighbourhood alone. */
+  const detail = hood.toUpperCase();
   /* The hood is free text in the admin console, so it can be anything from
      "BUSHWICK" to "BUSHWICK, BROOKLYN (NEAR THE MORGAN L)". Step the type
      down rather than let a long one run off the 1200px card. */

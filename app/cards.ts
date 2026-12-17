@@ -37,6 +37,9 @@ export type Settings = {
   /** True when guest mail is configured, which changes what the closing
    *  screen is allowed to claim about missing the story. */
   guestMail?: boolean;
+  /** Spots left are said only at this many or fewer — see spotsLeftShown.
+   *  Optional: a session saved before it existed lacks it. */
+  spotsShownAt?: number;
 };
 
 export const FALLBACK: Settings = {
@@ -108,6 +111,23 @@ export type Session = {
    *  pay for a seat they have already paid for. */
   ticketPaid?: boolean;
 };
+
+/**
+ * The spots left, or null while there are too many for the number to help.
+ *
+ * "194 OF 200 SPOTS LEFT" tells a guest the room is empty; "18 SPOTS LEFT"
+ * tells them to stop sitting on their invitations. So every place a guest
+ * would see the count asks here first, and says it only once it is at or
+ * under SHOW LEFT in /admin. The capacity rides with the count and never
+ * goes without it: early, next to a seat number, it does the subtraction
+ * ("GUEST 06 OF 200" is 194 left); late, "18 OF 200" says the room is
+ * nearly full. Missing (an outage, an old saved session), the seed default
+ * applies. At or over the capacity, it is always said.
+ */
+export function spotsLeftShown(left: number, showAt: number | undefined): number | null {
+  const at = typeof showAt === 'number' && Number.isFinite(showAt) ? showAt : DEFAULTS.spotsShownAt;
+  return left <= at ? left : null;
+}
 
 export const reducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -438,7 +458,7 @@ export function chainBarLabel(b: {
   more: boolean;
   you: number | null;
   picks: (string | null)[];
-  open: number;
+  open: number | null;
   capacity: number;
 }, secondsLeft: number | null): string {
   const cap = (n: string) => n.charAt(0) + n.slice(1).toLowerCase();
@@ -452,7 +472,8 @@ export function chainBarLabel(b: {
     secondsLeft === null
       ? ''
       : ` Your invite expires in about ${Math.max(1, Math.round(secondsLeft / 3600))} hours.`;
-  return `Your chain: ${parts.join(', ')}. ${b.open} of ${b.capacity} spots left.${left}`;
+  const room = b.open === null ? '' : ` ${b.open} of ${b.capacity} spots left.`;
+  return `Your chain: ${parts.join(', ')}.${room}${left}`;
 }
 
 /**
@@ -468,7 +489,9 @@ export function chainBarLabel(b: {
 export function nodeRevealLines(
   lineage: number[],
   depth: number,
-  network: number,
+  /** How many are in. Null while the room is too empty for the number to
+   *  help (see spotsLeftShown), and the line is left out. */
+  network: number | null,
   /** The people above by first name, when the node sent them: the chain is
    *  drawn with names, which mean something, rather than seat numbers. */
   names?: { above: { name: string }[]; more: boolean }
@@ -487,7 +510,7 @@ export function nodeRevealLines(
     BLANK,
     L('  NODE         ASSIGNED ON ACCEPT', 'dim'),
     L(`  DEPTH        ${hops(depth)}`, 'dim'),
-    L(`  NETWORK      ${network} NODES ACTIVE`, 'dim'),
+    ...(network === null ? [] : [L(`  NETWORK      ${network} NODES ACTIVE`, 'dim')]),
     BLANK,
     L('> FIND THE OTHERS.'),
   ];
@@ -640,9 +663,10 @@ export function invitationLines(
 
 /** Card 4: the door terms, then what the next minute holds. */
 export function planLines(spotsRemaining: number, capacity: number, s: Settings): Line[] {
+  const open = spotsLeftShown(spotsRemaining, s.spotsShownAt);
   return [
     L(`COVER: ${s.cover || FALLBACK.cover} // BAR: ${s.bar || FALLBACK.bar}`, 'dim'),
-    L(`CAPACITY: ${capacity} // SPOTS OPEN: ${spotsRemaining}`, 'dim'),
+    ...(open === null ? [] : [L(`CAPACITY: ${capacity} // SPOTS OPEN: ${open}`, 'dim')]),
     L('DJ + ADDRESS: REVEALED ON INSTAGRAM', 'dim'),
     BLANK,
     ...agendaLines(spotsRemaining === 1, !!s.tickets),
@@ -1064,11 +1088,15 @@ export function payoffLines(s: Session, restored = false): Line[] {
   // Occupancy, not the chain position. `position` never reuses a number, so
   // once anyone is removed it runs ahead of how full the room actually is —
   // showing it would read as "GUEST 45 OF 40".
+  // Their guest number always; "OF" the capacity only once few are left
+  // behind them. Alone, being early reads as being in on something; out of
+  // 200, it reads as an empty room — until it reads as a full one.
   const taken = s.seat ?? s.position;
+  const behind = spotsLeftShown(Math.max(0, s.capacity - taken), s.settings?.spotsShownAt);
   const seat: Line[] = [
     L(
-      `GUEST ${String(taken).padStart(2, '0')} OF ${s.capacity} — ` +
-        `${Math.max(0, s.capacity - taken)} SPOTS REMAIN BEHIND YOU`
+      `GUEST ${String(taken).padStart(2, '0')}` +
+        (behind === null ? '' : ` OF ${s.capacity} — ${behind} SPOTS REMAIN BEHIND YOU`)
     ),
     BLANK,
   ];

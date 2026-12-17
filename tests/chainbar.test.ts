@@ -144,15 +144,15 @@ test('a screen reader hears the chain once, without the ticking', () => {
     more: true,
     you: null,
     picks: ['MAYA', null],
-    open: 194,
+    open: 18,
     capacity: 200,
   };
   assert.equal(
     C.chainBarLabel(bar, 69 * 3600 + 50 * 60),
-    'Your chain: others before, Ryan, Kera, you, Maya, your pick. 194 of 200 spots left. Your invite expires in about 70 hours.'
+    'Your chain: others before, Ryan, Kera, you, Maya, your pick. 18 of 200 spots left. Your invite expires in about 70 hours.'
   );
   assert.equal(
     C.chainBarLabel({ ...bar, you: 6, more: false }, null),
-    'Your chain: Ryan, Kera, you, number 6, Maya, your pick. 194 of 200 spots left.'
+    'Your chain: Ryan, Kera, you, number 6, Maya, your pick. 18 of 200 spots left.'
   );
 });
