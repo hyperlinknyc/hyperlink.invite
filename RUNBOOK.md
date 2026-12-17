@@ -171,8 +171,9 @@ THIS LETS YOU IN."), and there is no visible way past it at the start.
   then and never sees it. Typing something like `none`, `n/a` or
   `i don't have one` gets the same card straight away — they've said so.
 - That card leads with what they lose (the DJ reveal, the photos, everything
-  posted), then tells them a private account takes a minute and never needs
-  a post. The one lit button is `[ ADD MY HANDLE ]`. Going without is a grey
+  posted), then says any account works, even a private one — for the guest
+  who has one but would rather not give it. It never suggests making one.
+  The one lit button is `[ ADD MY HANDLE ]`. Going without is a grey
   `CONTINUE WITHOUT` under one dim line saying their link still gets the
   address 48 hours before.
 - It stays honest on purpose. Tell people there's no way in without an

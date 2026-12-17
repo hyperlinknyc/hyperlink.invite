@@ -431,7 +431,9 @@ test('the no-account card leads with the loss and lights only ADD MY HANDLE', ()
   const ls = C.noInstagramLines(s);
   const t = text(ls);
   assert.equal(t[0], 'WITHOUT INSTAGRAM YOU MISS THE DJ');
-  assert.ok(t.includes('NO ACCOUNT? A PRIVATE ONE TAKES A'));
+  assert.ok(t.includes('ANY ACCOUNT WORKS, EVEN A PRIVATE ONE.'));
+  // It never suggests making one.
+  assert.ok(!t.some((l) => /TAKES A|MAKE|CREATE|SIGN UP/.test(l)), 'no nudge to open an account');
   // One lit button, and it is the handle. Going without is a quiet link.
   assert.deepEqual(acts(ls), { 'no-ig-back': 'cta', 'no-ig-confirm': 'quiet' });
   const at = (a: string) => ls.findIndex((l) => l.spans.some((sp) => sp.act === a));

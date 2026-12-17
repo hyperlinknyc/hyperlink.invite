@@ -332,9 +332,9 @@ function linkHomes(cfg: Settings): Line[] {
  * The card behind NO ACCOUNT?, built to bring them back to the handle:
  *
  *   1. The loss first. What only followers get, said before anything else.
- *   2. The barrier taken away. Most people without an account just don't
- *      want one in public; a private one with nothing posted is enough,
- *      and takes a minute.
+ *   2. The hesitation answered. Some who tap this have an account and
+ *      would rather not give it — a private or second one. Any account
+ *      works. It never suggests making one.
  *   3. One lit button, and it is ADD MY HANDLE.
  *   4. Going without last, in grey under it: one honest line on how the
  *      address still reaches them, and a quiet link rather than a button.
@@ -348,8 +348,7 @@ export function noInstagramLines(_cfg?: Settings): Line[] {
     L('WITHOUT INSTAGRAM YOU MISS THE DJ'),
     L('REVEAL, THE PHOTOS AND ALL WE POST.'),
     BLANK,
-    L('NO ACCOUNT? A PRIVATE ONE TAKES A'),
-    L('MINUTE, AND YOU NEVER HAVE TO POST.'),
+    L('ANY ACCOUNT WORKS, EVEN A PRIVATE ONE.'),
     BLANK,
     { spans: [{ t: '[ ADD MY HANDLE ]', act: 'no-ig-back', cls: 'cta' }] },
     BLANK,
