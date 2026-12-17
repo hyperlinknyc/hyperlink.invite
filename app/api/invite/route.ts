@@ -40,7 +40,8 @@ export async function POST(req: Request) {
   const origin = new URL(req.url).origin;
   const fromHost = info.depth === 0;
   // The neighbourhood set in admin, not the first-run seed value. No
-  // headcount: guests are never told the capacity.
+  // headcount: the terminal shows the capacity only beside a low spots-left
+  // count, and a text sent early is read for days.
   const hood = (await getSettings()).hood;
 
   // ── share-sheet path ────────────────────────────────────────────────

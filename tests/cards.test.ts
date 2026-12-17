@@ -8,11 +8,10 @@
 //     one line (the warning on the next). Since then: the swipe is gone and
 //     those are real buttons again (same words), and the contact step
 //     asks for the Instagram handle as well as the address, so its line in
-//     the agenda names both. And guests are never shown the capacity, and
-//     the spots-left count only once it is low (SHOW LEFT in /admin): the
-//     plan card loses CAPACITY: 40, and the fixture guest — number 7 of 40,
-//     33 behind them — keeps their number but not the rest of the line.
-//     Everything else is checked
+//     the agenda names both. And the spots-left count, with the capacity
+//     beside it, is said only once it is low (SHOW LEFT in /admin): the
+//     fixture guest — number 7 of 40, 33 behind them — keeps their number
+//     but not the rest of the line. Everything else is checked
 //     against tests/fixtures/copy-before.json, taken from the builders as
 //     they stood before the split.
 //  2. A card fits a phone. Cards are counted in rows at a 360px screen's
@@ -58,19 +57,16 @@ const ADDRESS_SWAPS: [string, string][] = [
 const EMAIL_STEP: [string, string] = ['LEAVE AN EMAIL', 'LEAVE YOUR EMAIL + INSTAGRAM'];
 
 /** The guest-number line, before → after, for the fixture's 33 left of 40:
- *  never OF the capacity, and 33 is over the default SHOW LEFT of 25, so the
- *  count behind them goes too. */
+ *  over the default SHOW LEFT of 25, so the count behind them goes, and the
+ *  capacity with it. (The plan card's 12 and 1 left are under it: unchanged.) */
 const QUIET_SEAT = /^(GUEST \d+) OF \d+ — \d+ SPOTS REMAIN BEHIND YOU$/;
-/** The plan card's room line, before → after: the capacity goes. The
- *  fixtures' 12 and 1 left are under SHOW LEFT, so the count stays. */
-const NO_CAPACITY = /^CAPACITY: \d+ \/\/ (SPOTS OPEN: \d+)$/;
 
 /** The old copy with exactly the agreed changes applied. */
 function agreed(old: string[], tickets: boolean): string[] {
   const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS]);
   const out = words(old)
     .filter((t) => !gone.has(t))
-    .map((t) => t.replace(QUIET_SEAT, '$1').replace(NO_CAPACITY, '$1'))
+    .map((t) => t.replace(QUIET_SEAT, '$1'))
     .map((t) => (t.endsWith(EMAIL_STEP[0]) ? t.slice(0, -EMAIL_STEP[0].length) + EMAIL_STEP[1] : t))
     .map((t) => {
       if (!tickets) return t;
@@ -110,7 +106,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
           assert.ok(old, 'fixture present');
           const now = [
             ...C.invitationLines(s, named),
-            ...C.planLines(spots, s),
+            ...C.planLines(spots, 40, s),
             ...C.rules12Lines(),
             ...C.rules34Lines(),
             ...C.acceptLines(),
@@ -234,7 +230,7 @@ const CARDS: [string, Line[], number][] = [
   ['invitation', C.invitationLines(s, null), BUDGET],
   ['invitation, named', C.invitationLines(s, 'Jo'), BUDGET],
   ['invitation, named and sent by', C.invitationLines(s, 'Jo', 'ALEXANDRIA'), BUDGET],
-  ['plan', C.planLines(12, s), BUDGET],
+  ['plan', C.planLines(12, 40, s), BUDGET],
   ['rules 1–2', C.rules12Lines(), BUDGET],
   ['rules 3–4', C.rules34Lines(), BUDGET],
   ['accept', C.acceptLines(), BUDGET],

@@ -1,11 +1,13 @@
 // What guests are told about the size of the room.
 //
 // "194 OF 200 SPOTS LEFT" told an early guest the room was empty. So:
-//  - the capacity is never shown to a guest — not on a card, not on the
-//    chain bar, not in the invite text, not on the link preview. Next to a
-//    seat number it does the subtraction for them ("GUEST 06 OF 200");
 //  - the spots-left count (and how many are in) is said only at SHOW LEFT
-//    (/admin) or fewer, through spotsLeftShown.
+//    (/admin) or fewer, through spotsLeftShown;
+//  - the capacity is shown only beside that count, never alone. Early, next
+//    to a seat number, it does the subtraction ("GUEST 06 OF 200"); late,
+//    "18 OF 200" says the room is nearly full;
+//  - the invite text and the link preview carry no headcount at all: a text
+//    sent early is read for days.
 // This is display only — the real capacity, the accept gate and the sealed
 // room are untouched, and nothing here may change them.
 import { test } from 'node:test';
@@ -37,24 +39,23 @@ test('the count is said at the threshold or under it, and not above', () => {
   assert.equal(C.spotsLeftShown(1, 0), null);
 });
 
-test('the plan card never gives the capacity, and SPOTS OPEN only once few are left', () => {
+test('the plan card gives capacity and spots together, and only once few are left', () => {
   const s = { ...SETTINGS.off, spotsShownAt: 25 };
-  const early = text(C.planLines(194, s));
+  const early = text(C.planLines(194, 200, s));
   assert.ok(!early.some((t) => /CAPACITY|SPOTS|200|194/.test(t)), early.join('\n'));
   assert.ok(early.some((t) => t.startsWith('COVER:')));
-  assert.ok(text(C.planLines(25, s)).includes('SPOTS OPEN: 25'));
-  assert.ok(!text(C.planLines(25, s)).some((t) => t.includes('CAPACITY')));
+  assert.ok(text(C.planLines(25, 200, s)).includes('CAPACITY: 200 // SPOTS OPEN: 25'));
   // The final-seat agenda still keys off the real count, shown or not:
-  // only the SPOTS OPEN line differs between the two.
-  const noCount = (ls: string[]) => ls.filter((t) => !t.startsWith('SPOTS OPEN:'));
-  const hidden = text(C.planLines(1, { ...s, spotsShownAt: 0 }));
-  const shown = text(C.planLines(1, s));
-  assert.ok(shown.includes('SPOTS OPEN: 1'));
+  // only the room line differs between the two.
+  const noCount = (ls: string[]) => ls.filter((t) => !t.startsWith('CAPACITY:'));
+  const hidden = text(C.planLines(1, 200, { ...s, spotsShownAt: 0 }));
+  const shown = text(C.planLines(1, 200, s));
+  assert.ok(shown.includes('CAPACITY: 200 // SPOTS OPEN: 1'));
   assert.deepEqual(noCount(hidden), noCount(shown));
-  assert.notDeepEqual(noCount(hidden), noCount(text(C.planLines(2, s))));
+  assert.notDeepEqual(noCount(hidden), noCount(text(C.planLines(2, 200, s))));
 });
 
-test('a guest keeps their number, never out of the capacity', () => {
+test('a guest keeps their number; OF the capacity only once few are behind them', () => {
   const at = (seat: number, settings: C.Settings = { ...SETTINGS.off, spotsShownAt: 25 }) =>
     session({ seat, position: seat, capacity: 200, settings });
   const early = C.payoffLines(at(6)).map(lineText);
@@ -62,8 +63,7 @@ test('a guest keeps their number, never out of the capacity', () => {
   assert.ok(!early.some((t) => /200|194|REMAIN BEHIND/.test(t)));
 
   const late = C.payoffLines(at(180)).map(lineText);
-  assert.ok(late.includes('GUEST 180 — 20 SPOTS REMAIN BEHIND YOU'), late.join('\n'));
-  assert.ok(!late.some((t) => t.includes('200')));
+  assert.ok(late.includes('GUEST 180 OF 200 — 20 SPOTS REMAIN BEHIND YOU'), late.join('\n'));
 
   // A session saved before the setting existed falls back to the default.
   assert.ok(C.payoffLines(at(6, SETTINGS.off), true).map(lineText).includes('GUEST 06'));
@@ -78,11 +78,11 @@ test('the trace leaves out the node count while the room is still mostly empty',
 });
 
 test('a screen reader hears no room size while the count is hidden', () => {
-  const bar = { above: [{ name: 'RYAN' }], more: false, you: null, picks: [null, null], open: null };
+  const bar = { above: [{ name: 'RYAN' }], more: false, you: null, picks: [null, null], open: null, capacity: 200 };
   assert.equal(C.chainBarLabel(bar, null), 'Your chain: Ryan, you, your pick, your pick.');
   assert.equal(
     C.chainBarLabel({ ...bar, open: 18 }, null),
-    'Your chain: Ryan, you, your pick, your pick. 18 spots left.'
+    'Your chain: Ryan, you, your pick, your pick. 18 of 200 spots left.'
   );
 });
 

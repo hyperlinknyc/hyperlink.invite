@@ -1007,8 +1007,8 @@ export default function Home() {
   }) {
     const above = Array.isArray(res.above) ? res.above : [];
     // Null while the room is too empty for its numbers to help: the bar, the
-    // trace and the plan card then leave the count out. The capacity is
-    // never shown to a guest either way.
+    // trace and the plan card then leave the count out, and the capacity
+    // with it: it is only ever shown beside the count.
     const open = spotsLeftShown(res.spotsRemaining, settingsRef.current.spotsShownAt);
     setChainBar({
       above,
@@ -1019,6 +1019,7 @@ export default function Home() {
       // The final seat brings nobody.
       picks: res.spotsRemaining === 1 ? [] : Array.from({ length: INVITES_PER_GUEST }, () => null),
       open,
+      capacity: res.capacity,
       lit: null,
     });
     // The sandbox is marked from here on: an amber edge round every card,
@@ -1050,7 +1051,7 @@ export default function Home() {
       [
         // Whoever sent it is the nearest name above.
         invitationLines(cfg, res.invitedName, above[above.length - 1]?.name),
-        planLines(res.spotsRemaining, cfg),
+        planLines(res.spotsRemaining, res.capacity, cfg),
         rules12Lines(),
         rules34Lines(),
         acceptLines(),
@@ -1636,6 +1637,7 @@ export default function Home() {
           open: Number.isFinite(res.spotsRemaining)
             ? spotsLeftShown(res.spotsRemaining, settingsRef.current.spotsShownAt)
             : c.open,
+          capacity: Number.isFinite(res.capacity) ? res.capacity : c.capacity,
         }
       );
       // The address is asked for before the reveal prints rather than after:

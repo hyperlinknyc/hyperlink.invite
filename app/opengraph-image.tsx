@@ -46,8 +46,9 @@ export default async function Image() {
     // Keep the seed value.
   }
 
-  /* No headcount: guests are never told the capacity (see spotsLeftShown in
-     app/cards.ts). The neighbourhood alone. */
+  /* No headcount: the capacity is only ever shown beside a low spots-left
+     count (see spotsLeftShown in app/cards.ts), and this card is fetched
+     whenever. The neighbourhood alone. */
   const detail = hood.toUpperCase();
   /* The hood is free text in the admin console, so it can be anything from
      "BUSHWICK" to "BUSHWICK, BROOKLYN (NEAR THE MORGAN L)". Step the type

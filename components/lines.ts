@@ -55,8 +55,9 @@ export type ChainBar = {
    *  is still theirs to pick. Empty for the final seat. */
   picks: (string | null)[];
   /** Spots left, or null while there are too many to say (spotsLeftShown).
-   *  The capacity is never on the bar: guests are not shown it. */
+   *  The capacity is shown only beside it, never alone. */
   open: number | null;
+  capacity: number;
   /** Their chain's colour, once revealed. */
   lit: ChainColor | null;
 };

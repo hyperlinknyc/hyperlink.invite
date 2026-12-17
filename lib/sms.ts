@@ -73,9 +73,10 @@ export function buildInviteMessage(opts: {
    * So it names the category once ("a party"), names the neighbourhood, and
    * stops. The date and the address are still the payoff for opening it.
    *
-   * No headcount. It used to say "200 people", but guests are never told the
-   * capacity: next to the seat number the terminal shows them, it does the
-   * subtraction for them and an early room reads as an empty one.
+   * No headcount. It used to say "200 people", but next to the seat number
+   * the terminal shows them, it does the subtraction and an early room reads
+   * as an empty one. The terminal gives the capacity only once few spots are
+   * left, and a text sent early sits on a phone for days.
    */
   const lead = opts.passphrase
     ? [`"${opts.passphrase}"`, ``, `whoever that means to you put you on a list.`]
