@@ -168,10 +168,10 @@ The handle is asked for as the expected next answer, never as optional. The
 prompt sells it first ("THE DJ AND THE ADDRESS DROP ON OUR PRIVATE ACCOUNT —
 THIS LETS YOU IN."), and there is no visible way past it at the start.
 
-- Only if the prompt sits empty for **8 seconds** does a small grey
+- Only if the prompt sits empty for **5 seconds** does a small grey
   `NO ACCOUNT?` appear under it, and it goes again as soon as they type a
-  letter. Anyone with an account has started typing theirs by then and
-  never sees it. Typing something like `none`, `n/a` or
+  letter. Most people with an account have started typing theirs by then
+  and never see it. Typing something like `none`, `n/a` or
   `i don't have one` gets the same card straight away — they've said so.
 - That card is a confirmation: `ARE YOU SURE YOU WANT TO OPT OUT OF
   INSTAGRAM?`, then that the DJ reveal and the night's photos are only
