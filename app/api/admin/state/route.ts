@@ -51,6 +51,11 @@ export async function GET(req: Request) {
       chain: c.chain_color ?? '',
       // Checked against the follow requests on the private account.
       instagram: c.instagram ?? '',
+      // Chose to go without, as opposed to a gap: their address comes through
+      // their own link and email, so they are not a follow request to chase.
+      noInstagram: !!c.no_instagram,
+      // Shown only beside a guest with no Instagram, whose address it carries.
+      email: c.no_instagram ? c.email ?? '' : '',
       ticket: c.ticket_status,
       tier: c.ticket_tier_id != null ? tierName.get(c.ticket_tier_id) ?? '' : '',
       amount: c.ticket_amount,

@@ -1086,6 +1086,8 @@ export type CodeRow = {
   slot: number | null;
   email: string | null;
   instagram: string | null;
+  /** They chose to go without Instagram (not merely never asked). */
+  no_instagram: boolean;
   ticket_status: string;
   ticket_tier_id: number | null;
   ticket_amount: number | null;
@@ -1100,7 +1102,7 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
   const sql = `SELECT id, code, status, issuer_id, guest_name, guest_phone,
                       invited_name, depth, position, world,
                       invitee_phone, passphrase, sms_status, chain_color,
-                      slot, email, instagram, ticket_status,
+                      slot, email, instagram, no_instagram, ticket_status,
                       ticket_tier_id, ticket_amount, camera_amount, declined_reason,
                       created_at::text, decided_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
@@ -1132,13 +1134,38 @@ export async function setGuestEmail(code: string, email: string): Promise<boolea
  * lib/instagram.ts), which is how it is matched against follow requests.
  */
 export async function setGuestInstagram(code: string, handle: string): Promise<boolean> {
+  // A handle given later undoes an earlier "no Instagram".
   const rows = await q(
-    `UPDATE codes SET instagram = $2
+    `UPDATE codes SET instagram = $2, no_instagram = FALSE
      WHERE code = $1 AND status = 'accepted'
      RETURNING id`,
     [code, handle]
   );
   return rows.length > 0;
+}
+
+/**
+ * Record that a guest has no Instagram. A decision, not a gap: they were
+ * told what they miss and how the address reaches them instead, and chose
+ * to go on. Same rule as the handle: only for a seat that is theirs.
+ */
+export async function setGuestNoInstagram(code: string): Promise<boolean> {
+  const rows = await q(
+    `UPDATE codes SET instagram = NULL, no_instagram = TRUE
+     WHERE code = $1 AND status = 'accepted'
+     RETURNING id`,
+    [code]
+  );
+  return rows.length > 0;
+}
+
+/** Whether an accepted seat chose to go without Instagram. */
+export async function hasNoInstagram(code: string): Promise<boolean> {
+  const rows = await q(
+    `SELECT no_instagram FROM codes WHERE code = $1 AND status = 'accepted'`,
+    [code]
+  );
+  return !!rows[0]?.no_instagram;
 }
 
 /**
@@ -1383,12 +1410,15 @@ export async function nodeResume(code: string): Promise<{
   capacity: number;
   chainColor: string | null;
   emailOnFile: boolean;
+  /** A handle is on file, or they chose to go without: either way the
+   *  handle is not asked for again. */
   instagramOnFile: boolean;
+  noInstagram: boolean;
   epoch: string;
 } | null> {
   const rows = await q(
     `SELECT guest_name, position, chain_color, world, email IS NOT NULL AS has_email,
-            instagram IS NOT NULL AS has_instagram
+            instagram IS NOT NULL OR no_instagram AS has_instagram, no_instagram
      FROM codes WHERE code = $1 AND status = 'accepted'`,
     [code]
   );
@@ -1402,6 +1432,7 @@ export async function nodeResume(code: string): Promise<{
     chainColor: (rows[0].chain_color as string | null) ?? null,
     emailOnFile: !!rows[0].has_email,
     instagramOnFile: !!rows[0].has_instagram,
+    noInstagram: !!rows[0].no_instagram,
     epoch,
   };
 }

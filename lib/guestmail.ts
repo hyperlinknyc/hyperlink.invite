@@ -62,6 +62,9 @@ export function acceptanceMail(opts: {
   eventTime: string;
   hood: string;
   ticketUnpaid: boolean;
+  /** They have no Instagram, so the story is not how the address reaches
+   *  them: this link is. */
+  noInstagram?: boolean;
 }): { subject: string; text: string } {
   const node = opts.position === null ? '' : `NODE #${String(opts.position).padStart(3, '0')}`;
   const lines = [
@@ -77,7 +80,9 @@ export function acceptanceMail(opts: {
     'KEEP IT. YOUR CODE ONLY OPENS ONCE.',
     '',
     'THE ADDRESS DROPS 48 HOURS BEFORE,',
-    'ON THE STORY FIRST.',
+    ...(opts.noInstagram
+      ? ['AT THIS LINK. OPEN IT THEN.']
+      : ['ON THE STORY FIRST.']),
   ];
   if (opts.ticketUnpaid) {
     lines.push('', 'YOUR SPOT IS NOT HELD UNTIL THE', 'TICKET IS PAID FOR.');

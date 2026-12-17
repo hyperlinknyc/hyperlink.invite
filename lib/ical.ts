@@ -72,6 +72,9 @@ export type IcsInput = {
   code?: string;
   /** Where that code opens the terminal again. */
   link?: string;
+  /** The guest has no Instagram: the address reaches them at their link,
+   *  so the event says that instead of telling them to follow. */
+  noInstagram?: boolean;
 };
 
 /** Returns null when the datetimes are unset or unparseable. */
@@ -106,15 +109,24 @@ export function buildIcs(opts: IcsInput): string | null {
           (opts.link ? `Back in any time: ${opts.link}\n` : '') +
           `Keep it — it is how you get back in.\n\n`
         : '') +
-        `You're on the list.\n\nExact address drops on Instagram — follow ${opts.igHandle}. ` +
-        `The account is private; request it and we'll let you in.\n\n` +
+        `You're on the list.\n\n` +
+        (opts.noInstagram && opts.link
+          ? `The exact address drops 48 hours before, at your link above. ` +
+            `Open it then and it will be there.\n\n`
+          : `Exact address drops on Instagram — follow ${opts.igHandle}. ` +
+            `The account is private; request it and we'll let you in.\n\n`) +
         `Cover: ${opts.cover}. Bar: ${opts.bar}.`
     )}`,
     'BEGIN:VALARM',
     'TRIGGER:-PT3H',
     'ACTION:DISPLAY',
     // The alert is the one part of the event most people actually see.
-    `DESCRIPTION:${esc(opts.code ? `HYPERLINK tonight — your code: ${opts.code}` : 'HYPERLINK tonight')}`,
+    `DESCRIPTION:${esc(
+      opts.code
+        ? `HYPERLINK tonight — your code: ${opts.code}` +
+            (opts.noInstagram && opts.link ? '. The address is at your link.' : '')
+        : 'HYPERLINK tonight'
+    )}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',

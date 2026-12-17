@@ -1,7 +1,7 @@
 import { getSettings } from '@/lib/settings';
 import { buildIcs } from '@/lib/ical';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
-import { codeInfo } from '@/lib/invites';
+import { codeInfo, hasNoInstagram } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -20,11 +20,15 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const raw = url.searchParams.get('c');
   let code: string | undefined;
+  let noInstagram = false;
   if (raw) {
     const c = normalizeCode(raw);
     if (isPlausibleCode(c) && !(await overLimit(clientIp(req)))) {
       const info = await codeInfo(c);
-      if (info?.status === 'accepted') code = c;
+      if (info?.status === 'accepted') {
+        code = c;
+        noInstagram = await hasNoInstagram(c);
+      }
     }
   }
 
@@ -39,6 +43,7 @@ export async function GET(req: Request) {
     endsAt: s.endsAt,
     code,
     link: code ? `${url.origin}/?c=${code}` : undefined,
+    noInstagram,
   });
   if (!ics) return new Response('calendar not configured', { status: 404 });
 

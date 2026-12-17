@@ -79,6 +79,8 @@ invite screen. They will not know to unless you tell them.
   chain colour and who turned them down. `[COPY DM]` writes the message.
 - Send it from the Instagram account. They already had to follow it, so it
   lands somewhere they'll see, and it reads as a person rather than a system.
+  A guest marked `NO IG (CHOSE)` on the door list has no account to DM: text
+  or email them the same message instead.
 - They reopen their invite link, tap `[GET A NEW CODE]`, and name someone new.
 - If `NTFY_TOPIC` or `RESEND_API_KEY` is set (see README), you get pushed a
   note the moment it happens instead of having to check.
@@ -124,13 +126,19 @@ invite screen. They will not know to unless you tell them.
 
 ## Announcing the address
 
-The site never shows the address. It tells every accepted guest to follow
-**@hyperlink_nyc** and that the address drops via that account's broadcast
-list. Day-of:
+The site shows the address only to an accepted (and, with tickets on, paid)
+guest, and only after ADDR DROP — see "The address" below. It tells every
+accepted guest to follow **@hyperlink_nyc** and that the address drops via
+that account's broadcast list; a guest with no Instagram is told to open
+their own link instead. Day-of:
 
-1. `/admin` → `[COPY ALL EMAILS]` (or `[EXPORT CSV]` for a spreadsheet).
+1. `/admin` → `[EXPORT CSV]` — the `email` column is the list.
 2. Post the address + door time to the Instagram broadcast channel.
-3. Optionally BCC the email list as backup — that's what it's for.
+3. BCC the email list as backup — that's what it's for. Optional for
+   everyone else, but **not for the guests with no Instagram**:
+   `[COPY IG HANDLES]` lists them with their emails. The site already shows
+   them the address at their own link once ADDR DROP passes, but nothing
+   tells them it's out except you.
 
 ## Door list
 
@@ -151,6 +159,27 @@ their code. When follow requests pile up:
 - `/admin → [COPY IG HANDLES]` copies every handle, one `@handle` per line.
 - The door list shows each guest's handle as a link to their profile, or
   `NO IG` if they never left one.
+
+### Guests with no Instagram
+
+Under the handle prompt there's a dim `[ NO INSTAGRAM? ]`. Tapping it — or
+typing something like `none`, `n/a` or `i don't have one` — opens a card that
+says what they miss (the DJ reveal, the developed photos) and how the
+address still reaches them: 48 hours before, they open their own link (the
+one their invite came in, the one in their calendar event, the one in their
+acceptance email) and it's there. They choose `[ CONTINUE WITHOUT ]` or
+`[ I HAVE ONE ]`. Going without still needs the email, read back once.
+
+- Door list: `NO IG (CHOSE)` with their email, apart from plain `NO IG`
+  (never asked, or left before answering). The CSV says `NONE` in the
+  instagram column for them.
+- `[COPY IG HANDLES]` lists them in their own block with emails — that's
+  who to email the address to on the day (see "Announcing the address").
+- Their last card swaps `>> OPEN INSTAGRAM <<` for `>> ADD TO CALENDAR <<`,
+  and their calendar event says the address is at their link rather than
+  telling them to follow.
+- `none`, `na`, `x`, `idk` and the like are no longer accepted as handles.
+  Before this, `none` went on the list as `@none`.
 
 ## Calendar file
 
@@ -393,6 +422,12 @@ Two settings in `/admin`:
 After that, a guest who enters their own code on the site gets it. That is
 what the link in the Instagram bio is for: someone who lost the story, got a
 new phone or never saw the post can still find out where to go.
+
+Opening their own link on the phone they accepted on gets it too — the
+calendar event and the acceptance email both carry that link. (It used to
+replay their board and the closing cards instead; only a fresh browser got
+the address.) For a guest with no Instagram, that link is how the address
+reaches them.
 
 Four answers, kept apart so each one tells a guest what to do:
 

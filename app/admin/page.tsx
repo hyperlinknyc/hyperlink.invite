@@ -81,6 +81,10 @@ type State = {
     chain: string;
     /** Bare handle, no @. Matched against follow requests. */
     instagram: string;
+    /** Chose to go without Instagram: the address reaches them by link/email. */
+    noInstagram: boolean;
+    /** Their address, sent only for a guest with no Instagram. */
+    email: string;
     ticket: string;
     tier: string;
     /** Cents charged, once paid. */
@@ -685,7 +689,7 @@ export default function Admin() {
           String(g.position).padStart(2, '0'),
           g.name,
           g.chain || 'NO COLOR',
-          g.instagram ? `@${g.instagram}` : 'NO IG',
+          g.instagram ? `@${g.instagram}` : g.noInstagram ? 'NO IG (CHOSE)' : 'NO IG',
           g.ticket === 'paid' ? `PAID${g.tier ? ` ${g.tier}` : ''}` : 'UNPAID',
           g.camera ? '+CAMERA' : '',
           g.phone,
@@ -703,18 +707,29 @@ export default function Admin() {
   }
 
   /** One handle per line, to hold against the follow requests on the
-   *  private account. Guests with no handle are listed after, so gaps show. */
+   *  private account. Guests with no handle are listed after, so gaps show:
+   *  first those who chose to go without (with the address to email them
+   *  the street on the day), then those who were never asked or never
+   *  answered. */
   async function copyHandles() {
     if (!state?.guests.length) return;
     const have = state.guests.filter((g) => g.instagram);
-    const missing = state.guests.filter((g) => !g.instagram);
+    const chose = state.guests.filter((g) => !g.instagram && g.noInstagram);
+    const missing = state.guests.filter((g) => !g.instagram && !g.noInstagram);
     const text = [
       ...have.map((g) => `@${g.instagram}  ${g.name}`),
+      ...(chose.length
+        ? ['', `NO INSTAGRAM, BY CHOICE (${chose.length}) — EMAIL THEM THE ADDRESS:`, ...chose.map((g) => `${g.name}  ${g.email || 'NO EMAIL'}`)]
+        : []),
       ...(missing.length ? ['', `NO HANDLE (${missing.length}):`, ...missing.map((g) => g.name)] : []),
     ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      setMsg(`COPIED ${have.length} HANDLES${missing.length ? ` — ${missing.length} GUESTS HAVE NONE` : ''}.`);
+      const gaps = [
+        chose.length ? `${chose.length} CHOSE NONE` : '',
+        missing.length ? `${missing.length} HAVE NONE ON FILE` : '',
+      ].filter(Boolean);
+      setMsg(`COPIED ${have.length} HANDLES${gaps.length ? ` — ${gaps.join(', ')}` : ''}.`);
     } catch {
       setMsg('CLIPBOARD REFUSED — use EXPORT CSV.');
     }
@@ -1428,6 +1443,10 @@ export default function Admin() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >{`  @${g.instagram}`}</a>
+                ) : g.noInstagram ? (
+                  // Chose to go without: not a gap. The address reaches them
+                  // through their own link and this email.
+                  <span className="dim">{`  NO IG (CHOSE)${g.email ? ` · ${g.email}` : ''}`}</span>
                 ) : (
                   <span className="dim">{'  NO IG'}</span>
                 )}

@@ -256,6 +256,10 @@ const SCHEMA: Stmt[] = [
   // and follow requests are approved against the list, so this is what lets
   // a request be matched to a name.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS instagram TEXT`,
+  // The guest said they have no Instagram, as a choice, which is different
+  // from never having been asked. Their address comes through their own link
+  // (and email), so admin lists them apart from the gaps to chase.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS no_instagram BOOLEAN NOT NULL DEFAULT FALSE`,
 
   // Why a code stopped being live. 'expired' is the sweep's doing; a decline
   // the guest actually made leaves this null, so the two never get confused in

@@ -31,7 +31,8 @@ export async function GET(req: Request) {
       c.guest_name,
       c.chain_color,
       c.email,
-      c.instagram ? `@${c.instagram}` : '',
+      // NONE for a guest who chose to go without; blank means never asked.
+      c.instagram ? `@${c.instagram}` : c.no_instagram ? 'NONE' : '',
       c.ticket_status,
       c.ticket_tier_id != null ? tiers.get(c.ticket_tier_id) ?? '' : '',
       c.ticket_amount != null ? (c.ticket_amount / 100).toFixed(2) : '',

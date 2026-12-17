@@ -103,8 +103,12 @@ export type Session = {
   emailOnFile?: boolean;
   /** The Instagram handle they gave, bare (no @). */
   instagram?: string;
-  /** The node holds a handle for them, though this device never saw it. */
+  /** The node holds a handle for them, though this device never saw it.
+   *  Also set when they chose no Instagram: either way it is not asked again. */
   instagramOnFile?: boolean;
+  /** They have no Instagram and chose to go on without: the closing card
+   *  points them at their own link instead of the follow. */
+  noInstagram?: boolean;
   /** Rebuilt from the node on a device that had no session saved. */
   fromNode?: boolean;
   /** Set once the ticket has settled, so a returning guest is never asked to
@@ -285,6 +289,69 @@ export const INSTAGRAM_ASK: Line[] = [
   L('WE KNOW WHICH FOLLOW REQUEST IS YOURS.', 'dim'),
 ];
 
+/**
+ * Under the handle prompt, right above the input. Dim and framed, like LOST
+ * YOUR CODE?: there for whoever needs it, not the thing the card asks for.
+ * Without it a guest with no account had no way past this prompt but to
+ * type a handle that is not theirs.
+ *
+ * Printed below the card's own copy rather than as part of it, so it goes
+ * with the echo once a handle is typed: on the read-back it is only noise.
+ */
+export const NO_INSTAGRAM_OFFER: Line[] = [
+  BLANK,
+  { spans: [{ t: '[ NO INSTAGRAM? ]', act: 'no-instagram', cls: 'dim' }] },
+];
+
+/**
+ * How the address reaches someone with no Instagram, said the same way on
+ * the explainer and on their last card. Their own link — the one the invite
+ * came in, the one in the calendar event, the one in the email — opens on
+ * the address once it drops. Each place it lives is named only where it
+ * really is: the calendar only with a datetime set, the email only with
+ * guest mail configured.
+ */
+function linkHomes(cfg: Settings, calendarNext: boolean): Line[] {
+  const homes: Line[] = [];
+  if (cfg.hasCalendar) {
+    homes.push(
+      L(calendarNext ? 'THE CALENDAR EVENT CARRIES IT.' : 'SAVE IT TO YOUR CALENDAR AT THE END.', 'dim')
+    );
+  }
+  if (cfg.guestMail) homes.push(L('IT IS IN YOUR EMAIL TOO.', 'dim'));
+  if (!homes.length) homes.push(L('IT IS THE ONE YOUR INVITE CAME IN.', 'dim'));
+  return homes;
+}
+
+/**
+ * The card behind [ NO INSTAGRAM? ]: what going without costs, and how the
+ * address reaches them instead, before they choose. Honest both ways — the
+ * DJ and the photos really are story-only, and the address really is not.
+ * Saying what is missed is also the only push someone who does have an
+ * account gets to give it instead; the card does not hide the way through.
+ */
+export function noInstagramLines(cfg: Settings): Line[] {
+  return [
+    L('NO INSTAGRAM? YOU CAN STILL COME.'),
+    BLANK,
+    L('WITHOUT IT YOU MISS THE DJ REVEAL'),
+    L('AND THE DEVELOPED PHOTOS AFTERWARDS.'),
+    BLANK,
+    L('THE ADDRESS STILL REACHES YOU.'),
+    L('48 HOURS BEFORE, OPEN YOUR LINK'),
+    L('AGAIN AND IT WILL BE THERE.'),
+    ...linkHomes(cfg, false),
+    BLANK,
+    {
+      spans: [
+        { t: '[ CONTINUE WITHOUT ]', act: 'no-ig-confirm', cls: 'cta' },
+        { t: '  ' },
+        { t: '[ I HAVE ONE ]', act: 'no-ig-back', cls: 'btn2' },
+      ],
+    },
+  ];
+}
+
 /** Ahead of the handle, for a returning guest who accepted before it was
  *  asked for. Their address is already on file; only this is missing. */
 export function resumeInstagramLead(name: string): Line[] {
@@ -301,12 +368,21 @@ export function resumeInstagramLead(name: string): Line[] {
  * a wrong address never bounces to the guest, and a wrong handle matches
  * nobody's follow request. Either part is left out when it was not asked.
  */
-export function contactConfirmLines(c: { email?: string; instagram?: string }): Line[] {
+export function contactConfirmLines(c: {
+  email?: string;
+  instagram?: string;
+  /** They chose to go without: said back as NONE, so it is confirmed too. */
+  noInstagram?: boolean;
+}): Line[] {
   return [
     BLANK,
     L('CONFIRM'),
     ...(c.email ? [L(`  EMAIL      ${c.email.toUpperCase()}`)] : []),
-    ...(c.instagram ? [L(`  INSTAGRAM  @${c.instagram.toUpperCase()}`)] : []),
+    ...(c.instagram
+      ? [L(`  INSTAGRAM  @${c.instagram.toUpperCase()}`)]
+      : c.noInstagram
+        ? [L('  INSTAGRAM  NONE')]
+        : []),
     BLANK,
     {
       spans: [
@@ -876,16 +952,37 @@ export function instagramLink(cfg: Settings): Line[] {
  * on their phone is also the way back in, long after the text it came in
  * has scrolled away.
  */
-export function calendarLink(cfg: Settings, code?: string): Line[] {
+export function calendarLink(cfg: Settings, code?: string, ask = 'SAVE THE DATE'): Line[] {
   const href = code ? `/api/ical?c=${encodeURIComponent(code)}` : '/api/ical';
   return cfg.hasCalendar
     ? [
         // Guests read past a bare button and tapped on; the instruction sits
         // right above it, as it does for Instagram.
-        L('SAVE THE DATE: TAP THE GREEN LINK', 'next'),
+        L(`${ask}: TAP THE GREEN LINK`, 'next'),
         { spans: [{ t: '>> ADD TO CALENDAR <<', href, cls: 'cta' }] },
       ]
     : [];
+}
+
+/**
+ * Card 15 for a guest with no Instagram. The calendar takes the place of the
+ * follow as the last step, because for them it is what carries the way to
+ * the address: the event holds their own link, and their link opens on the
+ * address once it drops. Without a calendar there is no step to take, only
+ * the instruction.
+ */
+export function noInstagramClosingLines(cfg: Settings, code?: string): Line[] {
+  return [
+    ...calendarLink(cfg, code, 'LAST STEP'),
+    ...(cfg.hasCalendar ? [BLANK] : []),
+    L('NO INSTAGRAM, SO YOUR LINK IS HOW'),
+    L('THE ADDRESS REACHES YOU.'),
+    L('48 HOURS BEFORE, OPEN IT AGAIN AND'),
+    L('THE ADDRESS WILL BE THERE.'),
+    ...linkHomes(cfg, true),
+    BLANK,
+    SIGN_OFF,
+  ];
 }
 
 /**
@@ -1179,7 +1276,13 @@ function allOut(n: number): Line {
 
 /** Card 13. `code` is the guest's own, for the calendar event; `count`, how
  *  many invitations they held. */
-export function doneLines(cfg: Settings, code?: string, count: number = INVITES_PER_GUEST): Line[] {
+export function doneLines(
+  cfg: Settings,
+  code?: string,
+  count: number = INVITES_PER_GUEST,
+  /** No Instagram: the calendar moves to their last card, as its step. */
+  noInstagram = false
+): Line[] {
   return [
     allOut(count),
     L('THAT IS EVERY ONE YOU GET.'),
@@ -1187,13 +1290,18 @@ export function doneLines(cfg: Settings, code?: string, count: number = INVITES_
     ...CAMERA_LINES,
     BLANK,
     ...closingDetails(cfg),
-    ...calendarLink(cfg, code),
+    ...(noInstagram ? [] : calendarLink(cfg, code)),
   ];
 }
 
 /** Card 13 for the final seat, who had nobody to send. */
-export function finalDoneLines(cfg: Settings, code?: string): Line[] {
-  return [...CAMERA_LINES, BLANK, ...closingDetails(cfg), ...calendarLink(cfg, code)];
+export function finalDoneLines(cfg: Settings, code?: string, noInstagram = false): Line[] {
+  return [
+    ...CAMERA_LINES,
+    BLANK,
+    ...closingDetails(cfg),
+    ...(noInstagram ? [] : calendarLink(cfg, code)),
+  ];
 }
 
 /**
