@@ -183,10 +183,13 @@ anyone into their invitation.
 
 **Before the night**
 
-1. In Vercel → Settings → Environment Variables, set `DOOR_PASSWORD` to
-   something you can say out loud, and redeploy. That password opens the
-   scanner and nothing else; the admin password works at the door too, but
-   don't hand it out.
+1. In `/admin` → **DOOR LIST** → **DOOR PASSWORD**, type something you can
+   say out loud and tap `[SET]`. It opens the scanner and nothing else, and
+   works straight away, no redeploy. Change it the same way any time:
+   every door phone on the old one is logged out at once, which is also how
+   you lock out a phone that walked off. The admin password opens the door
+   too, but don't hand it out. (A `DOOR_PASSWORD` set in Vercel does the
+   same job; one set in `/admin` replaces it.)
 2. On each door phone, open **`hyperlink.nyc/door`** (or `[OPEN DOOR
    SCANNER]` in the admin door list) and log in. It stays logged in for 24
    hours.

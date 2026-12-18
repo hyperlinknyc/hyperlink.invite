@@ -17,7 +17,7 @@ export default async function TicketLink({ params }: { params: Promise<{ token: 
   const { token } = await params;
   const h = await headers();
   const req = new Request('http://door.local/', { headers: { cookie: h.get('cookie') ?? '' } });
-  if (isDoorToken(token) && isDoorAuthed(req)) redirect(`/door?t=${token}`);
+  if (isDoorToken(token) && (await isDoorAuthed(req))) redirect(`/door?t=${token}`);
   return (
     <main className="door-plain">
       <div className="line">HYPERLINK</div>

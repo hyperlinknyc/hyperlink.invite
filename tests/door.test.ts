@@ -15,11 +15,15 @@ import {
   undoCheckIn,
 } from '../lib/door';
 import { resolveLocal, searchGuests, doorCounts } from '../lib/doorToken';
+import { POST as doorPwPost, DELETE as doorPwDelete } from '../app/api/admin/door-password/route';
 import {
   checkDoorPassword,
+  clearDoorPassword,
   doorCookie,
+  doorPasswordStatus,
   isAuthed,
   isDoorAuthed,
+  setDoorPassword,
   sessionCookie,
 } from '../lib/adminAuth';
 import { reset, guest } from './helpers';
@@ -203,30 +207,121 @@ test('the door list carries everyone a scan can turn up, removed guests included
 const withCookie = (c: string) =>
   new Request('http://x/', { headers: { cookie: c.split(';')[0] } });
 
-test('the door cookie opens the door and never the admin console', () => {
-  const door = withCookie(doorCookie());
-  assert.equal(isDoorAuthed(door), true);
+test('the door cookie opens the door and never the admin console', async () => {
+  await clearDoorPassword();
+  const door = withCookie(await doorCookie());
+  assert.equal(await isDoorAuthed(door), true);
   assert.equal(isAuthed(door), false);
   // The organiser can always work the door.
-  assert.equal(isDoorAuthed(withCookie(sessionCookie())), true);
+  assert.equal(await isDoorAuthed(withCookie(sessionCookie())), true);
   // A door cookie renamed to the admin one does not verify as admin.
-  const forged = withCookie(doorCookie().replace('hl_door=', 'hl_admin='));
+  const forged = withCookie((await doorCookie()).replace('hl_door=', 'hl_admin='));
   assert.equal(isAuthed(forged), false);
-  assert.equal(isDoorAuthed(new Request('http://x/')), false);
+  assert.equal(await isDoorAuthed(new Request('http://x/')), false);
 });
 
-test('DOOR_PASSWORD logs in at the door; the admin password does too', () => {
+test('DOOR_PASSWORD logs in at the door; the admin password does too', async () => {
+  const saved = { ...process.env };
+  try {
+    await clearDoorPassword();
+    process.env.ADMIN_PASSWORD = 'admin-pw';
+    delete process.env.DOOR_PASSWORD;
+    assert.equal(await checkDoorPassword('admin-pw'), true);
+    assert.equal(await checkDoorPassword('door-pw'), false);
+    process.env.DOOR_PASSWORD = 'door-pw';
+    assert.equal(await checkDoorPassword('door-pw'), true);
+    assert.equal(await checkDoorPassword('admin-pw'), true);
+    assert.equal(await checkDoorPassword(''), false);
+  } finally {
+    process.env = saved;
+  }
+});
+
+test('a door password set in admin replaces DOOR_PASSWORD, is stored hashed, and never the admin one', async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.ADMIN_PASSWORD = 'admin-pw';
+    process.env.DOOR_PASSWORD = 'vercel-pw';
+    await clearDoorPassword();
+    assert.deepEqual(await doorPasswordStatus(), { source: 'env', changedAt: null });
+
+    assert.deepEqual(await setDoorPassword('abc'), { ok: false, reason: 'short' });
+    assert.deepEqual(await setDoorPassword('admin-pw'), { ok: false, reason: 'admin' }, 'the door must not hold the admin password');
+    assert.deepEqual(await setDoorPassword('  blue door  '), { ok: true });
+
+    const status = await doorPasswordStatus();
+    assert.equal(status.source, 'admin');
+    assert.ok(status.changedAt);
+    assert.ok(!JSON.stringify(status).includes('blue'), 'the status never carries the password');
+    const [row] = await q(`SELECT pass_hash FROM door_access`);
+    assert.ok(!String(row.pass_hash).includes('blue door'), 'stored hashed, not as typed');
+
+    assert.equal(await checkDoorPassword('blue door'), true);
+    assert.equal(await checkDoorPassword(' blue door '), true, 'spaces around it are forgiven');
+    assert.equal(await checkDoorPassword('vercel-pw'), false, 'the Vercel one is replaced');
+    assert.equal(await checkDoorPassword('admin-pw'), true);
+    assert.equal(await checkDoorPassword('Blue door'), false);
+
+    await clearDoorPassword();
+    assert.equal(await checkDoorPassword('blue door'), false);
+    assert.equal(await checkDoorPassword('vercel-pw'), true, 'cleared, the Vercel one is back');
+  } finally {
+    await clearDoorPassword();
+    process.env = saved;
+  }
+});
+
+test('changing the door password logs out every door phone on the old one', async () => {
   const saved = { ...process.env };
   try {
     process.env.ADMIN_PASSWORD = 'admin-pw';
     delete process.env.DOOR_PASSWORD;
-    assert.equal(checkDoorPassword('admin-pw'), true);
-    assert.equal(checkDoorPassword('door-pw'), false);
-    process.env.DOOR_PASSWORD = 'door-pw';
-    assert.equal(checkDoorPassword('door-pw'), true);
-    assert.equal(checkDoorPassword('admin-pw'), true);
-    assert.equal(checkDoorPassword(''), false);
+    await setDoorPassword('first-pw');
+    const phone = withCookie(await doorCookie());
+    assert.equal(await isDoorAuthed(phone), true);
+
+    await setDoorPassword('second-pw');
+    assert.equal(await isDoorAuthed(phone), false, 'a phone that walked off is locked out');
+    const fresh = withCookie(await doorCookie());
+    assert.equal(await isDoorAuthed(fresh), true);
+
+    await clearDoorPassword();
+    assert.equal(await isDoorAuthed(fresh), false, 'clearing it logs them out too');
+    // The organiser is never logged out of the door by any of this.
+    assert.equal(await isDoorAuthed(withCookie(sessionCookie())), true);
   } finally {
+    await clearDoorPassword();
+    process.env = saved;
+  }
+});
+
+test('the admin door-password route needs the admin cookie, and never answers with the password', async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.ADMIN_PASSWORD = 'admin-pw';
+    const call = (method: string, cookie: string | null, body?: unknown) =>
+      new Request('https://hyperlink.nyc/api/admin/door-password', {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie: cookie.split(';')[0] } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    assert.equal((await doorPwPost(call('POST', null, { password: 'nope-nope' }))).status, 401);
+    assert.equal((await doorPwPost(call('POST', await doorCookie(), { password: 'nope-nope' }))).status, 401, 'the door cannot set its own password');
+
+    const ok = await doorPwPost(call('POST', sessionCookie(), { password: 'green-door' }));
+    assert.equal(ok.status, 200);
+    const text = await ok.text();
+    assert.ok(!text.includes('green-door'));
+    assert.equal(JSON.parse(text).door.source, 'admin');
+
+    const bad = await doorPwPost(call('POST', sessionCookie(), { password: 'admin-pw' }));
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).reason, 'admin');
+
+    const gone = await doorPwDelete(call('DELETE', sessionCookie()));
+    assert.notEqual((await gone.json()).door.source, 'admin');
+  } finally {
+    await clearDoorPassword();
     process.env = saved;
   }
 });

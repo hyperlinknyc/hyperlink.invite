@@ -80,7 +80,7 @@ Secrets live in `.env.local` (gitignored — see `.env.example`):
 |---|---|
 | `ADMIN_PASSWORD` | Password for `/admin` (opens `/door` too) |
 | `SESSION_SECRET` | Signs the admin and door cookies and the ticket links (`openssl rand -hex 32`) |
-| `DOOR_PASSWORD` | Optional. Opens `/door` only, never `/admin` — the one to give door staff |
+| `DOOR_PASSWORD` | Optional. Opens `/door` only, never `/admin`. Simpler: set it in `/admin` → DOOR PASSWORD, which replaces this and can be changed on the night |
 | `APPLE_PASS_*`, `APPLE_TEAM_ID`, `APPLE_WWDR_CERT` | Optional. Turns on **Add to Apple Wallet** — see RUNBOOK → Wallet passes |
 | `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_SERVICE_ACCOUNT` | Optional. Turns on **Add to Google Wallet** — same section |
 

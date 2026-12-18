@@ -117,6 +117,8 @@ type State = {
     checkedInAt: string | null;
   }[];
   sales?: TierSales;
+  /** Where the door password comes from. Never the password itself. */
+  door: { source: 'admin' | 'env' | 'none'; changedAt: string | null };
   palette: ChainColor[];
   /** Colours on a chain someone is still in, per world. */
   taken: { live: string[]; demo: string[] };
@@ -357,6 +359,11 @@ export default function Admin() {
   const [openRows, setOpenRows] = useState<Set<number>>(new Set());
   // FIND in the live chain: a name, code, pasted link, handle or phone.
   const [find, setFind] = useState('');
+  // A new door password being typed. Cleared once it is set.
+  const [doorPw, setDoorPw] = useState('');
+  // What became of the last set or clear, shown under the field itself: the
+  // page's message line is up top, out of sight from the door list.
+  const [doorMsg, setDoorMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const chainRef = useRef<HTMLDivElement>(null);
   const [handoff, setHandoff] = useState<{
     code: string;
@@ -388,6 +395,35 @@ export default function Admin() {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [refresh]);
+
+  /** Set the door password. Door phones on the old one are logged out. */
+  async function saveDoorPw() {
+    if (!doorPw.trim()) return;
+    const r = await fetch('/api/admin/door-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: doorPw }),
+    });
+    const res = await r.json().catch(() => ({}));
+    if (r.ok) {
+      setDoorPw('');
+      setDoorMsg({ text: 'SET. ANY DOOR PHONE ON THE OLD ONE IS LOGGED OUT.', bad: false });
+      refresh();
+    } else if (res.reason === 'admin') {
+      setDoorMsg({ text: "THAT'S THE ADMIN PASSWORD. PICK ANOTHER: THE DOOR SHOULDN'T OPEN ADMIN.", bad: true });
+    } else if (res.reason === 'short') {
+      setDoorMsg({ text: 'AT LEAST 4 CHARACTERS.', bad: true });
+    } else {
+      setDoorMsg({ text: 'NOT SET. TRY AGAIN.', bad: true });
+    }
+  }
+
+  async function clearDoorPw() {
+    if (!window.confirm('Clear the door password set here? Door phones using it are logged out.')) return;
+    const r = await fetch('/api/admin/door-password', { method: 'DELETE' });
+    setDoorMsg(r.ok ? { text: 'CLEARED.', bad: false } : { text: 'COULD NOT CLEAR IT. TRY AGAIN.', bad: true });
+    refresh();
+  }
 
   async function login() {
     setErr('');
@@ -1664,8 +1700,45 @@ export default function Admin() {
             <a className="act" href="/door" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>
               [OPEN DOOR SCANNER]
             </a>
-            <span className="dim">{'  scan tickets at the door · login with DOOR_PASSWORD or this password'}</span>
+            <span className="dim">{'  scan tickets at the door'}</span>
           </div>
+          {/* The password to give the door. Opens /door only, never this page. */}
+          <div className="line field">
+            <span className="field-label">DOOR PASSWORD </span>
+            <input
+              style={inputStyle}
+              type="text"
+              value={doorPw}
+              placeholder={state?.door.source === 'none' ? 'set one for door staff' : 'type a new one to change it'}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={(e) => {
+                setDoorPw(e.target.value);
+                setDoorMsg(null);
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && saveDoorPw()}
+            />
+            {doorPw.trim() && (
+              <span className="act" onClick={saveDoorPw}>
+                [SET]
+              </span>
+            )}
+          </div>
+          <div className="line dim">
+            {state?.door.source === 'admin'
+              ? `SET HERE${state.door.changedAt ? ` ${new Date(state.door.changedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}. CHANGING IT LOGS OUT EVERY DOOR PHONE. `
+              : state?.door.source === 'env'
+                ? 'FROM VERCEL (DOOR_PASSWORD). SETTING ONE HERE REPLACES IT. '
+                : 'NONE SET: ONLY THE ADMIN PASSWORD OPENS THE DOOR. '}
+            {state?.door.source === 'admin' && (
+              <span className="act" onClick={clearDoorPw}>
+                [CLEAR]
+              </span>
+            )}
+          </div>
+          {doorMsg && <div className={`line ${doorMsg.bad ? 'warn' : 'ok'}`}>{doorMsg.text}</div>}
           {state?.guests.length ? (
             state.guests.map((g, i) => (
               <div className="line" key={i}>

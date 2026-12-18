@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
  * so the scanner can show their wristband. `undo: true` takes a scan back.
  */
 export async function POST(req: Request) {
-  if (!isDoorAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!(await isDoorAuthed(req))) return NextResponse.json({ ok: false }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   const token = tokenFromScan(String(body.token ?? ''));
   if (!token) return NextResponse.json({ ok: true, result: 'unknown' });
