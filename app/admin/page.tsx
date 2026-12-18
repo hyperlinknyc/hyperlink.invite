@@ -113,6 +113,8 @@ type State = {
     amount: number | null;
     /** Cents paid for a disposable camera; null for none. */
     camera: number | null;
+    /** When the door scanner let them in; null until then. */
+    checkedInAt: string | null;
   }[];
   sales?: TierSales;
   palette: ChainColor[];
@@ -1213,6 +1215,8 @@ export default function Admin() {
     : null;
   // Disposable cameras bought with tickets: the number to have at the door.
   const cameras = state?.guests.filter((g) => g.camera).length ?? 0;
+  // Through the door so far, from the scanner's check-ins.
+  const arrived = state?.guests.filter((g) => g.checkedInAt).length ?? 0;
 
   /** Where one world's minter stands: the colour it will use and that colour's group. */
   const minterView = (w: WorldKey) => {
@@ -1652,8 +1656,15 @@ export default function Admin() {
         <div className="admin-block">
           <div className="line dim">
             ── DOOR LIST ({state?.guests.length ?? 0})
+            {arrived ? ` · ${arrived} IN` : ''}
             {cameras ? ` · ${cameras} CAMERA${cameras === 1 ? '' : 'S'} TO HAND OUT` : ''}{' '}
             ───────────
+          </div>
+          <div className="line">
+            <a className="act" href="/door" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>
+              [OPEN DOOR SCANNER]
+            </a>
+            <span className="dim">{'  scan tickets at the door · login with DOOR_PASSWORD or this password'}</span>
           </div>
           {state?.guests.length ? (
             state.guests.map((g, i) => (
@@ -1694,6 +1705,9 @@ export default function Admin() {
                   <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>
                 ) : null}
                 {g.camera ? <span>{'  + CAMERA'}</span> : null}
+                {g.checkedInAt ? (
+                  <span className="ok">{`  ✓ IN ${new Date(g.checkedInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}</span>
+                ) : null}
                 <span className="dim">{g.phone ? `  ${g.phone}` : ''}</span>
                 {g.invitedAs &&
                   !g.name.toLowerCase().startsWith(g.invitedAs.toLowerCase()) && (

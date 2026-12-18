@@ -291,6 +291,23 @@ const SCHEMA: Stmt[] = [
    WHERE url_token IS NULL`,
   `CREATE UNIQUE INDEX IF NOT EXISTS codes_url_token ON codes (url_token)`,
 
+  // ── the door ───────────────────────────────────────────────────────────
+  // What the ticket's QR code carries. Its own token, never url_token or the
+  // code: both of those open the guest's screen (board, invitations, the
+  // address), and a QR gets screenshotted and passed round. This one opens
+  // nothing — it only means something to door staff, behind their login.
+  // Defaulted and backfilled the same way as url_token above.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS door_token TEXT`,
+  `ALTER TABLE codes ALTER COLUMN door_token
+     SET DEFAULT substr(md5(random()::text || clock_timestamp()::text || random()::text), 1, 16)`,
+  `UPDATE codes SET door_token = substr(md5(random()::text || clock_timestamp()::text || id::text), 1, 16)
+   WHERE door_token IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_door_token ON codes (door_token)`,
+  // When the door scanned them in. One stamp, set once: a second scan of the
+  // same ticket is told when the first one was, which is how a screenshot
+  // handed to a friend gets caught.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ`,
+
   // ── expiry ─────────────────────────────────────────────────────────────
   // A code nobody passes on is worth less than one back in the inviter's hands:
   // a deadline is what gets it sent tonight instead of sitting in a text. When

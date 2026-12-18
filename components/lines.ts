@@ -4,6 +4,21 @@ import type { ChainColor } from '@/lib/config';
 // can be links or tappable [ACTIONS]. Kept free of React so the copy can be
 // built and tested outside the browser.
 export type Span = { t: string; href?: string; act?: string; cls?: string };
+
+/**
+ * The guest's ticket, as /api/pass returns it: drawn as a block — the QR the
+ * door scans, and the ways to keep it — rather than as text.
+ */
+export type TicketView = {
+  /** The QR code, as an SVG document. */
+  qr: string;
+  /** Signed reference for the image and wallet links (lib/door ticketRef). */
+  ref: string;
+  /** The chain's colour, for the ring round the code. */
+  hex: string;
+  demo: boolean;
+  wallet: { apple: boolean; google: boolean };
+};
 /** `logo: true` renders the mark instead of text — it has no characters, so
  *  it appears at once and takes the paragraph beat that follows a blank. */
 export type Line = {
@@ -22,6 +37,9 @@ export type Line = {
   onSettled?: () => void;
   /** Inline colour for the whole line. Only the chain label uses it. */
   color?: string;
+  /** Not text: the ticket block. Like the logo, it has no characters, so it
+   *  appears at once. */
+  ticket?: TicketView;
   /** Not a line: hold here until this resolves. Tapping does not cut it short
    *  — it is the logo's moment, and the label must not land before it ends. */
   wait?: Promise<void>;

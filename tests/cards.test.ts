@@ -203,13 +203,32 @@ test('the logged card keeps the copy, without the banner', () => {
 const COLS = 41; // a 360px screen, per the RULE comment in app/cards.ts
 const BUDGET = 12;
 const LOGO_ROWS = 5;
+/** The ticket block at 360px: a 200px QR code, its note, a row of buttons. */
+const TICKET_ROWS = 13;
 
 /** Rows a card takes at 360px: wrapped lines count twice, the mark as five. */
 function rows(lines: Line[]): number {
   return C.trimBlank(lines)
     .filter((l) => !l.wait)
-    .reduce((n, l) => n + (l.logo ? LOGO_ROWS : Math.max(1, Math.ceil(lineText(l).length / COLS))), 0);
+    .reduce(
+      (n, l) =>
+        n +
+        (l.logo
+          ? LOGO_ROWS
+          : l.ticket
+            ? TICKET_ROWS
+            : Math.max(1, Math.ceil(lineText(l).length / COLS))),
+      0
+    );
 }
+
+const TICKET = {
+  qr: '<svg/>',
+  ref: 'r',
+  hex: CHAIN.hex,
+  demo: false,
+  wallet: { apple: true, google: true },
+};
 
 const s = SETTINGS.embedded;
 const inv = { slot: 1, code: 'AAA111', status: 'unused' as const };
@@ -258,6 +277,12 @@ const CARDS: [string, Line[], number][] = [
   ['done', [...C.inviteSummary([{ ...named, shared: true }, { ...inv, slot: 2, invitedName: 'Ana', shared: true }]), ...C.doneLines(s)], BUDGET + 3],
   ['final done', C.finalDoneLines(s), BUDGET],
   ['chain', C.signOff(CHAIN, false), BUDGET],
+  ['chain, named', C.signOff(CHAIN, false, undefined, 'Alexandria Rivera-Samuels', true), BUDGET],
+  // Known: over. The QR code is the card; a code small enough to fit the
+  // budget is one a door scanner struggles with in the dark. The chain bar
+  // is above it, so the colour still reads with the card scrolled.
+  ['ticket', C.ticketCardLines(TICKET, { name: 'Alexandria Rivera', chain: CHAIN }), BUDGET + 6],
+  ['ticket, on its own', C.ticketCardLines(TICKET, { name: 'Sam', chain: CHAIN }, 'alone'), BUDGET + 4],
   // Known: one over. The goodbye closes this card now, so it is not
   // mistaken for the end one card early.
   ['instagram', C.instagramLines(s), BUDGET + 1],
@@ -275,6 +300,28 @@ for (const [name, lines, allowed] of CARDS) {
     assert.ok(r <= allowed, `${name} takes ${r} rows, allowed ${allowed}`);
   });
 }
+
+test('the colour card names the guest under their chain, and says the ticket is next', () => {
+  const t = text(C.signOff(CHAIN, false, undefined, 'alexandria   rivera', true));
+  const label = t.findIndex((l) => l.includes(`${CHAIN.name} CHAIN`));
+  assert.ok(label >= 0);
+  assert.equal(t[label + 1], 'ALEXANDRIA RIVERA');
+  assert.ok(t.includes('YOUR TICKET ›'));
+  // Without a ticket it reads as before.
+  assert.ok(text(C.signOff(CHAIN, false, undefined, 'Sam')).includes('ONE LAST STEP ›'));
+  assert.ok(!text(C.signOff(CHAIN, false)).some((l) => l === 'SAM'));
+});
+
+test('the ticket card: chain, name, the ticket, then the last step', () => {
+  const lines = C.ticketCardLines(TICKET, { name: 'jo marsh', chain: CHAIN });
+  assert.deepEqual(
+    lines.map((l) => (l.ticket ? '[TICKET]' : lineText(l))),
+    [`// ${CHAIN.name} CHAIN`, 'JO MARSH', '[TICKET]', '', 'ONE LAST STEP ›']
+  );
+  // The ticket block survives trimming, even last on a card.
+  const alone = C.trimBlank(C.ticketCardLines(TICKET, { name: 'jo' }, 'alone'));
+  assert.ok(alone[alone.length - 1].ticket);
+});
 
 test('the step plan is unchanged by the cards', () => {
   assert.equal(C.stepPlan(false, false).length, 5);

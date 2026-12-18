@@ -12,6 +12,7 @@ import {
   useTypewriter,
   type ChainBar,
   type ExitDir,
+  type TicketView,
 } from '@/components/Terminal';
 import { normalizeInstagram, looksLikeNoInstagram } from '@/lib/instagram';
 import { INTRO_MS, Logo } from '@/components/Logo';
@@ -65,6 +66,7 @@ import {
   finalDoneLines,
   paidLines,
   signOff,
+  ticketCardLines,
   instagramLines,
   type Settings,
   type Invite,
@@ -91,6 +93,10 @@ const CHAIN_AUTO_MS = 2600;
 const NO_ACCOUNT_AFTER_MS = 5_000;
 /** On the colour card's button: there is one more card, and it matters. */
 const LAST_STEP_LABEL = 'TO THE LAST STEP';
+/** On the colour card's button when the ticket card comes next. */
+const TICKET_LABEL = 'MY TICKET';
+/** How long the colour card waits on the ticket before going on without it. */
+const TICKET_WAIT_MS = 2500;
 
 type Phase =
   | 'boot'
@@ -498,7 +504,10 @@ export default function Home() {
           if (chain) {
             // A short hold: the preview is for looking at colours, not reading.
             await showCard([...head, ...doneLines(cfg)], { advance: 'tap' });
-            await showCard(signOff(chain, !reducedMotion(), 1500), { advance: 'tap', label: LAST_STEP_LABEL });
+            await showCard(signOff(chain, !reducedMotion(), 1500, 'YOUR FULL NAME'), {
+              advance: 'tap',
+              label: LAST_STEP_LABEL,
+            });
             await showCard(instagramLines(cfg));
           } else {
             await showCard([
@@ -630,8 +639,7 @@ export default function Home() {
         // A ticket still owed reads 'unpaid', not 'open', so paying still
         // comes first.
         if (own?.result === 'yours' && own.address?.state === 'open') {
-          await showCard(addressLines(own.address));
-          setPhase('end');
+          await showAddress(own.address, saved.code);
           return;
         }
 
@@ -792,8 +800,7 @@ export default function Home() {
       setPhase('ticket');
       return;
     }
-    await showCard(addressLines(res.address ?? { state: 'sealed' }));
-    setPhase('end');
+    await showAddress(res.address ?? { state: 'sealed' }, code);
   }
 
   const normalize = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -2111,11 +2118,11 @@ export default function Home() {
     if (addressAfterPayRef.current) {
       const res = await api('/api/code', { code: codeRef.current, last4: last4Ref.current });
       if (res?.result === 'yours') {
-        await showCard(addressLines(res.address ?? { state: 'sealed' }));
+        await showAddress(res.address ?? { state: 'sealed' }, codeRef.current);
       } else {
         await showCard(FAULT_LINES);
+        setPhase('end');
       }
-      setPhase('end');
       return;
     }
     await closingScreen(closingBoardRef.current);
@@ -2159,10 +2166,16 @@ export default function Home() {
     const done = o.final
       ? finalDoneLines(cfg, code, noInstagram)
       : doneLines(cfg, code, held || undefined, noInstagram);
+    // The ticket is fetched while the Done card is read, so it is in hand by
+    // the time the colour lands.
+    const ticketP = fetchTicket(code);
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return;
+    const ticket = await Promise.race([ticketP, sleep(TICKET_WAIT_MS).then(() => null)]);
     const animate = claimChainReveal();
-    // The bar lights up in the chain's colour as the mark arrives at it.
-    const sign = signOff(sessionRef.current?.chain, animate);
+    // The bar lights up in the chain's colour as the mark arrives at it, and
+    // their name types under the chain's.
+    const name = ticket?.name ?? sessionRef.current?.name;
+    const sign = signOff(sessionRef.current?.chain, animate, undefined, name, !!ticket);
     const chain = sessionRef.current?.chain ?? null;
     const logo = sign.find((l) => l.logo);
     if (logo && chain) {
@@ -2184,12 +2197,65 @@ export default function Home() {
         advance: 'tap',
         autoMs: CHAIN_AUTO_MS,
         tapAhead: true,
-        label: LAST_STEP_LABEL,
+        label: ticket ? TICKET_LABEL : LAST_STEP_LABEL,
       }))
     ) {
       return;
     }
+    // The ticket, on a card of its own: it waits for the guest, since it is
+    // there to be saved. No ticket (unpaid, or the node did not answer in
+    // time) and they go straight on, as before.
+    if (ticket) {
+      const ok = await showCard(
+        ticketCardLines(ticket.view, { name: ticket.name, chain: ticket.chain ?? chain }),
+        { advance: 'tap', label: LAST_STEP_LABEL }
+      );
+      if (!ok) return;
+    }
     await showCard(noInstagram ? noInstagramClosingLines(cfg, code) : instagramLines(cfg));
+  }
+
+  /**
+   * The guest's ticket from the node: the QR code the door scans, and what the
+   * image and wallet links need. Null when there is none to show — a ticket
+   * still to pay for, a code that is not seated, or no answer.
+   */
+  async function fetchTicket(code?: string | null): Promise<{
+    view: TicketView;
+    name: string;
+    chain: { name: string; hex: string } | null;
+  } | null> {
+    if (!code) return null;
+    const res = await api('/api/pass', { code });
+    if (res?.result !== 'ok' || typeof res.qr !== 'string') return null;
+    return {
+      view: {
+        qr: res.qr,
+        ref: String(res.ref),
+        hex: res.chain?.hex ?? '#3ee63e',
+        demo: !!res.demo,
+        wallet: { apple: !!res.wallet?.apple, google: !!res.wallet?.google },
+      },
+      name: String(res.name ?? ''),
+      chain: res.chain ?? null,
+    };
+  }
+
+  /**
+   * Their own link, once they are in: the address (or where it stands), and
+   * the ticket a tap away. This is what a guest opens on the night, so the
+   * ticket is never more than one tap from the address.
+   */
+  async function showAddress(a: { state: string; address?: string; at?: string }, code?: string | null) {
+    const ticket = await fetchTicket(code);
+    const ok = await showCard(
+      addressLines(a),
+      ticket ? { advance: 'tap', label: 'SHOW MY TICKET' } : {}
+    );
+    if (ok && ticket) {
+      await showCard(ticketCardLines(ticket.view, { name: ticket.name, chain: ticket.chain }, 'alone'));
+    }
+    setPhase('end');
   }
 
   /** Clipboard, with the raw text to send by hand if that is refused. */

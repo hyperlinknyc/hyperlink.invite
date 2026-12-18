@@ -1,6 +1,6 @@
 // Every screen's copy, as pure line builders. Nothing here touches React or
 // the browser at import time, so the tests can read the copy directly.
-import { BLANK, L, LOGO, type Line } from '@/components/lines';
+import { BLANK, L, LOGO, type Line, type TicketView } from '@/components/lines';
 import { DEFAULTS } from '@/lib/defaults';
 import { INVITES_PER_GUEST, type ChainColor } from '@/lib/config';
 import { dollars } from '@/lib/tierMath';
@@ -1377,7 +1377,7 @@ export function instagramLines(cfg: Settings): Line[] {
  *  has edges instead, so they go. Waits and the logo are kept. */
 export function trimBlank(lines: Line[]): Line[] {
   const empty = (l: Line) =>
-    !l.logo && !l.wait && l.spans.every((sp) => sp.t === '');
+    !l.logo && !l.wait && !l.ticket && l.spans.every((sp) => sp.t === '');
   let a = 0;
   let b = lines.length;
   while (a < b && empty(lines[a])) a++;
@@ -1393,13 +1393,23 @@ export function trimBlank(lines: Line[]): Line[] {
  * Without a chain (a session saved before chains had colours) it stays the
  * brand green, as before.
  */
-export function signOff(chain?: ChainColor | null, animate = false, hold?: number): Line[] {
+export function signOff(
+  chain?: ChainColor | null,
+  animate = false,
+  hold?: number,
+  /** The guest, by the name on the list: typed under the chain's name. */
+  name?: string,
+  /** A ticket card follows this one, so the next thing is the ticket, not
+   *  the last step. */
+  ticketNext = false
+): Line[] {
   // This card used to open on SEE YOU IN THE DARK, and guests took it for the
   // end and closed the page with Instagram still to come. The goodbye now
   // closes the Instagram card, and this one says plainly that a step is left.
   const head: Line[] = [BLANK, L('// EVERY LINK LEADS TO ANOTHER', 'dim'), BLANK];
-  const next = L('ONE LAST STEP ›', 'next');
-  if (!chain) return [...head, LOGO, BLANK, next];
+  const next = L(ticketNext ? 'YOUR TICKET ›' : 'ONE LAST STEP ›', 'next');
+  const who = name ? [nameLine(name)] : [];
+  if (!chain) return [...head, LOGO, BLANK, ...who, ...(who.length ? [BLANK] : []), next];
 
   // The name waits for the mark itself to finish, not for a timer: the mark's
   // clock stops while the page is hidden, so a timer would name the colour
@@ -1414,8 +1424,49 @@ export function signOff(chain?: ChainColor | null, animate = false, hold?: numbe
     ...head,
     { ...LOGO, chain, animate, hold, onSettled: settled },
     ...(finished ? [{ spans: [], wait: finished }] : []),
-    { spans: [{ t: `// ${chain.name} CHAIN` }], cls: 'chain-label', color: chain.hex },
+    chainLabel(chain),
+    // Their own name under their chain's: the colour is theirs.
+    ...who,
     BLANK,
     next,
+  ];
+}
+
+/** "// VIOLET CHAIN", in the chain's colour. */
+export function chainLabel(chain: { name: string; hex: string }): Line {
+  return { spans: [{ t: `// ${chain.name} CHAIN` }], cls: 'chain-label', color: chain.hex };
+}
+
+/** The guest's full name, as it is on the list and on their ticket. */
+export function nameLine(name: string): Line {
+  return L(name.trim().replace(/\s+/g, ' ').toUpperCase(), 'ticket-name');
+}
+
+/** The ticket block itself: the QR code the door scans, and ways to keep it. */
+export function ticketLine(t: TicketView): Line {
+  return { spans: [], ticket: t };
+}
+
+/**
+ * The ticket card. After the reveal, the same chain and name with the QR the
+ * door scans under them, and the ways to keep it: saved to Photos, or in the
+ * wallet. On the night they show this, the door scans it, and the scan says
+ * which wristband to hand over.
+ *
+ * Its own card rather than more lines on the reveal: the reveal moves on by
+ * itself once the colour lands (guests used to stop there), and a ticket
+ * needs a guest to stay long enough to save it. Coming from the reveal, it
+ * still says a step is left; opened on its own, it is the end.
+ */
+export function ticketCardLines(
+  t: TicketView,
+  who: { name: string; chain?: { name: string; hex: string } | null },
+  after: 'reveal' | 'alone' = 'reveal'
+): Line[] {
+  return [
+    ...(who.chain ? [chainLabel(who.chain)] : []),
+    nameLine(who.name),
+    ticketLine(t),
+    ...(after === 'reveal' ? [BLANK, L('ONE LAST STEP ›', 'next')] : []),
   ];
 }

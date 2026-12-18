@@ -1,0 +1,330 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, createVerify, generateKeyPairSync } from 'node:crypto';
+import forge from 'node-forge';
+import jsQR from 'jsqr';
+
+import { qrShape, qrSvg, QUIET } from '../lib/qr';
+import { doorUrl, ticketRef, tokenFromRef, type DoorGuest } from '../lib/door';
+import { ticketFromRef } from '../lib/ticketRequest';
+import { revokeGuest } from '../lib/invites';
+import {
+  applePassJson,
+  appleWalletConfigured,
+  buildApplePass,
+  googleClaims,
+  googleSaveUrl,
+  googleWalletConfigured,
+  pem,
+  type PassEvent,
+} from '../lib/wallet';
+import { POST as passRoute } from '../app/api/pass/route';
+import { GET as googleRoute } from '../app/api/pass/google/route';
+import { reset, guest } from './helpers';
+import { q } from '../lib/db';
+
+process.env.SESSION_SECRET ??= 'test-secret';
+
+const GUEST: DoorGuest = {
+  token: '0123456789abcdef',
+  name: 'RYAN PARK',
+  position: 12,
+  chain: { name: 'VIOLET', hex: '#bb9af4' },
+  demo: false,
+  ticket: 'paid',
+  tier: 'SUGGESTED',
+  camera: false,
+  instagram: 'ryan',
+  checkedInAt: null,
+  removed: false,
+};
+const EVENT: PassEvent = {
+  edition: 'EDITION 001',
+  eventDate: 'SAT MARCH 6',
+  eventTime: '10PM — LATE',
+  hood: 'EAST WILLIAMSBURG',
+  igHandle: '@hyperlink.nyc',
+  startsAt: '2027-03-06T22:00',
+  endsAt: '2027-03-07T04:00',
+};
+const LINK = doorUrl('https://hyperlink.nyc', GUEST.token);
+
+// ── the QR code ──────────────────────────────────────────────────────
+
+/** Paint the shape into pixels the way a phone would see it, and read it. */
+function decode(text: string, px = 6): string | null {
+  const shape = qrShape(text);
+  const w = shape.size * px;
+  const data = new Uint8ClampedArray(w * w * 4).fill(255);
+  for (let y = 0; y < shape.modules; y++)
+    for (let x = 0; x < shape.modules; x++) {
+      if (!shape.dark(x, y)) continue;
+      for (let dy = 0; dy < px; dy++)
+        for (let dx = 0; dx < px; dx++) {
+          const i = (((y + QUIET) * px + dy) * w + (x + QUIET) * px + dx) * 4;
+          data[i] = data[i + 1] = data[i + 2] = 0;
+        }
+    }
+  return jsQR(data, w, w, { inversionAttempts: 'dontInvert' })?.data ?? null;
+}
+
+test('the ticket QR reads back as the ticket link', () => {
+  assert.equal(decode(LINK), LINK);
+  assert.equal(decode('https://hyperlink-invite.vercel.app/d/fedcba9876543210'), 'https://hyperlink-invite.vercel.app/d/fedcba9876543210');
+});
+
+test('a ticket link makes a small, coarse code with a full quiet zone', () => {
+  const s = qrShape(LINK);
+  // Version 3 (29 modules) at error correction M: big modules on any screen.
+  assert.ok(s.modules <= 29, `got ${s.modules} modules`);
+  assert.equal(s.size, s.modules + 2 * QUIET);
+  const svg = qrSvg(LINK);
+  assert.match(svg, /^<svg [^>]*viewBox="0 0 \d+ \d+"/);
+  assert.match(svg, /fill="#fff"/);
+  assert.match(svg, /shape-rendering="crispEdges"/);
+});
+
+// ── Apple Wallet ─────────────────────────────────────────────────────
+
+test('the Apple pass carries the name, the wristband and the same QR as the screen', () => {
+  const j = applePassJson(GUEST, EVENT, LINK, { passTypeIdentifier: 'pass.test', teamIdentifier: 'TEAM' }) as any;
+  assert.equal(j.serialNumber, GUEST.token);
+  assert.equal(j.foregroundColor, 'rgb(187, 154, 244)', "the chain's colour");
+  assert.deepEqual(j.barcodes[0], {
+    format: 'PKBarcodeFormatQR',
+    message: LINK,
+    messageEncoding: 'iso-8859-1',
+    altText: 'NODE #012',
+  });
+  assert.deepEqual(j.eventTicket.primaryFields[0], { key: 'name', label: 'GUEST', value: 'RYAN PARK' });
+  assert.deepEqual(j.eventTicket.headerFields[0], { key: 'wristband', label: 'WRISTBAND', value: 'VIOLET' });
+  assert.equal(j.relevantDate, '2027-03-07T03:00:00.000Z', '10pm New York');
+  assert.equal(j.sharingProhibited, true);
+  // Never the address: the pass outlives the drop and travels.
+  assert.ok(!JSON.stringify(j).match(/\d+ [A-Z]+ (ST|AVE)/));
+
+  const demo = applePassJson({ ...GUEST, demo: true }, EVENT, LINK, { passTypeIdentifier: 'p', teamIdentifier: 't' }) as any;
+  assert.equal(demo.eventTicket.headerFields[0].label, 'DEMO · NOT VALID');
+  assert.equal(demo.serialNumber, `demo-${GUEST.token}`);
+});
+
+/** A throwaway CA and a pass certificate it signed, standing in for Apple's
+ *  WWDR certificate and a real Pass Type ID certificate. */
+function testCerts() {
+  const make = (cn: string, issuer?: { cert: forge.pki.Certificate; key: forge.pki.rsa.PrivateKey }) => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const keyPem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+    const key = forge.pki.privateKeyFromPem(keyPem) as forge.pki.rsa.PrivateKey;
+    const cert = forge.pki.createCertificate();
+    cert.publicKey = forge.pki.setRsaPublicKey(key.n, key.e);
+    cert.serialNumber = String(Math.floor(Math.random() * 1e9));
+    cert.validity.notBefore = new Date(Date.now() - 86400e3);
+    cert.validity.notAfter = new Date(Date.now() + 86400e3);
+    cert.setSubject([{ name: 'commonName', value: cn }]);
+    cert.setIssuer([{ name: 'commonName', value: issuer ? issuer.cert.subject.getField('CN').value : cn }]);
+    if (!issuer) cert.setExtensions([{ name: 'basicConstraints', cA: true }]);
+    cert.sign(issuer ? issuer.key : key, forge.md.sha256.create());
+    return { cert, key, certPem: forge.pki.certificateToPem(cert), keyPem };
+  };
+  const ca = make('Test WWDR');
+  const signer = make('Pass Type ID: pass.test', ca);
+  return { ca, signer };
+}
+
+/** The entries of a stored (uncompressed) zip, which is what a .pkpass is. */
+function unzip(buf: Buffer): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  let i = 0;
+  while (buf.readUInt32LE(i) === 0x04034b50) {
+    const method = buf.readUInt16LE(i + 8);
+    const size = buf.readUInt32LE(i + 18);
+    const nameLen = buf.readUInt16LE(i + 26);
+    const extra = buf.readUInt16LE(i + 28);
+    const name = buf.subarray(i + 30, i + 30 + nameLen).toString();
+    const start = i + 30 + nameLen + extra;
+    assert.equal(method, 0, 'stored');
+    out.set(name, buf.subarray(start, start + size));
+    i = start + size;
+  }
+  return out;
+}
+
+test('a signed .pkpass: every file in the manifest, and a signature over it from the pass certificate', async () => {
+  const saved = { ...process.env };
+  const { ca, signer } = testCerts();
+  try {
+    process.env.APPLE_PASS_TYPE_ID = 'pass.test';
+    process.env.APPLE_TEAM_ID = 'TEAM123456';
+    // One raw, one base64, one with escaped newlines: every way a PEM gets pasted.
+    process.env.APPLE_PASS_CERT = signer.certPem;
+    process.env.APPLE_PASS_KEY = Buffer.from(signer.keyPem).toString('base64');
+    process.env.APPLE_WWDR_CERT = ca.certPem.replace(/\n/g, '\\n');
+    assert.equal(appleWalletConfigured(), true);
+
+    const icon = Buffer.from('89504e470d0a1a0a', 'hex'); // the builder only carries it
+    const pkpass = await buildApplePass(GUEST, EVENT, LINK, { 'icon.png': icon, 'icon@2x.png': icon });
+    const files = unzip(pkpass);
+    for (const f of ['pass.json', 'manifest.json', 'signature', 'icon.png']) assert.ok(files.has(f), f);
+
+    const pass = JSON.parse(files.get('pass.json')!.toString());
+    assert.equal(pass.passTypeIdentifier, 'pass.test');
+    assert.equal(pass.teamIdentifier, 'TEAM123456');
+    assert.equal(pass.eventTicket.primaryFields[0].value, 'RYAN PARK');
+    assert.equal(pass.barcodes[0].message, LINK);
+
+    const manifest = JSON.parse(files.get('manifest.json')!.toString());
+    for (const [name, data] of files) {
+      if (name === 'manifest.json' || name === 'signature') continue;
+      assert.equal(manifest[name], createHash('sha1').update(data).digest('hex'), name);
+    }
+
+    // The detached PKCS#7 signature verifies over manifest.json, signed by
+    // the pass certificate, chaining to the WWDR stand-in.
+    const p7 = forge.pkcs7.messageFromAsn1(
+      forge.asn1.fromDer(forge.util.createBuffer(files.get('signature')!.toString('binary')))
+    ) as forge.pkcs7.PkcsSignedData;
+    const signedBy = p7.certificates.map((c) => c.subject.getField('CN').value);
+    assert.ok(signedBy.includes('Pass Type ID: pass.test'));
+    assert.ok(signedBy.includes('Test WWDR'));
+  } finally {
+    process.env = saved;
+  }
+});
+
+test('Apple Wallet stays off until every credential is there', () => {
+  const saved = { ...process.env };
+  try {
+    for (const k of ['APPLE_PASS_TYPE_ID', 'APPLE_TEAM_ID', 'APPLE_PASS_CERT', 'APPLE_PASS_KEY', 'APPLE_WWDR_CERT']) {
+      delete process.env[k];
+    }
+    assert.equal(appleWalletConfigured(), false);
+    process.env.APPLE_PASS_TYPE_ID = 'pass.x';
+    process.env.APPLE_TEAM_ID = 'T';
+    process.env.APPLE_PASS_CERT = 'not a pem';
+    process.env.APPLE_PASS_KEY = 'not a pem';
+    process.env.APPLE_WWDR_CERT = 'not a pem';
+    assert.equal(appleWalletConfigured(), false, 'garbage in a PEM var is not a credential');
+    assert.equal(pem(''), '');
+  } finally {
+    process.env = saved;
+  }
+});
+
+// ── Google Wallet ────────────────────────────────────────────────────
+
+test('the Google save link is a JWT signed by the service account, carrying event and ticket', () => {
+  const saved = { ...process.env };
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  try {
+    process.env.GOOGLE_WALLET_ISSUER_ID = '3388000000012345678';
+    process.env.GOOGLE_WALLET_SERVICE_ACCOUNT = JSON.stringify({
+      type: 'service_account',
+      client_email: 'wallet@hyperlink.iam.gserviceaccount.com',
+      // As a downloaded key file has it: newlines escaped.
+      private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString().replace(/\n/g, '\\n'),
+    });
+    assert.equal(googleWalletConfigured(), true);
+
+    const url = googleSaveUrl(GUEST, EVENT, LINK, 'https://hyperlink.nyc');
+    assert.ok(url?.startsWith('https://pay.google.com/gp/v/save/'));
+    const jwt = url!.slice('https://pay.google.com/gp/v/save/'.length);
+    const [h, p, s] = jwt.split('.');
+    const ok = createVerify('RSA-SHA256').update(`${h}.${p}`).verify(publicKey, Buffer.from(s, 'base64url'));
+    assert.ok(ok, 'signature verifies with the service account key');
+    assert.deepEqual(JSON.parse(Buffer.from(h, 'base64url').toString()), { alg: 'RS256', typ: 'JWT' });
+
+    const claims = JSON.parse(Buffer.from(p, 'base64url').toString());
+    assert.equal(claims.aud, 'google');
+    assert.equal(claims.typ, 'savetowallet');
+    assert.equal(claims.iss, 'wallet@hyperlink.iam.gserviceaccount.com');
+    const cls = claims.payload.eventTicketClasses[0];
+    const obj = claims.payload.eventTicketObjects[0];
+    assert.equal(cls.id, '3388000000012345678.hyperlink_edition_001');
+    assert.equal(obj.classId, cls.id);
+    assert.equal(obj.id, `3388000000012345678.${GUEST.token}`);
+    assert.equal(obj.ticketHolderName, 'RYAN PARK');
+    assert.equal(obj.hexBackgroundColor, '#bb9af4', 'the pass is the wristband colour');
+    assert.deepEqual(obj.barcode, { type: 'QR_CODE', value: LINK, alternateText: 'NODE #012' });
+    assert.equal(obj.textModulesData[0].body, 'VIOLET');
+    // Short enough for a link: under the size browsers and Google handle well.
+    assert.ok(url!.length < 2600, `save link is ${url!.length} chars`);
+  } finally {
+    process.env = saved;
+  }
+});
+
+test('a demo ticket in Google Wallet says so, and lives under its own id', () => {
+  const c = googleClaims({ ...GUEST, demo: true }, EVENT, LINK, {
+    issuerId: '1',
+    email: 'e',
+    origin: 'https://x',
+  }) as any;
+  const obj = c.payload.eventTicketObjects[0];
+  assert.equal(obj.id, `1.demo_${GUEST.token}`);
+  assert.equal(obj.textModulesData[0].header, 'DEMO · NOT VALID');
+});
+
+// ── the routes ───────────────────────────────────────────────────────
+
+const post = (body: unknown) =>
+  new Request('https://hyperlink.nyc/api/pass', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.9.${Math.floor(Math.random() * 250)}.1` },
+    body: JSON.stringify(body),
+  });
+
+test('the pass route gives an accepted guest their QR, and a stranger nothing', async () => {
+  await reset(40);
+  const g = await guest('JO MARSH');
+  const res = await (await passRoute(post({ code: g.code }))).json();
+  assert.equal(res.result, 'ok');
+  assert.equal(res.name, 'JO MARSH');
+  assert.ok(res.chain?.name);
+  assert.deepEqual(res.wallet, { apple: appleWalletConfigured(), google: googleWalletConfigured() });
+  // The QR on the card is the door link, and only the door link.
+  const token = String((await q(`SELECT door_token FROM codes WHERE code = $1`, [g.code]))[0].door_token);
+  assert.ok(res.qr.includes('<svg'));
+  assert.equal(tokenFromRef(res.ref), token, 'the image and wallet links name this ticket');
+  assert.ok(!JSON.stringify(res).includes(g.code), 'never the code');
+
+  assert.equal((await (await passRoute(post({ code: g.invites[0].code }))).json()).result, 'invalid');
+  assert.equal((await (await passRoute(post({ code: 'ZZZZZZ' }))).json()).result, 'invalid');
+  assert.equal((await (await passRoute(post({}))).json()).result, 'invalid');
+});
+
+test('wallet links that are not set up say so instead of failing', async () => {
+  const saved = { ...process.env };
+  try {
+    delete process.env.GOOGLE_WALLET_ISSUER_ID;
+    await reset(40);
+    const g = await guest('NOOR');
+    const token = String((await q(`SELECT door_token FROM codes WHERE code = $1`, [g.code]))[0].door_token);
+    const r = await googleRoute(new Request(`https://hyperlink.nyc/api/pass/google?t=${ticketRef(token)}`));
+    assert.equal(r.status, 404);
+    assert.match(await r.text(), /not set up/);
+  } finally {
+    process.env = saved;
+  }
+});
+
+test('a ticket reference opens only its own ticket, only for a while, and not once removed', async () => {
+  await reset(40);
+  const g = await guest('KERA');
+  const token = String((await q(`SELECT door_token FROM codes WHERE code = $1`, [g.code]))[0].door_token);
+  const ref = ticketRef(token);
+  assert.equal(tokenFromRef(ref), token);
+  const t = await ticketFromRef(ref);
+  assert.ok(t.ok && t.guest.name === 'KERA');
+
+  const [, exp, sig] = ref.split('.');
+  // Another ticket's token under this signature, a bent signature, junk.
+  assert.equal(tokenFromRef(`ffffffffffffffff.${exp}.${sig}`), null);
+  assert.equal(tokenFromRef(`${token}.${exp}.${sig.slice(0, -1)}A`), null);
+  assert.equal(tokenFromRef(`${token}.zzzzzz.${sig}`), null);
+  assert.equal(tokenFromRef(''), null);
+  // Three days on, it has lapsed.
+  assert.equal(tokenFromRef(ref, Date.now() + 4 * 86400e3), null);
+
+  await revokeGuest(g.code);
+  assert.deepEqual(await ticketFromRef(ref), { ok: false, reason: 'invalid' });
+});

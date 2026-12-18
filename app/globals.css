@@ -615,6 +615,106 @@ a.cta:active {
   text-align: center;
 }
 
+/* The guest's name under their chain's: the brightest words on the card. */
+.ticket-name {
+  text-align: center;
+  font-size: 1.4em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  margin-top: 0.15em;
+}
+
+/* ── the ticket ────────────────────────────────────────────────────
+   The QR code the door scans, on white (black on white is the one thing
+   every scanner reads, in any light), ringed in the chain's colour (set
+   inline as --chain), and the ways to keep it. */
+.ticket {
+  --chain: var(--green);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0.9em 0 0.2em;
+  animation: ticket-in 420ms ease-out both;
+}
+@keyframes ticket-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+/* A card holding a ticket sits above the glass: the scanlines and the
+   vignette (z-index 3 and 4 on .crt) stay off the QR code, so a screenshot
+   of it is as clean as the code itself. */
+.card:has(.ticket) {
+  z-index: 5;
+}
+.ticket-qr {
+  width: min(56vw, 200px);
+  padding: 6px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 3px var(--chain),
+    0 0 22px color-mix(in srgb, var(--chain) 45%, transparent);
+}
+.ticket-qr img {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+.ticket-note {
+  margin-top: 0.8em;
+  text-align: center;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+.ticket-note + .ticket-note {
+  margin-top: 0.2em;
+}
+.ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 0.8em;
+}
+.ticket-btn,
+a.ticket-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.9em;
+  color: var(--text);
+  text-decoration: none;
+  letter-spacing: 0.08em;
+  border: 1px solid #4a4a47;
+  border-radius: 6px;
+  -webkit-tap-highlight-color: transparent;
+}
+a.ticket-btn.wallet {
+  border-color: var(--chain);
+  color: var(--chain);
+}
+a.ticket-btn:active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticket { animation: none; }
+}
+
+/* A ticket link opened by someone who is not on the door: says what it is. */
+.door-plain {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  letter-spacing: 0.14em;
+}
+
 /* admin table-ish rows reuse .line; keep everything text */
 .admin-block {
   margin: 0.75em 0;
@@ -1448,4 +1548,231 @@ a.cta:active {
 }
 .tier-body .field {
   margin-bottom: 0.25em;
+}
+
+/* ── the door scanner (/door) ──────────────────────────────────────
+   One phone, one hand, a dark doorway: big type, big targets, and the
+   answer as a colour that fills the screen — the wristband's, or red to
+   stop, or amber for a ticket scanned twice. */
+.door {
+  min-height: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: max(14px, env(safe-area-inset-top)) 14px 40px;
+  letter-spacing: 0.08em;
+}
+.door-login {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.door-login form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.door-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-weight: 700;
+}
+.door-count {
+  font-size: 1.3em;
+}
+.door-sync {
+  margin-top: 4px;
+  color: var(--green);
+  font-size: 0.85em;
+}
+.door-sync.off {
+  color: var(--amber);
+}
+.door-bands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: 0.85em;
+}
+.door-cam {
+  position: relative;
+  margin-top: 14px;
+  aspect-ratio: 1;
+  border: 1px solid #2a2a28;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #050605;
+}
+.door-cam video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.door-cam video.hidden {
+  display: none;
+}
+.door-reticle {
+  position: absolute;
+  inset: 18%;
+  border: 2px solid rgba(230, 230, 227, 0.85);
+  border-radius: 12px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35);
+}
+.door-note {
+  margin: 12px;
+  text-align: center;
+}
+.door-btn {
+  min-height: 52px;
+  padding: 0 1.2em;
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--green);
+  background: transparent;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.door-btn.big {
+  min-height: 64px;
+  font-size: 1.1em;
+}
+.door-btn:disabled {
+  opacity: 0.5;
+}
+.door-link {
+  display: block;
+  margin: 8px auto 0;
+  padding: 8px;
+  font: inherit;
+  color: var(--dim);
+  background: none;
+  border: none;
+  letter-spacing: 0.12em;
+}
+.door-input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 16px; /* no zoom on focus in iOS */
+  letter-spacing: 0.08em;
+  color: var(--text);
+  background: #0b0d0c;
+  border: 1px solid #3a3a38;
+  border-radius: 8px;
+}
+.door-find {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.door-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: #0b0d0c;
+  border: 1px solid #2a2a28;
+  border-radius: 8px;
+}
+.door-row .dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+.door-row .who {
+  flex: 1;
+  font-weight: 700;
+}
+.door-result {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  color: #08090b;
+  text-align: center;
+  letter-spacing: 0.08em;
+}
+.door-demo {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  padding: 8px;
+  font-weight: 700;
+  color: var(--amber);
+  background: #08090b;
+  border-radius: 6px;
+}
+.door-head {
+  font-size: clamp(44px, 16vw, 96px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+.door-name {
+  font-size: clamp(24px, 8vw, 44px);
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.door-status {
+  font-weight: 700;
+}
+.door-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.door-camera {
+  padding: 4px 10px;
+  font-weight: 800;
+  color: #e6e6e3;
+  background: #08090b;
+  border-radius: 4px;
+}
+.door-foot {
+  min-height: 1.6em;
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+.door-actions {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 10px;
+}
+.door-actions .door-btn {
+  flex: 1;
+  color: #08090b;
+  border-color: #08090b;
+}
+.door-actions .door-btn.solid {
+  flex: 2;
+  color: #e6e6e3;
+  background: #08090b;
 }

@@ -12,11 +12,12 @@ import {
   type Line,
   type Progress,
   type Span,
+  type TicketView,
 } from './lines';
 import { chainBarLabel, countdown } from '@/app/cards';
 
 export { BLANK, GLITCH_LOGO, L, LOGO };
-export type { ChainBar, Line, Progress, Span };
+export type { ChainBar, Line, Progress, Span, TicketView };
 
 /** Seconds until `deadline`, ticking once a second while there is one. */
 function useSecondsLeft(deadline: number | null): number | null {
@@ -291,6 +292,90 @@ function LineView({
   );
 }
 
+/** Which wallet this phone has. Both on a desktop, where either may be used. */
+function walletOf(): 'apple' | 'google' | 'both' {
+  const ua = navigator.userAgent;
+  if (/android/i.test(ua)) return 'google';
+  // iPadOS reports itself as a Mac; a touch screen gives it away.
+  if (/iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) {
+    return 'apple';
+  }
+  return 'both';
+}
+
+/**
+ * The guest's ticket: the QR code the door scans, ringed in their chain's
+ * colour, and the ways to keep it. Saving goes through the share sheet, whose
+ * "Save Image" puts it in Photos; iOS only opens that straight from a tap, so
+ * the image is fetched as soon as the block is up and handed over on the tap.
+ * Where there is no share sheet, or the image is not in yet, the link opens
+ * the image itself, to be long-pressed and saved.
+ */
+function TicketBlock({ t }: { t: TicketView }) {
+  const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(t.qr)}`;
+  const ref = encodeURIComponent(t.ref);
+  const imageUrl = `/api/pass/image?t=${ref}`;
+  const fileRef = useRef<File | null>(null);
+  const [wallet, setWallet] = useState<'apple' | 'google' | 'both' | null>(null);
+
+  useEffect(() => {
+    setWallet(walletOf());
+    if (typeof navigator.canShare !== 'function') return;
+    let gone = false;
+    fetch(imageUrl)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => {
+        if (!gone && b) fileRef.current = new File([b], 'hyperlink-ticket.png', { type: 'image/png' });
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [imageUrl]);
+
+  const save = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const file = fileRef.current;
+    // A touch screen only: on a computer the image opening in a tab is the
+    // better save, and some desktop share sheets cannot save at all.
+    const touch = window.matchMedia?.('(pointer: coarse)').matches;
+    if (!file || !touch || !navigator.canShare?.({ files: [file] })) return; // the link opens it
+    e.preventDefault();
+    navigator.share({ files: [file] }).catch((err: unknown) => {
+      if ((err as { name?: string })?.name !== 'AbortError') window.open(imageUrl, '_blank');
+    });
+  };
+
+  const apple = t.wallet.apple && wallet !== 'google';
+  const google = t.wallet.google && wallet !== 'apple';
+  return (
+    <div className="ticket" style={{ '--chain': t.hex } as React.CSSProperties}>
+      <div className="ticket-qr">
+        <img src={src} alt="Your ticket's QR code. Show it at the door." />
+      </div>
+      <div className="line ticket-note">SHOW THIS AT THE DOOR</div>
+      {t.demo && <div className="line warn ticket-note">DEMO TICKET · NOT VALID ON THE NIGHT</div>}
+      <div className="ticket-actions" onClick={(e) => e.stopPropagation()}>
+        <a className="ticket-btn" href={imageUrl} target="_blank" rel="noopener" onClick={save}>
+          SAVE TO PHOTOS
+        </a>
+        {/* Opened in place: Safari lays "Add to Apple Wallet" over the page
+            and the guest is back here after. */}
+        {apple && (
+          <a className="ticket-btn wallet" href={`/api/pass/apple?t=${ref}`}>
+            ADD TO APPLE WALLET
+          </a>
+        )}
+        {google && (
+          <a className="ticket-btn wallet" href={`/api/pass/google?t=${ref}`} target="_blank" rel="noopener">
+            ADD TO GOOGLE WALLET
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Moving further than this between press and release is a scroll, not a tap. */
 const TAP_SLOP_PX = 10;
 /** Held longer than this, a press is someone reading, not tapping. */
@@ -529,7 +614,9 @@ export function Screen({
           <div className="deck">
             <div key={cardId} className={`card arrive-${arrive}${exitCls}`}>
               {done.map((line, i) =>
-                line.logo ? (
+                line.ticket ? (
+                  <TicketBlock key={i} t={line.ticket} />
+                ) : line.logo ? (
                   <Logo
                     key={i}
                     chain={line.chain}

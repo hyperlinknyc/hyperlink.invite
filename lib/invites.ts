@@ -1096,6 +1096,8 @@ export type CodeRow = {
   declined_reason: string | null;
   created_at: string;
   decided_at: string | null;
+  /** When the door scanned them in; null until then. */
+  checked_in_at: string | null;
 };
 
 export async function allCodes(world?: World): Promise<CodeRow[]> {
@@ -1104,7 +1106,7 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
                       invitee_phone, passphrase, sms_status, chain_color,
                       slot, email, instagram, no_instagram, ticket_status,
                       ticket_tier_id, ticket_amount, camera_amount, declined_reason,
-                      created_at::text, decided_at::text
+                      created_at::text, decided_at::text, checked_in_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
 }
