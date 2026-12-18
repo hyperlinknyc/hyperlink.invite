@@ -19,6 +19,12 @@ Capacity is enforced atomically in Postgres.
   once that ticket is paid — see `grantBonusInvites()` in `lib/invites.ts`.
 - The guest who takes the final seat mints nothing — the chain ends there.
 - At capacity, all unused codes are killed and the site shows a sealed state.
+- The closing reveal shows the guest's chain colour (their wristband) with
+  their full name under it, then their **ticket**: Add to Apple / Google
+  Wallet first (once keys are set), with the same QR to save to Photos as the
+  backup. The door scans it at `/door` and
+  gets the wristband colour full-screen — no list to search. See RUNBOOK →
+  At the door.
 
 ### Where the rules live
 
@@ -29,6 +35,8 @@ Capacity is enforced atomically in Postgres.
 | Never more than 2 live per guest | `codes_issuer_slot_live` unique index, `lib/db.ts` |
 | Capacity | `event_state.capacity`, edited at `/admin` |
 | What counts as a handle, and as "no Instagram" (`none`, `n/a` …) | `normalizeInstagram()` / `looksLikeNoInstagram()` in `lib/instagram.ts`. A guest can go without; see RUNBOOK → Guests with no Instagram. |
+| What the ticket QR carries | `hyperlink.nyc/d/<door_token>` — `lib/doorToken.ts`. Never the code, which would let whoever photographs it into the guest's session. |
+| Who the door lets in, and a second scan | `checkIn()` in `lib/door.ts`: one conditional UPDATE, so two phones scanning the same ticket get one IN and one ALREADY IN. |
 | When guests are told how many spots are left | `spotsLeftShown()` in `app/cards.ts`, against SHOW LEFT at `/admin`. Display only. The capacity is shown to guests only beside that count. |
 
 ## Stack
@@ -70,8 +78,11 @@ Secrets live in `.env.local` (gitignored — see `.env.example`):
 
 | Var | Meaning |
 |---|---|
-| `ADMIN_PASSWORD` | Password for `/admin` |
-| `SESSION_SECRET` | Signs the admin cookie (`openssl rand -hex 32`) |
+| `ADMIN_PASSWORD` | Password for `/admin` (opens `/door` too) |
+| `SESSION_SECRET` | Signs the admin and door cookies and the ticket links (`openssl rand -hex 32`) |
+| `DOOR_PASSWORD` | Optional. Opens `/door` only, never `/admin` — the one to give door staff |
+| `APPLE_PASS_*`, `APPLE_TEAM_ID`, `APPLE_WWDR_CERT` | Optional. Turns on **Add to Apple Wallet** — see RUNBOOK → Wallet passes |
+| `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_SERVICE_ACCOUNT` | Optional. Turns on **Add to Google Wallet** — same section |
 
 ## Operator script (production data)
 

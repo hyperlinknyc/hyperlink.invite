@@ -61,6 +61,8 @@ export async function GET(req: Request) {
       amount: c.ticket_amount,
       // A disposable camera to hand them at the door, in cents; null for none.
       camera: c.camera_amount,
+      // When the door scanner let them in; null until then.
+      checkedInAt: c.checked_in_at,
     }));
 
   return NextResponse.json({

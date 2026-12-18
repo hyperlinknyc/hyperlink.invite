@@ -168,6 +168,151 @@ bought for how much
 for everyone who bought a disposable camera with their ticket: hand them one
 at the door. The admin door list marks them `+ CAMERA`, and its header says
 how many cameras you need.
+The `checked_in_at` column says when the door scanner let each guest in;
+the admin door list marks them `✓ IN 9:41 PM` and its header counts how many
+are in.
+
+## At the door: scanning tickets
+
+Every accepted guest gets a **ticket** at the end of the flow: their chain
+colour, their full name, and a QR code, which they can save to Photos or
+add to Apple / Google Wallet (see "Wallet passes"). Guests who accepted
+before tickets existed get one too, from their own link. The QR holds only
+a door token, never their code, so a photo of someone's ticket cannot get
+anyone into their invitation.
+
+**Before the night**
+
+1. In Vercel → Settings → Environment Variables, set `DOOR_PASSWORD` to
+   something you can say out loud, and redeploy. That password opens the
+   scanner and nothing else; the admin password works at the door too, but
+   don't hand it out.
+2. On each door phone, open **`hyperlink.nyc/door`** (or `[OPEN DOOR
+   SCANNER]` in the admin door list) and log in. It stays logged in for 24
+   hours.
+3. Open it once on good signal before you get to the venue: the whole list
+   is stored on the phone, so scanning keeps working in a basement.
+4. Rehearse with a demo code: its ticket scans with a `DEMO TICKET · NOT
+   VALID TONIGHT` banner. Demo check-ins are recorded, so a second scan says
+   ALREADY IN; tap UNDO to reset it.
+
+**Scanning**
+
+Tap `START SCANNING` and allow the camera, then hold each ticket in the box.
+A phone's ordinary camera app works too: the QR opens the ticket link, and
+on a phone logged in to `/door` that goes straight to the result.
+
+The whole screen turns one colour and that colour is the instruction:
+
+| screen | meaning |
+|---|---|
+| **their chain colour**, e.g. `VIOLET` | Let them in. Give them that wristband. `+ HAND OVER A CAMERA` if they bought one. |
+| **amber** `ALREADY IN` | This ticket was scanned before, at the time shown. Someone may be using a screenshot of another guest's ticket: ask for ID. A camera buyer's says `CAMERA · GIVEN AT THEIR FIRST SCAN`: don't hand over a second. |
+| **red** `REMOVED` | You took them off the list. Don't admit. |
+| **red** `NOT PAID` | The ticket was sold in the terminal and never paid for. Don't admit on this ticket. |
+| **red** `NOT A TICKET` | Not a HYPERLINK QR at all. |
+| **grey** `UNDONE` | You tapped UNDO; they are not checked in. Scan again to admit. |
+
+Tap `NEXT` (or anywhere) for the next guest. `UNDO` reverses a check-in made
+by mistake.
+
+- **No ticket on them?** Type their name or Instagram handle in the box
+  under the camera and tap them; it checks them in the same way.
+- **Two door phones?** Fine. A ticket scanned on both gets one IN and one
+  ALREADY IN.
+- **No signal?** The top line goes `○ NO SIGNAL` and scans keep working off
+  the list on the phone (`NO SIGNAL · SAVED ON THIS PHONE`). They're sent
+  when signal comes back; `n TO SEND` counts the ones waiting. While offline,
+  the phone only knows its own scans, so a ticket already scanned on another
+  phone may show IN instead of ALREADY IN.
+- **Counts:** `IN 41 / 120` at the top, and per wristband colour under it,
+  with `CAMERAS 12/30`: cameras handed over out of cameras bought. Finding a
+  guest by name marks camera buyers `+CAMERA`.
+
+**Tap to enter?** Not possible. Wallet passes can carry an NFC payload, but
+Apple only allows it for approved businesses using certified NFC terminals,
+and Google's equivalent (Smart Tap) is the same. A phone can't read
+another phone's Wallet pass over NFC. The QR is the fast path.
+
+## Wallet passes
+
+Once a wallet's keys are set, its button leads the ticket card, filled in
+the guest's chain colour: iPhones see Apple Wallet, Android phones Google
+Wallet, a computer both. The QR sits under it as the backup, with `SAVE QR
+TO PHOTOS`. Until the keys are set, the QR is the ticket, full size. Both
+passes carry the same QR, so the door scans a pass, a saved photo and the
+screen the same way. Nothing at the door depends on the wallets.
+
+The pass shows the guest's name, wristband colour, node number, date and
+time, and `CAMERA: INCLUDED` if they bought one. On the night, Wallet can
+offer it on the lock screen around the start time.
+
+Guests who open their invite inside Instagram (or Facebook, TikTok) may find
+the wallet button does nothing: some in-app browsers can't hand a pass to
+the wallet. The card tells them to save the QR instead, and their own link
+or acceptance email, opened in Safari or Chrome, adds the pass properly.
+
+Samsung phones can use Google Wallet. Samsung Wallet itself would need a
+separate Samsung partner account and is not built.
+
+A pass is a snapshot. Date, time and colour are copied into it when the
+guest adds it, and changing settings afterwards does not reach passes
+already saved. Settle the event details before the chain closes. The pass
+never contains the address.
+
+### Apple Wallet
+
+Needs a paid Apple Developer Program membership ($99/year).
+
+1. developer.apple.com → Certificates, Identifiers & Profiles → Identifiers
+   → `+` → **Pass Type IDs**. Name it e.g. `pass.nyc.hyperlink.ticket`: that
+   is `APPLE_PASS_TYPE_ID`. Your Team ID (Membership page) is
+   `APPLE_TEAM_ID`.
+2. Make a key and a signing request:
+
+   ```bash
+   openssl req -new -newkey rsa:2048 -nodes -keyout pass.key -out pass.csr -subj "/CN=HYPERLINK pass"
+   ```
+
+3. Certificates → `+` → **Pass Type ID Certificate**, pick the ID, upload
+   `pass.csr`, download `pass.cer`, then:
+
+   ```bash
+   openssl x509 -inform der -in pass.cer -out pass.pem
+   ```
+
+4. Download Apple's **Worldwide Developer Relations – G4** certificate from
+   apple.com/certificateauthority and convert it the same way to `wwdr.pem`.
+5. In Vercel, set `APPLE_PASS_CERT` to the contents of `pass.pem`,
+   `APPLE_PASS_KEY` to `pass.key`, `APPLE_WWDR_CERT` to `wwdr.pem` (paste
+   them as they are, or `base64 -i file` if the field mangles newlines).
+   Redeploy.
+6. Store `pass.key` in your password manager and delete the local copies.
+   The certificate has an expiry date (shown in the developer portal); new
+   passes can't be signed after it, so renew it before the night if it's
+   close.
+
+Test: open your own link on an iPhone, go to the ticket, tap `ADD TO APPLE
+WALLET`.
+
+### Google Wallet
+
+Free, but Google approves the issuer before everyone can save.
+
+1. pay.google.com/business/console → **Google Wallet API**. Its Issuer ID
+   is `GOOGLE_WALLET_ISSUER_ID`.
+2. console.cloud.google.com → a project → enable the **Google Wallet API**
+   → IAM → Service accounts → create one → Keys → Add key → JSON. Paste the
+   whole JSON file into `GOOGLE_WALLET_SERVICE_ACCOUNT`.
+3. Back in the Wallet console → Users, invite the service account's email
+   as a Developer.
+4. Redeploy. The issuer starts in **demo mode**: only accounts added as
+   test users in the console can save a pass. Request publishing access
+   from the console straight away; Google reviews it and that can take
+   days.
+
+The pass logo is fetched by Google from `/api/pass/mark` on the live site,
+so test Google passes on the deployed site, not on localhost.
 
 ## Instagram follow requests
 
