@@ -207,7 +207,7 @@ The whole screen turns one colour and that colour is the instruction:
 | screen | meaning |
 |---|---|
 | **their chain colour**, e.g. `VIOLET` | Let them in. Give them that wristband. `+ HAND OVER A CAMERA` if they bought one. |
-| **amber** `ALREADY IN` | This ticket was scanned before, at the time shown. Someone may be using a screenshot of another guest's ticket: ask for ID. |
+| **amber** `ALREADY IN` | This ticket was scanned before, at the time shown. Someone may be using a screenshot of another guest's ticket: ask for ID. A camera buyer's says `CAMERA · GIVEN AT THEIR FIRST SCAN`: don't hand over a second. |
 | **red** `REMOVED` | You took them off the list. Don't admit. |
 | **red** `NOT PAID` | The ticket was sold in the terminal and never paid for. Don't admit on this ticket. |
 | **red** `NOT A TICKET` | Not a HYPERLINK QR at all. |
@@ -225,7 +225,9 @@ by mistake.
   when signal comes back; `n TO SEND` counts the ones waiting. While offline,
   the phone only knows its own scans, so a ticket already scanned on another
   phone may show IN instead of ALREADY IN.
-- **Counts:** `IN 41 / 120` at the top, and per wristband colour under it.
+- **Counts:** `IN 41 / 120` at the top, and per wristband colour under it,
+  with `CAMERAS 12/30`: cameras handed over out of cameras bought. Finding a
+  guest by name marks camera buyers `+CAMERA`.
 
 **Tap to enter?** Not possible. Wallet passes can carry an NFC payload, but
 Apple only allows it for approved businesses using certified NFC terminals,
@@ -234,10 +236,24 @@ another phone's Wallet pass over NFC. The QR is the fast path.
 
 ## Wallet passes
 
-The ticket card always shows the QR and `SAVE TO PHOTOS`. The wallet buttons
-appear only once their keys are set (iPhones see Apple, Android sees
-Google, a computer both). Both passes carry the same QR, so the door scans
-them the same way. Nothing at the door depends on them.
+Once a wallet's keys are set, its button leads the ticket card, filled in
+the guest's chain colour: iPhones see Apple Wallet, Android phones Google
+Wallet, a computer both. The QR sits under it as the backup, with `SAVE QR
+TO PHOTOS`. Until the keys are set, the QR is the ticket, full size. Both
+passes carry the same QR, so the door scans a pass, a saved photo and the
+screen the same way. Nothing at the door depends on the wallets.
+
+The pass shows the guest's name, wristband colour, node number, date and
+time, and `CAMERA: INCLUDED` if they bought one. On the night, Wallet can
+offer it on the lock screen around the start time.
+
+Guests who open their invite inside Instagram (or Facebook, TikTok) may find
+the wallet button does nothing: some in-app browsers can't hand a pass to
+the wallet. The card tells them to save the QR instead, and their own link
+or acceptance email, opened in Safari or Chrome, adds the pass properly.
+
+Samsung phones can use Google Wallet. Samsung Wallet itself would need a
+separate Samsung partner account and is not built.
 
 A pass is a snapshot. Date, time and colour are copied into it when the
 guest adds it, and changing settings afterwards does not reach passes

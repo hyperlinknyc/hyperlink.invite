@@ -203,7 +203,9 @@ test('the logged card keeps the copy, without the banner', () => {
 const COLS = 41; // a 360px screen, per the RULE comment in app/cards.ts
 const BUDGET = 12;
 const LOGO_ROWS = 5;
-/** The ticket block at 360px: a 200px QR code, its note, a row of buttons. */
+/** The ticket block at 360px: a 200px QR code, its note, a row of buttons.
+ *  With a wallet set up it is the wallet button, a note, a 150px QR and one
+ *  button: about the same height (checked on an iPhone SE, 568px tall). */
 const TICKET_ROWS = 13;
 
 /** Rows a card takes at 360px: wrapped lines count twice, the mark as five. */

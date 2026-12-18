@@ -98,6 +98,8 @@ export function doorCounts(list: readonly DoorGuest[]): {
   in: number;
   total: number;
   byColor: { name: string; hex: string; in: number; total: number }[];
+  /** Disposable cameras: bought with a ticket, and handed over (the buyer is in). */
+  cameras: { given: number; total: number };
 } {
   const real = list.filter((g) => !g.demo && !g.removed);
   const colors = new Map<string, { name: string; hex: string; in: number; total: number }>();
@@ -112,5 +114,9 @@ export function doorCounts(list: readonly DoorGuest[]): {
     in: real.filter((g) => g.checkedInAt).length,
     total: real.length,
     byColor: [...colors.values()].sort((a, b) => b.total - a.total),
+    cameras: {
+      given: real.filter((g) => g.camera && g.checkedInAt).length,
+      total: real.filter((g) => g.camera).length,
+    },
   };
 }

@@ -186,6 +186,11 @@ export function TicketImage({
       <div style={{ display: 'flex', color: DIM, fontSize: 26, letterSpacing: 4, marginTop: 12 }}>
         {['ONE TICKET · ONE PERSON', node && `NODE ${node}`].filter(Boolean).join(' · ')}
       </div>
+      {guest.camera && (
+        <div style={{ display: 'flex', color, fontSize: 26, letterSpacing: 4, marginTop: 22 }}>
+          + DISPOSABLE CAMERA · PICKED UP AT THE DOOR
+        </div>
+      )}
     </div>
   );
 }

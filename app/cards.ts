@@ -1448,9 +1448,9 @@ export function ticketLine(t: TicketView): Line {
 }
 
 /**
- * The ticket card. After the reveal, the same chain and name with the QR the
- * door scans under them, and the ways to keep it: saved to Photos, or in the
- * wallet. On the night they show this, the door scans it, and the scan says
+ * The ticket card. After the reveal, the same chain and name with the ticket
+ * under them: the wallet button first where a wallet is set up, the QR the
+ * door scans as its backup (see TicketBlock in components/Terminal.tsx). On the night they show this, the door scans it, and the scan says
  * which wristband to hand over.
  *
  * Its own card rather than more lines on the reveal: the reveal moves on by

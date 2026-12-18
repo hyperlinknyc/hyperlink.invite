@@ -304,12 +304,27 @@ function walletOf(): 'apple' | 'google' | 'both' {
 }
 
 /**
- * The guest's ticket: the QR code the door scans, ringed in their chain's
- * colour, and the ways to keep it. Saving goes through the share sheet, whose
- * "Save Image" puts it in Photos; iOS only opens that straight from a tap, so
- * the image is fetched as soon as the block is up and handed over on the tap.
- * Where there is no share sheet, or the image is not in yet, the link opens
- * the image itself, to be long-pressed and saved.
+ * In-app browsers (Instagram, Facebook, TikTok, Snapchat, LINE) are where a
+ * guest who came from a story or a DM lands. Some of them cannot hand a pass
+ * to the wallet, so under the wallet button they are pointed at the QR.
+ */
+function inAppBrowser(): boolean {
+  return /Instagram|FBAN|FBAV|FB_IAB|musical_ly|TikTok|Snapchat|\bLine\//i.test(navigator.userAgent);
+}
+
+/**
+ * The guest's ticket, and the ways to keep it.
+ *
+ * Where a wallet is set up for this phone, the wallet is the ticket: its
+ * button leads, and the QR sits under it, smaller, as the backup (the same
+ * code the pass carries, so either one scans). With no wallet, the QR is the
+ * ticket, at full size, ringed in their chain's colour.
+ *
+ * Saving the QR goes through the share sheet, whose "Save Image" puts it in
+ * Photos; iOS only opens that straight from a tap, so the image is fetched as
+ * soon as the block is up and handed over on the tap. Where there is no share
+ * sheet, or the image is not in yet, the link opens the image itself, to be
+ * long-pressed and saved.
  */
 function TicketBlock({ t }: { t: TicketView }) {
   const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(t.qr)}`;
@@ -317,9 +332,11 @@ function TicketBlock({ t }: { t: TicketView }) {
   const imageUrl = `/api/pass/image?t=${ref}`;
   const fileRef = useRef<File | null>(null);
   const [wallet, setWallet] = useState<'apple' | 'google' | 'both' | null>(null);
+  const [inApp, setInApp] = useState(false);
 
   useEffect(() => {
     setWallet(walletOf());
+    setInApp(inAppBrowser());
     if (typeof navigator.canShare !== 'function') return;
     let gone = false;
     fetch(imageUrl)
@@ -348,29 +365,39 @@ function TicketBlock({ t }: { t: TicketView }) {
 
   const apple = t.wallet.apple && wallet !== 'google';
   const google = t.wallet.google && wallet !== 'apple';
+  const walletFirst = apple || google;
   return (
-    <div className="ticket" style={{ '--chain': t.hex } as React.CSSProperties}>
+    <div
+      className={`ticket${walletFirst ? ' wallet-first' : ''}`}
+      style={{ '--chain': t.hex } as React.CSSProperties}
+    >
+      {walletFirst && (
+        <div className="ticket-wallets" onClick={(e) => e.stopPropagation()}>
+          {/* Opened in place: Safari lays "Add to Apple Wallet" over the page
+              and the guest is back here after. */}
+          {apple && (
+            <a className="ticket-btn wallet" href={`/api/pass/apple?t=${ref}`}>
+              ADD TO APPLE WALLET
+            </a>
+          )}
+          {google && (
+            <a className="ticket-btn wallet" href={`/api/pass/google?t=${ref}`} target="_blank" rel="noopener">
+              ADD TO GOOGLE WALLET
+            </a>
+          )}
+          {inApp && <div className="line dim ticket-note">{"IF YOUR WALLET DOESN'T OPEN, SAVE THE QR BELOW"}</div>}
+        </div>
+      )}
+      {walletFirst && <div className="line ticket-note">BACKUP QR · SAME TICKET</div>}
       <div className="ticket-qr">
         <img src={src} alt="Your ticket's QR code. Show it at the door." />
       </div>
-      <div className="line ticket-note">SHOW THIS AT THE DOOR</div>
+      {!walletFirst && <div className="line ticket-note">SHOW THIS AT THE DOOR</div>}
       {t.demo && <div className="line warn ticket-note">DEMO TICKET · NOT VALID ON THE NIGHT</div>}
       <div className="ticket-actions" onClick={(e) => e.stopPropagation()}>
         <a className="ticket-btn" href={imageUrl} target="_blank" rel="noopener" onClick={save}>
-          SAVE TO PHOTOS
+          {walletFirst ? 'SAVE QR TO PHOTOS' : 'SAVE TO PHOTOS'}
         </a>
-        {/* Opened in place: Safari lays "Add to Apple Wallet" over the page
-            and the guest is back here after. */}
-        {apple && (
-          <a className="ticket-btn wallet" href={`/api/pass/apple?t=${ref}`}>
-            ADD TO APPLE WALLET
-          </a>
-        )}
-        {google && (
-          <a className="ticket-btn wallet" href={`/api/pass/google?t=${ref}`} target="_blank" rel="noopener">
-            ADD TO GOOGLE WALLET
-          </a>
-        )}
       </div>
     </div>
   );

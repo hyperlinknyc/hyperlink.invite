@@ -691,9 +691,36 @@ a.ticket-btn {
   border-radius: 6px;
   -webkit-tap-highlight-color: transparent;
 }
+/* With a wallet on this phone, the wallet button is the ticket: filled in the
+   chain's colour, full width, first. The QR under it is the backup. */
+.ticket-wallets {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: min(100%, 300px);
+  margin-bottom: 0.9em;
+}
 a.ticket-btn.wallet {
+  justify-content: center;
+  min-height: 52px;
+  font-weight: 700;
+  color: #08090b;
+  background: var(--chain);
   border-color: var(--chain);
-  color: var(--chain);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--chain) 40%, transparent);
+}
+.ticket-wallets .ticket-note {
+  margin-top: 0.2em;
+}
+.wallet-first > .ticket-note {
+  margin: 0 0 0.6em;
+}
+.wallet-first .ticket-qr {
+  width: min(40vw, 150px);
+  padding: 5px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--chain);
 }
 a.ticket-btn:active {
   background: var(--text);
@@ -1746,12 +1773,17 @@ a.ticket-btn:active {
   gap: 4px;
   margin-top: 6px;
 }
+/* Black on the wristband colour, as big as the name: the one extra thing to
+   hand over, so it cannot be read past. */
 .door-camera {
-  padding: 4px 10px;
+  margin-top: 10px;
+  padding: 10px 16px;
+  font-size: clamp(18px, 6vw, 28px);
   font-weight: 800;
+  letter-spacing: 0.06em;
   color: #e6e6e3;
   background: #08090b;
-  border-radius: 4px;
+  border-radius: 8px;
 }
 .door-foot {
   min-height: 1.6em;

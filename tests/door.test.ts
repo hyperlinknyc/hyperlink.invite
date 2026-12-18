@@ -271,3 +271,27 @@ test('find by name or handle on the phone; the people on the list first', async 
   assert.equal(counts.total, 2, 'a removed guest is not expected in');
   assert.equal(counts.in, 0);
 });
+
+test('a camera bought with the ticket is on the scan and counted at the door, and only for its buyer', async () => {
+  await reset(40);
+  const cam = await guest('CAM BUYER');
+  const plain = await guest('NO CAMERA');
+  await markTicketPaid(cam.code, 'pi_cam', 2000, 1500);
+  await markTicketPaid(plain.code, 'pi_plain', 2000);
+
+  const first = await checkIn(await tokenOf(cam.code));
+  assert.equal(first.result, 'in');
+  assert.equal(first.guest?.camera, true, 'the door is told to hand one over');
+  assert.equal((await doorLookup(await tokenOf(plain.code)))?.camera, false);
+
+  // A second scan still knows about the camera (the screen says it was
+  // given at the first scan, rather than to hand over another).
+  const again = await checkIn(await tokenOf(cam.code));
+  assert.equal(again.result, 'already');
+  assert.equal(again.guest?.camera, true);
+
+  const live = (await doorList()).filter((g) => !g.demo);
+  assert.deepEqual(doorCounts(live).cameras, { given: 1, total: 1 });
+  await undoCheckIn(await tokenOf(cam.code));
+  assert.deepEqual(doorCounts((await doorList()).filter((g) => !g.demo)).cameras, { given: 0, total: 1 });
+});

@@ -264,6 +264,22 @@ test('a demo ticket in Google Wallet says so, and lives under its own id', () =>
   assert.equal(obj.textModulesData[0].header, 'DEMO · NOT VALID');
 });
 
+test('a camera bought with the ticket is on both passes, and only when it was bought', () => {
+  const ids = { passTypeIdentifier: 'p', teamIdentifier: 't' };
+  const withCam = applePassJson({ ...GUEST, camera: true }, EVENT, LINK, ids) as any;
+  const without = applePassJson(GUEST, EVENT, LINK, ids) as any;
+  const keys = (j: any) => [...j.eventTicket.secondaryFields, ...j.eventTicket.backFields].map((f: any) => f.key);
+  assert.ok(keys(withCam).includes('camera'));
+  assert.ok(keys(withCam).includes('camera-note'));
+  assert.ok(!keys(without).some((k: string) => k.startsWith('camera')));
+
+  const o = { issuerId: '1', email: 'e', origin: 'https://x' };
+  const mods = (g: DoorGuest) =>
+    (googleClaims(g, EVENT, LINK, o) as any).payload.eventTicketObjects[0].textModulesData.map((m: any) => m.id);
+  assert.ok(mods({ ...GUEST, camera: true }).includes('camera'));
+  assert.ok(!mods(GUEST).includes('camera'));
+});
+
 // ── the routes ───────────────────────────────────────────────────────
 
 const post = (body: unknown) =>

@@ -386,6 +386,9 @@ export default function Door() {
           {counts.byColor.map((c) => (
             <span key={c.name} style={{ color: c.hex }}>{`${c.name} ${c.in}/${c.total}`}</span>
           ))}
+          {counts.cameras.total > 0 && (
+            <span>{`CAMERAS ${counts.cameras.given}/${counts.cameras.total}`}</span>
+          )}
         </div>
       )}
 
@@ -433,6 +436,7 @@ export default function Door() {
             <span className="who">{g.name}</span>
             <span className="dim">
               {g.removed ? 'REMOVED' : g.checkedInAt ? `IN ${clock(g.checkedInAt)}` : g.instagram ? `@${g.instagram}` : ''}
+              {g.camera && !g.removed ? ' · +CAMERA' : ''}
               {g.demo ? ' · DEMO' : ''}
             </span>
           </button>
@@ -499,10 +503,13 @@ function Result({
       <div className="door-head">{headline}</div>
       {g && <div className="door-name">{g.name}</div>}
       <div className="door-status">{status}</div>
+      {/* Bought with the ticket. Its own banner on an admit, where it is an
+          instruction; on a second scan only a note, so nobody gets two. */}
+      {g?.camera && result === 'in' && <div className="door-camera">+ HAND OVER A CAMERA</div>}
       {g && (
         <div className="door-extra">
           {result === 'already' && g.chain && <div>{`WRISTBAND · ${g.chain.name}`}</div>}
-          {g.camera && !stop && <div className="door-camera">+ HAND OVER A CAMERA</div>}
+          {result === 'already' && g.camera && <div>CAMERA · GIVEN AT THEIR FIRST SCAN</div>}
           {g.ticket === 'paid' && <div>{`PAID${g.tier ? ` · ${g.tier}` : ''}`}</div>}
           {g.ticket === 'elsewhere' && <div>TICKET SOLD ELSEWHERE · CHECK THEIR RECEIPT</div>}
           <div>{[node(g.position) && `NODE ${node(g.position)}`, g.instagram && `@${g.instagram}`].filter(Boolean).join(' · ')}</div>

@@ -146,6 +146,8 @@ export function applePassJson(
       primaryFields: [{ key: 'name', label: 'GUEST', value: g.name }],
       secondaryFields: [
         { key: 'edition', label: 'EDITION', value: ev.edition },
+        // Bought with the ticket: the guest sees it here, the door sees it on the scan.
+        ...(g.camera ? [{ key: 'camera', label: 'CAMERA', value: 'INCLUDED' }] : []),
         ...(node ? [{ key: 'node', label: 'NODE', value: node, textAlignment: 'PKTextAlignmentRight' }] : []),
       ],
       auxiliaryFields: [
@@ -159,6 +161,9 @@ export function applePassJson(
           label: 'AT THE DOOR',
           value: 'Show this code. One ticket, one person — it only scans in once.',
         },
+        ...(g.camera
+          ? [{ key: 'camera-note', label: 'YOUR CAMERA', value: 'A disposable camera comes with your ticket. The door hands it over when you scan in.' }]
+          : []),
         {
           key: 'address',
           label: 'THE ADDRESS',
@@ -259,6 +264,9 @@ export function googleClaims(
               body: g.chain?.name ?? '—',
             },
             { id: 'when', header: 'WHEN', body: [ev.eventDate, ev.eventTime].filter(Boolean).join(' · ') },
+            ...(g.camera
+              ? [{ id: 'camera', header: 'CAMERA', body: 'Included. The door hands it over when you scan in.' }]
+              : []),
           ],
         },
       ],

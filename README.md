@@ -20,8 +20,9 @@ Capacity is enforced atomically in Postgres.
 - The guest who takes the final seat mints nothing — the chain ends there.
 - At capacity, all unused codes are killed and the site shows a sealed state.
 - The closing reveal shows the guest's chain colour (their wristband) with
-  their full name under it, then their **ticket**: a QR code they can save to
-  Photos or add to Apple / Google Wallet. The door scans it at `/door` and
+  their full name under it, then their **ticket**: Add to Apple / Google
+  Wallet first (once keys are set), with the same QR to save to Photos as the
+  backup. The door scans it at `/door` and
   gets the wristband colour full-screen — no list to search. See RUNBOOK →
   At the door.
 
