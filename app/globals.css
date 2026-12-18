@@ -626,6 +626,94 @@ a.cta:active {
   color: var(--chip, inherit);
 }
 
+/* ── admin invite chain ────────────────────────────────────────────
+   The tree's ├─ │ └─ lines sit in a gutter of their own and the row beside
+   them. A row too long for a phone then wraps under its own text, not back
+   to the left edge, where it used to land among the tree lines of the rows
+   above and read as part of someone else's chain. */
+.tree-row {
+  display: flex;
+}
+.tree-gutter {
+  flex: none;
+  display: flex;
+}
+/* One level of the tree. Lines are borders, not │ characters, so they run
+   the whole height of a row that wraps. 0.8em is half of the 1.6 line
+   height: the middle of the row's first line, where the branch meets it. */
+.tg {
+  flex: none;
+  width: 3ch;
+  position: relative;
+}
+.tg-pipe::before,
+.tg-tee::before,
+.tg-elbow::before {
+  content: '';
+  position: absolute;
+  left: 0.5ch;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--dim);
+}
+.tg-elbow::before {
+  bottom: auto;
+  height: 0.8em;
+}
+.tg-tee::after,
+.tg-elbow::after {
+  content: '';
+  position: absolute;
+  left: 0.5ch;
+  right: 0.6ch;
+  top: 0.8em;
+  border-top: 1px solid var(--dim);
+}
+.tree-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* A phone: narrower levels, so a chain ten people deep still leaves room for
+   a name, and no codes on the rows (an open row shows its code). */
+@media (max-width: 559px) {
+  .tg {
+    width: 2ch;
+  }
+  .tg-tee::after,
+  .tg-elbow::after {
+    right: 0.3ch;
+  }
+  .tree-code {
+    display: none;
+  }
+}
+/* Each seed's colour line opens a little space, so one chain ends visibly
+   before the next begins. */
+.tree-head {
+  margin-top: 0.6em;
+}
+/* A row opens to its trace and actions when tapped. Plain text, so the tree
+   still reads as text; the name underlines under a pointer to say so. */
+.tree-tap {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tree-tap:hover .tree-main {
+  text-decoration: underline;
+  text-decoration-color: var(--dim);
+  text-underline-offset: 0.2em;
+}
+/* What FIND matched: a faint bar behind the row, not a colour, so the chain
+   colours still read. */
+.tree-hit .tree-body {
+  background: rgba(230, 230, 227, 0.09);
+}
+/* Under an open row. Smaller, so the row it belongs to stays the line the
+   eye follows. */
+.tree-detail .tree-body {
+  font-size: 0.92em;
+}
+
 /* ── admin settings rows ───────────────────────────────────────────
    label, field, and a hint explaining the field. On a phone these cannot
    share one line: the hint was flex: 0 0 auto, so it never gave ground,
