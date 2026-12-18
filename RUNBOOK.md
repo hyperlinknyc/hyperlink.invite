@@ -190,9 +190,12 @@ anyone into their invitation.
    you lock out a phone that walked off. The admin password opens the door
    too, but don't hand it out. (A `DOOR_PASSWORD` set in Vercel does the
    same job; one set in `/admin` replaces it.)
-2. On each door phone, open **`hyperlink.nyc/door`** (or `[OPEN DOOR
-   SCANNER]` in the admin door list) and log in. It stays logged in for 24
-   hours.
+2. Log in each door phone. The easiest way needs no link: scan any
+   guest's ticket QR with the phone's own camera app, type the door
+   password under `DOOR STAFF`, and that guest's result comes up. (Or open
+   **`hyperlink.nyc/door`**, or `[OPEN DOOR SCANNER]` in the admin door
+   list, and log in there.) It stays logged in for 24 hours, or until you
+   change the door password.
 3. Open it once on good signal before you get to the venue: the whole list
    is stored on the phone, so scanning keeps working in a basement.
 4. Rehearse with a demo code: its ticket scans with a `DEMO TICKET · NOT
@@ -203,7 +206,13 @@ anyone into their invitation.
 
 Tap `START SCANNING` and allow the camera, then hold each ticket in the box.
 A phone's ordinary camera app works too: the QR opens the ticket link, and
-on a phone logged in to `/door` that goes straight to the result.
+on a logged-in phone that goes straight to the result. Not logged in yet,
+it asks for the door password first. A guest who scans their own QR sees
+only `THIS IS A TICKET. SHOW IT AT THE DOOR.` and a password box they
+can't use; it never shows whose ticket it is or whether it's real. After
+the first guest, `START SCANNING` on the door screen is quicker than
+going back to the camera app, and it is the one that works with no
+signal: a camera-app scan needs signal to open the link.
 
 The whole screen turns one colour and that colour is the instruction:
 

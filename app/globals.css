@@ -739,7 +739,22 @@ a.ticket-btn:active {
   align-items: center;
   justify-content: center;
   gap: 0.3em;
+  padding: 24px 20px;
   letter-spacing: 0.14em;
+}
+/* Under it, the door password for staff who opened it with the camera app. */
+.door-unlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(100%, 340px);
+  margin-top: 3em;
+  padding-top: 1.6em;
+  border-top: 1px solid #262626;
+  letter-spacing: 0.08em;
+}
+.door-unlock .line {
+  text-align: center;
 }
 
 /* admin table-ish rows reuse .line; keep everything text */
