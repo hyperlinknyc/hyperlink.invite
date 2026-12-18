@@ -713,8 +713,8 @@ a.ticket-btn.wallet {
 .ticket-wallets .ticket-note {
   margin-top: 0.2em;
 }
-.wallet-first > .ticket-note {
-  margin: 0 0 0.6em;
+.ticket-backup {
+  margin-top: 0.5em;
 }
 .wallet-first .ticket-qr {
   width: min(40vw, 150px);

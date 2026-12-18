@@ -388,7 +388,6 @@ function TicketBlock({ t }: { t: TicketView }) {
           {inApp && <div className="line dim ticket-note">{"IF YOUR WALLET DOESN'T OPEN, SAVE THE QR BELOW"}</div>}
         </div>
       )}
-      {walletFirst && <div className="line ticket-note">BACKUP QR · SAME TICKET</div>}
       <div className="ticket-qr">
         <img src={src} alt="Your ticket's QR code. Show it at the door." />
       </div>
@@ -399,6 +398,8 @@ function TicketBlock({ t }: { t: TicketView }) {
           {walletFirst ? 'SAVE QR TO PHOTOS' : 'SAVE TO PHOTOS'}
         </a>
       </div>
+      {/* Last, so the wallet reads as the first choice and the QR as the spare. */}
+      {walletFirst && <div className="line ticket-note ticket-backup">BACKUP QR · SAME TICKET</div>}
     </div>
   );
 }
