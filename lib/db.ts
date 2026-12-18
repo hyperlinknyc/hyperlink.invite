@@ -307,6 +307,14 @@ const SCHEMA: Stmt[] = [
   // same ticket is told when the first one was, which is how a screenshot
   // handed to a friend gets caught.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ`,
+  // The door password set from /admin, hashed (lib/adminAuth.ts). One row at
+  // most. Its own table, not a settings column: settings travel to guests'
+  // browsers, and this never leaves the server.
+  `CREATE TABLE IF NOT EXISTS door_access (
+    id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    pass_hash TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
 
   // ── expiry ─────────────────────────────────────────────────────────────
   // A code nobody passes on is worth less than one back in the inviter's hands:

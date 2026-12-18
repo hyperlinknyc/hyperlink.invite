@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { isAuthed } from '@/lib/adminAuth';
+import { doorPasswordStatus, isAuthed } from '@/lib/adminAuth';
 import { allCodes, freeSlots, takenChainColors, worldState } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
 import { WORLD_DEMO, WORLD_LIVE } from '@/lib/defaults';
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   if (!isAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
 
-  const [codes, live, demo, settings, liveTaken, demoTaken, open, sales] =
+  const [codes, live, demo, settings, liveTaken, demoTaken, open, sales, door] =
     await Promise.all([
       allCodes(),
       worldState(WORLD_LIVE),
@@ -23,6 +23,8 @@ export async function GET(req: Request) {
       freeSlots(WORLD_LIVE),
       // What each tier has sold and is holding, and what the door has taken.
       tierStats(WORLD_LIVE),
+      // Where the door password comes from: /admin, Vercel, or neither.
+      doorPasswordStatus(),
     ]);
   const tierName = new Map(settings.tiers.map((t) => [t.id, t.name]));
 
@@ -79,6 +81,7 @@ export async function GET(req: Request) {
       remaining: demo.remaining,
       ...tally(demoCodes),
     },
+    door,
     settings,
     codes: liveCodes,
     demoCodes,

@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
  * when the doorway has no signal.
  */
 export async function GET(req: Request) {
-  if (!isDoorAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!(await isDoorAuthed(req))) return NextResponse.json({ ok: false }, { status: 401 });
   const guests = await doorList();
   return NextResponse.json(
     { ok: true, at: new Date().toISOString(), guests },

@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import { q } from './db';
 
 const COOKIE_NAME = 'hl_admin';
 const SESSION_HOURS = 24 * 7;
@@ -32,15 +33,87 @@ export function checkPassword(password: string): boolean {
   return same(password, expected);
 }
 
+// ── the door password ────────────────────────────────────────────────
+// Where it comes from, first match wins:
+//   1. one set in /admin (stored hashed, in door_access)
+//   2. the DOOR_PASSWORD env var
+// The admin password always opens the door as well, so the door is never
+// locked out by a password nobody remembers setting.
+
+export type DoorPasswordSource = 'admin' | 'env' | 'none';
+
+/** scrypt, salted: what /admin stores. Never the password itself. */
+function hashDoorPassword(password: string, salt = randomBytes(16).toString('hex')): string {
+  return `scrypt$${salt}$${scryptSync(password, salt, 32).toString('hex')}`;
+}
+
+function matchesHash(password: string, stored: string): boolean {
+  const [kind, salt, hex] = stored.split('$');
+  if (kind !== 'scrypt' || !salt || !hex) return false;
+  return same(hashDoorPassword(password, salt), stored);
+}
+
+async function storedDoorHash(): Promise<{ hash: string; changedAt: string } | null> {
+  const rows = await q(`SELECT pass_hash, changed_at::text AS changed_at FROM door_access WHERE id = 1`);
+  return rows.length ? { hash: String(rows[0].pass_hash), changedAt: String(rows[0].changed_at) } : null;
+}
+
+/** Which door password is in force, for /admin. Never the password. */
+export async function doorPasswordStatus(): Promise<{ source: DoorPasswordSource; changedAt: string | null }> {
+  const stored = await storedDoorHash();
+  if (stored) return { source: 'admin', changedAt: stored.changedAt };
+  return { source: process.env.DOOR_PASSWORD ? 'env' : 'none', changedAt: null };
+}
+
+export type SetDoorPassword = { ok: true } | { ok: false; reason: 'short' | 'long' | 'admin' };
+
+/** Set (or replace) the door password from /admin. Door phones logged in
+ *  with the old one are logged out: their cookies were signed against it. */
+export async function setDoorPassword(password: string): Promise<SetDoorPassword> {
+  const p = password.trim();
+  if (p.length < 4) return { ok: false, reason: 'short' };
+  if (p.length > 100) return { ok: false, reason: 'long' };
+  // The point of a door password is that it cannot open /admin.
+  if (checkPassword(p)) return { ok: false, reason: 'admin' };
+  await q(
+    `INSERT INTO door_access (id, pass_hash, changed_at) VALUES (1, $1, now())
+     ON CONFLICT (id) DO UPDATE SET pass_hash = EXCLUDED.pass_hash, changed_at = now()`,
+    [hashDoorPassword(p)]
+  );
+  return { ok: true };
+}
+
+/** Back to DOOR_PASSWORD (or the admin password alone). Logs door phones out. */
+export async function clearDoorPassword(): Promise<void> {
+  await q(`DELETE FROM door_access WHERE id = 1`);
+}
+
 /**
- * The door login. DOOR_PASSWORD when it is set, so the organiser can hand the
- * door a password that cannot open /admin; the admin password works too, so
- * the door is never locked out by an env var nobody set.
+ * The door login: the password set in /admin, else DOOR_PASSWORD, so the
+ * organiser can hand the door one that cannot open /admin; the admin
+ * password works too. Surrounding spaces are forgiven, as /admin trims them.
  */
-export function checkDoorPassword(password: string): boolean {
-  const door = process.env.DOOR_PASSWORD;
-  if (door && same(password, door)) return true;
-  return checkPassword(password);
+export async function checkDoorPassword(password: string): Promise<boolean> {
+  const p = password.trim();
+  if (checkPassword(password)) return true;
+  if (!p) return false;
+  const stored = await storedDoorHash();
+  if (stored) return matchesHash(p, stored.hash);
+  const env = process.env.DOOR_PASSWORD;
+  return !!env && same(p, env);
+}
+
+/**
+ * What a door cookie is signed against besides its expiry: the password in
+ * force. Change the password and every door cookie made under the old one
+ * stops verifying, so a phone that walked off is locked out. Only ever an
+ * HMAC input: it never leaves the server.
+ */
+async function doorEpoch(): Promise<string> {
+  const stored = await storedDoorHash();
+  if (stored) return `admin:${stored.hash}`;
+  const env = process.env.DOOR_PASSWORD;
+  return env ? `env:${createHash('sha256').update(env).digest('hex')}` : 'none';
 }
 
 function cookie(name: string, value: string, hours: number): string {
@@ -61,10 +134,12 @@ export function sessionCookie(): string {
   return cookie(COOKIE_NAME, `${exp}.${sign(exp)}`, SESSION_HOURS);
 }
 
-/** The door's cookie: one night long, signed apart from the admin one. */
-export function doorCookie(): string {
+/** The door's cookie: one night long, signed apart from the admin one, and
+ *  against the door password in force (see doorEpoch). */
+export async function doorCookie(): Promise<string> {
   const exp = String(Date.now() + DOOR_HOURS * 3600 * 1000);
-  return cookie(DOOR_COOKIE, `${exp}.${sign(`door.${exp}`)}`, DOOR_HOURS);
+  const epoch = await doorEpoch();
+  return cookie(DOOR_COOKIE, `${exp}.${sign(`door.${exp}.${epoch}`)}`, DOOR_HOURS);
 }
 
 function readSigned(req: Request, name: string, signed: (exp: string) => string): boolean {
@@ -82,6 +157,9 @@ export function isAuthed(req: Request): boolean {
 }
 
 /** Door staff, or the organiser: admin can always work the door. */
-export function isDoorAuthed(req: Request): boolean {
-  return readSigned(req, DOOR_COOKIE, (exp) => `door.${exp}`) || isAuthed(req);
+export async function isDoorAuthed(req: Request): Promise<boolean> {
+  if (isAuthed(req)) return true;
+  if (!/(?:^|;\s*)hl_door=/.test(req.headers.get('cookie') ?? '')) return false;
+  const epoch = await doorEpoch();
+  return readSigned(req, DOOR_COOKIE, (exp) => `door.${exp}.${epoch}`);
 }
