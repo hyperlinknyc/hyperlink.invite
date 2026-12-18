@@ -26,8 +26,13 @@ const QUEUE_KEY = 'hl_door_queue';
 const SYNC_MS = 30_000;
 /** A server slower than this is treated as no signal. */
 const TIMEOUT_MS = 4_000;
-/** The same ticket held in front of the camera is one scan, not many. */
-const SAME_SCAN_MS = 5_000;
+/**
+ * A ticket held in front of the camera is one scan however long it stays:
+ * it is read again only once it has been out of view this long. Long enough
+ * to ride out frames the camera cannot read (glare, a shaking hand), short
+ * enough that a screenshot passed back to a friend is caught as ALREADY IN.
+ */
+const GONE_MS = 3_000;
 /** How often a frame is read for a code. */
 const SCAN_EVERY_MS = 160;
 
@@ -119,7 +124,14 @@ export default function Door() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const lastRef = useRef<{ token: string; at: number }>({ token: '', at: 0 });
+  // The last code the camera acted on, and when it was last seen in view.
+  const lastRef = useRef<{ token: string; seenAt: number }>({ token: '', seenAt: 0 });
+  // A result is up: the camera keeps watching (so a ticket still held up
+  // stays "seen") but acts on nothing until the door taps NEXT.
+  const shownRef = useRef(false);
+  useEffect(() => {
+    shownRef.current = shown !== null;
+  }, [shown]);
   const seqRef = useRef(0);
 
   const putList = useCallback((next: DoorGuest[]) => {
@@ -258,7 +270,7 @@ export default function Door() {
     const t = tokenFromScan(new URLSearchParams(window.location.search).get('t') ?? '');
     if (!t) return;
     window.history.replaceState(null, '', '/door');
-    lastRef.current = { token: t, at: Date.now() };
+    lastRef.current = { token: t, seenAt: Date.now() };
     void scan(t);
   }, [authed, scan]);
 
@@ -304,15 +316,23 @@ export default function Door() {
         if (v && c && v.readyState >= 2) {
           try {
             const text = await read(v, c);
-            const token = text ? tokenFromScan(text) : null;
-            const now = Date.now();
-            if (text && !token && (lastRef.current.token !== text || now - lastRef.current.at > SAME_SCAN_MS)) {
-              lastRef.current = { token: text, at: now };
-              setShown({ result: 'unknown', offline: false, checking: false });
-              navigator.vibrate?.([180, 90, 180]);
-            } else if (token && (lastRef.current.token !== token || now - lastRef.current.at > SAME_SCAN_MS)) {
-              lastRef.current = { token, at: now };
-              void scan(token);
+            if (text) {
+              const token = tokenFromScan(text);
+              const key = token ?? text;
+              const now = Date.now();
+              const last = lastRef.current;
+              const same = key === last.token;
+              // New: a different code, or this one back after leaving view.
+              const fresh = !same || now - last.seenAt > GONE_MS;
+              if (same) last.seenAt = now;
+              if (fresh && !shownRef.current) {
+                lastRef.current = { token: key, seenAt: now };
+                if (token) void scan(token);
+                else {
+                  setShown({ result: 'unknown', offline: false, checking: false });
+                  navigator.vibrate?.([180, 90, 180]);
+                }
+              }
             }
           } catch {}
         }

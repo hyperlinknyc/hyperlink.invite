@@ -216,8 +216,13 @@ The whole screen turns one colour and that colour is the instruction:
 | **red** `NOT A TICKET` | Not a HYPERLINK QR at all. |
 | **grey** `UNDONE` | You tapped UNDO; they are not checked in. Scan again to admit. |
 
-Tap `NEXT` (or anywhere) for the next guest. `UNDO` reverses a check-in made
-by mistake.
+The result stays up until you tap `NEXT` (or anywhere): the scanner reads
+nothing else meanwhile, so each guest is one clear screen. A ticket still
+held up after `NEXT` is not read twice; it counts as a new scan only once it
+has been out of view for 3 seconds (which is how a screenshot passed back
+to a friend shows up as ALREADY IN). The phone buzzes once for a guest to
+let in and twice for anything else. `UNDO` reverses a check-in made by
+mistake.
 
 - **No ticket on them?** Type their name or Instagram handle in the box
   under the camera and tap them; it checks them in the same way.
