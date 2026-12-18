@@ -4,6 +4,24 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
 import type { Tier } from '@/lib/tierMath';
+import {
+  type ChainIndex,
+  cameInOn,
+  findInChain,
+  indexChain,
+  invitedTo,
+  inviteLabel,
+  inviteState,
+  inviterOf,
+  isFreeSlot,
+  isPerson,
+  normalizeQuery,
+  personName,
+  replacementOf,
+  seatTag,
+  shortTag,
+  traceText,
+} from '@/lib/chainView';
 
 type ChainColor = { name: string; hex: string; glow: number };
 
@@ -24,6 +42,10 @@ type CodeRow = {
   chain_color: string | null;
   /** Which of its issuer's invitations this is (1..n). Null for a seed. */
   slot: number | null;
+  /** Bare handle, no @, once they have given one. */
+  instagram: string | null;
+  /** 'expired' when nobody opened it in time; null for a real decline. */
+  declined_reason: string | null;
   created_at: string;
   decided_at: string | null;
 };
@@ -284,6 +306,29 @@ function Pairs({ items }: { items: [string, React.ReactNode][] }) {
   );
 }
 
+/**
+ * One level of the tree's left margin: a line carrying on down to a later
+ * sibling (pipe), nothing (blank), or the branch into this row (tee, or elbow
+ * for the last one).
+ */
+type GutterCell = 'pipe' | 'blank' | 'tee' | 'elbow';
+type Gutter = GutterCell[];
+
+/**
+ * The tree's lines, drawn rather than typed. A typed │ is one line tall, so
+ * a row that wrapped on a phone broke every line beside it; these run the
+ * full height of the row, however many lines it wraps to.
+ */
+function TreeGutter({ cells }: { cells: Gutter }) {
+  return (
+    <span className="tree-gutter" aria-hidden>
+      {cells.map((c, i) => (
+        <span key={i} className={`tg tg-${c}`} />
+      ))}
+    </span>
+  );
+}
+
 export default function Admin() {
   // Before any early return: the login screen is a .crt too, and its one
   // input sits where the keyboard lands.
@@ -306,6 +351,11 @@ export default function Admin() {
     setMinters((m) => ({ ...m, [w]: { ...m[w], ...patch } }));
   // Roots folded shut, by code. Chains get long once the party fills.
   const [folded, setFolded] = useState<Set<string>>(new Set());
+  // Tree rows opened to show their trace, code and actions, by code id.
+  const [openRows, setOpenRows] = useState<Set<number>>(new Set());
+  // FIND in the live chain: a name, code, pasted link, handle or phone.
+  const [find, setFind] = useState('');
+  const chainRef = useRef<HTMLDivElement>(null);
   const [handoff, setHandoff] = useState<{
     code: string;
     link: string;
@@ -646,6 +696,8 @@ export default function Admin() {
       );
       setMinter('live', FRESH_MINTER);
       setFolded(new Set());
+      setOpenRows(new Set());
+      setFind('');
     } else {
       setMsg(`NOT PURGED${res.error ? `: ${res.error}` : ''}`);
     }
@@ -735,170 +787,339 @@ export default function Admin() {
     }
   }
 
+  /** Open a tree row to show its trace, code and actions, or close it. */
+  const toggleRow = (id: number) =>
+    setOpenRows((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  /** Find one guest in the live chain and bring the chain into view. */
+  function showInChain(code: string) {
+    setFind(code);
+    setTimeout(() => chainRef.current?.scrollIntoView({ block: 'start' }), 50);
+  }
+
+  /** FIND only searches once there is enough to go on. */
+  const findResults = (idx: ChainIndex<CodeRow>) =>
+    normalizeQuery(find).length >= 2 ? findInChain(idx, find) : null;
+
+  /**
+   * The invite chain, one seed at a time, as people and their invitations.
+   *
+   * Each code prints as one of two kinds of row, because a code is two
+   * things. Accepted, it is a PERSON: `■ #02 RYAN PARK ← ALEX #01`, name
+   * first, with the person whose invitation they came in on. Not accepted, it
+   * is an INVITATION hanging under whoever holds it: `· INVITE 2 → JO · OPEN`,
+   * which of their slots it is, who it was meant for, and where it stands.
+   * Codes step back to the end of the row; they are how a link is matched,
+   * not how anyone is recognised.
+   *
+   * Tapping a row opens its trace back to the seed, its code and its actions.
+   * The rows stay one line each on a phone, which the buttons used to break.
+   */
   function renderTree(codes: CodeRow[], demo = false) {
+    const idx = indexChain(codes);
     const chains = chainStats(codes);
-    const byIssuer = new Map<number | null, CodeRow[]>();
-    for (const c of codes) {
-      const k = c.issuer_id;
-      if (!byIssuer.has(k)) byIssuer.set(k, []);
-      byIssuer.get(k)!.push(c);
-    }
+    const found = demo ? null : findResults(idx);
+    const hit = new Set(found?.hits.map((h) => h.id));
+    const kidsOf = (c: CodeRow) =>
+      (idx.kids.get(c.id) ?? []).filter((k) => !found || found.shown.has(k.id));
 
     // Everything hanging off a root, so a folded chain can still report
     // how many people it brought in.
     const branchStats = (root: CodeRow) => {
       let total = 0;
       let accepted = 0;
-      const stack = [...(byIssuer.get(root.id) ?? [])];
+      const stack = [...(idx.kids.get(root.id) ?? [])];
       while (stack.length) {
         const n = stack.pop()!;
         total++;
         if (n.status === 'accepted') accepted++;
-        stack.push(...(byIssuer.get(n.id) ?? []));
+        stack.push(...(idx.kids.get(n.id) ?? []));
       }
       return { total, accepted };
     };
 
     const out: React.ReactNode[] = [];
-    const walk = (node: CodeRow, prefix: string, isLast: boolean, isRoot: boolean) => {
-      const branch = isRoot ? '' : prefix + (isLast ? '└─ ' : '├─ ');
-      const pos =
-        node.position != null ? ` #${String(node.position).padStart(2, '0')}` : '';
+    const row = (key: string, gutter: Gutter, body: React.ReactNode, cls = '') =>
       out.push(
-        <div className="line" key={node.id}>
-          <span className="dim">{branch}</span>
-          {isRoot && (byIssuer.get(node.id)?.length ?? 0) > 0 ? (
+        <div className={`line tree-row${cls ? ` ${cls}` : ''}`} key={key}>
+          <TreeGutter cells={gutter} />
+          <span className="tree-body">{body}</span>
+        </div>
+      );
+
+    const glyph = (n: CodeRow) => (
+      <span className="chip" style={chip(hexOf(n.chain_color))}>
+        {statusGlyph(n)}
+      </span>
+    );
+
+    /** The one line a code gets: a person, or an invitation. */
+    const summary = (n: CodeRow) => {
+      if (isPerson(n)) {
+        const by = inviterOf(idx, n);
+        return (
+          <>
+            {glyph(n)}{' '}
+            <span className={n.status === 'accepted' ? 'tree-main' : 'tree-main dim'}>
+              {seatTag(n) && `${seatTag(n)} `}
+              {personName(n)}
+            </span>
+            {n.status === 'dead' && <span className="dim"> · REMOVED</span>}
+            <span className="dim nw">{by ? `  ← ${shortTag(by)}` : '  · SEED'}</span>
+          </>
+        );
+      }
+      const to = invitedTo(n);
+      const free = isFreeSlot(idx, n);
+      return (
+        <>
+          {glyph(n)}{' '}
+          <span className={n.status === 'unused' ? 'tree-main' : 'tree-main dim'}>
+            {inviteLabel(n)}
+            {/* → ? : its holder has not said who it is for yet. */}
+            {to ? ` → ${to}` : n.issuer_id != null ? ' → ?' : ''}
+          </span>
+          <span className={free ? 'warn' : 'dim'}>{` · ${inviteState(idx, n)}`}</span>
+          {/* Off on a phone, where it pushed rows onto a second line: an
+              open row shows it, and FIND takes one. */}
+          <span className="dim nw tree-code">{`  ${n.code}`}</span>
+        </>
+      );
+    };
+
+    /** What opens under a tapped row: where it came from, then what to do. */
+    const details = (n: CodeRow): React.ReactNode[] => {
+      const lines: React.ReactNode[] = [<span className="dim">{traceText(idx, n)}</span>];
+      if (isPerson(n)) {
+        const asked = invitedTo(n);
+        lines.push(
+          <span className="dim">
+            {`CAME IN ON ${cameInOn(idx, n)} · CODE ${n.code}`}
+            {n.instagram ? ` · @${n.instagram}` : ''}
+          </span>
+        );
+        if (asked && !personName(n).startsWith(asked)) {
+          lines.push(<span className="warn">{`INVITED AS ${asked} — SOMEONE ELSE MAY HAVE USED IT`}</span>);
+        }
+        return lines;
+      }
+      if (n.status === 'declined') {
+        const rep = replacementOf(idx, n);
+        const by = inviterOf(idx, n);
+        if (rep) {
+          const to = invitedTo(rep);
+          lines.push(<span className="dim">{`REPLACED BY ${rep.code}${to ? ` FOR ${to}` : ''}, JUST BELOW.`}</span>);
+        } else if (isFreeSlot(idx, n) && by) {
+          lines.push(
+            <span className="warn">
+              {`${personName(by)} CAN SEND A NEW ONE FROM THEIR OWN LINK — SEE FREE SLOTS.`}
+            </span>
+          );
+        }
+      }
+      if (n.status !== 'unused') return lines;
+      const holder = inviterOf(idx, n);
+      if (holder && !invitedTo(n)) {
+        lines.push(
+          <span className="dim">{`NOT NAMED YET — ${personName(holder)} HASN'T SAID WHO IT'S FOR.`}</span>
+        );
+      }
+      if (n.invitee_phone) {
+        lines.push(
+          <span className="dim">
+            {`AIMED AT ${n.invitee_phone}`}
+            {n.sms_status ? ` [${SMS_LABEL[n.sms_status] ?? n.sms_status.toUpperCase()}]` : ''}
+            {n.passphrase ? ` "${n.passphrase}"` : ''}
+          </span>
+        );
+      }
+      lines.push(
+        <>
+          <span className="act" onClick={() => copyCode(n.code, true)}>
+            [COPY LINK]
+          </span>{' '}
+          <span className="act" onClick={() => copyCode(n.code, false)}>
+            [COPY CODE]
+          </span>{' '}
+          {n.invitee_phone ? (
+            <span className="act" onClick={() => unbind(n.code)}>
+              [CLEAR NUMBER]
+            </span>
+          ) : (
+            <span className="act" onClick={() => aim(n.code)}>
+              [AIM AT PHONE]
+            </span>
+          )}{' '}
+          <span className="act" onClick={() => kill(n.code)}>
+            [KILL]
+          </span>
+        </>
+      );
+      return lines;
+    };
+
+    /** The line above each seed: its colour, and who is still in it. */
+    const header = (r: CodeRow) => {
+      const s = chains.get(r.id) ?? { accepted: 0, open: 0 };
+      const live = s.accepted + s.open > 0;
+      const canFold = !found && (idx.kids.get(r.id)?.length ?? 0) > 0;
+      out.push(
+        <div className="line tree-head" key={`h${r.id}`}>
+          {canFold ? (
             <span
               className="act"
               onClick={() => {
                 const next = new Set(folded);
-                next.has(node.code) ? next.delete(node.code) : next.add(node.code);
+                if (next.has(r.code)) next.delete(r.code);
+                else next.add(r.code);
                 setFolded(next);
               }}
             >
-              {folded.has(node.code) ? '[+]' : '[-]'}
+              {folded.has(r.code) ? '[+]' : '[-]'}
             </span>
           ) : (
-            isRoot && <span className="dim">{'   '}</span>
-          )}
-          <span>
-            {' '}
-            <span className="chip" style={chip(hexOf(node.chain_color))}>
-              {statusGlyph(node)}
-            </span>{' '}
-            {node.code}
-            {/* Which of its issuer's invitations this is. A declined slot and
-                the code that replaced it share a number, which is how the
-                tree shows a refill rather than an extra invitation. */}
-            {node.slot != null && <span className="dim">{`·${node.slot}`}</span>}
-          </span>
-          <span className={node.status === 'accepted' ? '' : 'dim'}>
-            {' '}
-            {statusLabel(node)}
-            {pos}
-            {node.guest_name ? ` ${node.guest_name}` : ''}
-          </span>
-          {isRoot &&
-            (() => {
-              const s = chains.get(node.id) ?? { accepted: 0, open: 0 };
-              const live = s.accepted + s.open > 0;
-              if (node.chain_color) {
-                return (
-                  <>
-                    {/* Faded once nobody is left in it: the colour is free again. */}
-{' '}
-                    <span
-                      className="chip nw"
-                      style={{ ...chip(hexOf(node.chain_color)), opacity: live ? 1 : 0.45 }}
-                    >
-                      {`── ${node.chain_color}`}
-                    </span>
-                    <span className="dim">
-                      {' · '}
-                      <span className="nw">{`${s.accepted} IN`}</span>
-                      {' · '}
-                      <span className="nw">{`${s.open} OPEN`}</span>
-                    </span>
-                  </>
-                );
-              }
-              // Only chains that predate colours can get here.
-              return live ? (
-                <>
-                  <span className="warn"> ── NO COLOR</span>{' '}
-                  <span className="act" onClick={() => setChainColor(node.code, demo)}>
-                    [SET COLOR]
-                  </span>
-                </>
-              ) : null;
-            })()}
-          {node.invitee_phone && (
-            <span className="dim">
-              {' → '}
-              {node.invitee_phone}
-              {node.sms_status
-                ? ` [${SMS_LABEL[node.sms_status] ?? node.sms_status.toUpperCase()}]`
-                : ''}
-              {node.passphrase ? ` "${node.passphrase}"` : ''}
-            </span>
-          )}
-          {node.status === 'unused' && (
+            <span className="dim">{'───'}</span>
+          )}{' '}
+          {r.chain_color ? (
             <>
-              {' '}
-              <span className="act" onClick={() => copyCode(node.code, false)}>
-                [COPY]
-              </span>{' '}
-              <span className="act" onClick={() => copyCode(node.code, true)}>
-                [COPY LINK]
-              </span>{' '}
-              {!node.invitee_phone && (
-                <>
-                  <span className="act" onClick={() => aim(node.code)}>
-                    [AIM AT PHONE]
-                  </span>{' '}
-                </>
-              )}
-              <span className="act" onClick={() => kill(node.code)}>
-                [KILL]
+              {/* Faded once nobody is left in it: the colour is free again. */}
+              <span
+                className="chip nw"
+                style={{ ...chip(hexOf(r.chain_color)), opacity: live ? 1 : 0.45 }}
+              >
+                {`── ${r.chain_color}`}
               </span>
-              {node.invited_name && node.status === 'unused' && (
-              <span className="dim">{` → ${node.invited_name}`}</span>
-            )}
-            {node.invitee_phone && (
-                <>
-                  {' '}
-                  <span className="act" onClick={() => unbind(node.code)}>
-                    [CLEAR NUMBER]
-                  </span>
-                </>
-              )}
+              <span className="dim">
+                {' · '}
+                <span className="nw">{`${s.accepted} IN`}</span>
+                {' · '}
+                <span className="nw">{`${s.open} OPEN`}</span>
+              </span>
             </>
+          ) : live ? (
+            // Only chains that predate colours can get here.
+            <>
+              <span className="warn">── NO COLOR</span>{' '}
+              <span className="act" onClick={() => setChainColor(r.code, demo)}>
+                [SET COLOR]
+              </span>
+            </>
+          ) : (
+            <span className="dim">── NO COLOR</span>
           )}
         </div>
       );
-      const kids = byIssuer.get(node.id) ?? [];
-      if (isRoot && folded.has(node.code) && kids.length > 0) {
-        const { total, accepted } = branchStats(node);
-        out.push(
-          <div className="line dim" key={`${node.id}-folded`}>
-            {'   └─ '}
-            {total} in this chain · {accepted} accepted
-          </div>
-        );
+    };
+
+    const walk = (n: CodeRow, prefix: Gutter, isLast: boolean, isRoot: boolean) => {
+      const kids = kidsOf(n);
+      const shut = isRoot && !found && folded.has(n.code) && kids.length > 0;
+      const branch: Gutter = isRoot ? [] : [...prefix, isLast ? 'elbow' : 'tee'];
+      // What everything below this row is drawn after: its own invitations'
+      // branches, and its details.
+      const under: Gutter = isRoot ? [] : [...prefix, isLast ? 'blank' : 'pipe'];
+      const open = openRows.has(n.id);
+      row(
+        String(n.id),
+        branch,
+        <>
+          <span className="tree-tap" onClick={() => toggleRow(n.id)}>
+            {summary(n)}
+            {/* Non-breaking, so the marker never wraps onto a line alone. */}
+            <span className="dim">{open ? '\u00a0▾' : '\u00a0▸'}</span>
+          </span>
+          {/* Handing out seeds is the host's job, so a seed's link stays
+              one tap away without opening the row. */}
+          {isRoot && n.status === 'unused' && (
+            <>
+              {' '}
+              <span className="act" onClick={() => copyCode(n.code, true)}>
+                [COPY LINK]
+              </span>
+            </>
+          )}
+        </>,
+        hit.has(n.id) ? 'tree-hit' : ''
+      );
+      if (open) {
+        const g: Gutter = [...under, kids.length && !shut ? 'pipe' : 'blank'];
+        details(n).forEach((d, i) => row(`${n.id}-d${i}`, g, d, 'tree-detail'));
+      }
+      if (shut) {
+        const { total, accepted } = branchStats(n);
+        row(`${n.id}-folded`, ['elbow'], <span className="dim">{`${total} more in this chain · ${accepted} accepted`}</span>);
         return;
       }
-      kids.forEach((kid, i) =>
-        walk(
-          kid,
-          isRoot ? '' : prefix + (isLast ? '   ' : '│  '),
-          i === kids.length - 1,
-          false
-        )
-      );
+      kids.forEach((k, i) => walk(k, under, i === kids.length - 1, false));
     };
-    const roots = byIssuer.get(null) ?? [];
-    roots.forEach((r, i) => walk(r, '', i === roots.length - 1, true));
+
+    const roots = (idx.kids.get(null) ?? []).filter((r) => !found || found.shown.has(r.id));
+    for (const r of roots) {
+      header(r);
+      walk(r, [], true, true);
+    }
     return out;
+  }
+
+  /**
+   * FIND, above the live tree: what matched, each as one line from the seed
+   * down, so "who brought this person in" and "whose link is this" are
+   * answered without reading the tree at all.
+   */
+  function renderFind(codes: CodeRow[]) {
+    const idx = indexChain(codes);
+    const found = findResults(idx);
+    const SHOWN = 8;
+    return (
+      <>
+        <div className="line field">
+          <span className="field-label">FIND </span>
+          <input
+            style={inputStyle}
+            value={find}
+            placeholder="name, code, link or @handle"
+            onChange={(e) => setFind(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setFind('')}
+          />
+          {find ? (
+            <span className="act" onClick={() => setFind('')}>
+              [CLEAR]
+            </span>
+          ) : (
+            <span className="dim field-hint">who invited them, or whose link it is</span>
+          )}
+        </div>
+        {found &&
+          (found.hits.length === 0 ? (
+            <div className="line dim">{`NOTHING IN THE CHAIN MATCHES "${find.trim()}".`}</div>
+          ) : (
+            <>
+              <div className="line dim">
+                {`${found.hits.length} FOUND — EACH LINE RUNS FROM THE SEED DOWN; EACH NAME INVITED THE NEXT.`}
+              </div>
+              {found.hits.slice(0, SHOWN).map((h) => (
+                <div className="line tree-row" key={`t${h.id}`}>
+                  <TreeGutter cells={['blank']} />
+                  <span className="tree-body">
+                    <span className="chip" style={chip(hexOf(h.chain_color))}>
+                      {statusGlyph(h)}
+                    </span>{' '}
+                    {traceText(idx, h)}
+                  </span>
+                </div>
+              ))}
+              {found.hits.length > SHOWN && (
+                <div className="line dim">{`  … AND ${found.hits.length - SHOWN} MORE. TYPE MORE TO NARROW IT.`}</div>
+              )}
+            </>
+          ))}
+      </>
+    );
   }
 
   /**
@@ -986,6 +1207,10 @@ export default function Admin() {
 
   const c = state?.counts;
   const d = state?.demoCounts;
+  // The live chain, for the door list's "← who invited them".
+  const guestIdx = state
+    ? { idx: indexChain(state.codes), byCode: new Map(state.codes.map((x) => [x.code, x])) }
+    : null;
   // Disposable cameras bought with tickets: the number to have at the door.
   const cameras = state?.guests.filter((g) => g.camera).length ?? 0;
 
@@ -1324,20 +1549,21 @@ export default function Admin() {
         </div>
 
         {/* ── INVITE CHAIN ───────────────────────────────────────── */}
-        <div className="admin-block">
+        <div className="admin-block" ref={chainRef}>
           <div className="line dim">
             ── INVITE CHAIN ─────────────────────{' '}
             <span
               className="act"
-              onClick={() =>
+              onClick={() => {
                 setFolded(
                   new Set(
                     (state?.codes ?? [])
                       .filter((c) => c.issuer_id === null)
                       .map((c) => c.code)
                   )
-                )
-              }
+                );
+                setOpenRows(new Set());
+              }}
             >
               [COLLAPSE ALL]
             </span>{' '}
@@ -1347,9 +1573,9 @@ export default function Admin() {
           </div>
           <div className="line dim">
             {[
-              '· unused (still works)',
-              '■ accepted',
-              '✗ declined by them',
+              '■ guest',
+              '· open invite',
+              '✗ declined / expired',
               '⊘ removed by you',
               '† killed / retired when full',
             ].map((item, i) => (
@@ -1359,7 +1585,12 @@ export default function Admin() {
               </React.Fragment>
             ))}
           </div>
+          <div className="line dim">
+            ← NAME invited them · → NAME is who an invite is for · tap a row
+            for its chain, code and actions
+          </div>
           {state && renderChainSummary(state.codes)}
+          {state && state.codes.length > 0 && renderFind(state.codes)}
           {state && state.codes.length > 0 ? (
             renderTree(state.codes)
           ) : (
@@ -1430,7 +1661,16 @@ export default function Admin() {
                 <span className="dim">
                   {String(g.position ?? 0).padStart(2, '0')}{'  '}
                 </span>
-                <span>{g.name}</span>
+                {/* Tapping the name finds them in the chain, with the line
+                    of people above them. */}
+                <span className="tree-tap" onClick={() => showInChain(g.code)}>
+                  <span className="tree-main">{g.name}</span>
+                </span>
+                {(() => {
+                  const me = guestIdx?.byCode.get(g.code);
+                  const by = me && guestIdx ? inviterOf(guestIdx.idx, me) : null;
+                  return <span className="dim nw">{by ? `  ← ${shortTag(by)}` : me ? '  · SEED' : ''}</span>;
+                })()}
                 {g.chain ? (
                   <span className="chip" style={chip(hexOf(g.chain))}>{`  ${g.chain}`}</span>
                 ) : (

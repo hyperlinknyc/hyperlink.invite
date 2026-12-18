@@ -36,16 +36,32 @@ whole group wears one wristband.
 
 ## While the chain grows
 
-- The **INVITE CHAIN** tree shows who invited whom, live
-  (■ accepted · × declined · † dead/killed · · unused).
+- The **INVITE CHAIN** tree shows who invited whom, live, one seed at a
+  time under its colour line (`[-] ── GREEN · 5 IN · 5 OPEN`). Rows come in
+  two kinds:
+  - **A guest:** `■ #02 RYAN PARK ← ALEX #01`. Name first, then `←` the
+    person whose invitation they came in on. A seed says `· SEED`.
+  - **An invitation**, hanging under the guest who holds it:
+    `· INVITE 2 → JO · OPEN`. Which of their invitations it is, `→` who it
+    was meant for (`→ ?` until they name someone), and where it stands:
+    `OPEN`, `DECLINED`, `EXPIRED`, `KILLED`. A turned-down one also says
+    `REPLACED` (the new one sits right under it, same number) or
+    `SLOT FREE` in amber (the same rows as FREE SLOTS).
+- **Tap any row** for the whole line from the seed down
+  (`SEED → ALEX STONE #01 → RYAN PARK #02 → INVITE 2 FOR JO`), its code, and
+  for an open invitation `[COPY LINK] [COPY CODE] [AIM AT PHONE] [KILL]`.
+  On a phone the codes are only shown here, so rows stay one line.
+- **FIND** above the tree takes a name, a code, a pasted share link, an
+  @handle or a phone number. It prints each match as that same line from the
+  seed down and cuts the tree to just those people, everyone above them, and
+  their own invitations. "Whose link is this?" — paste it. Tapping a name on
+  the **DOOR LIST** does the same for that guest.
 - The counts line is your dashboard: `ACCEPTED n/40 · REMAINING · PENDING
   (codes out in the wild) · DECLINED · DEAD`.
-- Someone sketchy holding a code? `[KILL]` next to their unused code
-  makes it worthless. Killing can't be undone.
-- Chain stalled? Mint another seed code and hand it to a connector.
-- Declines are visible in the tree — you'll know who passed.
-- Codes in the tree are tagged `·1` or `·2` for which of their inviter's two
-  invitations they are. A declined code and its replacement share a number.
+- Someone sketchy holding a code? Tap its row, then `[KILL]`: the code is
+  worthless from then on. Killing can't be undone.
+- Chain stalled? Mint another seed code and hand it to a connector. An
+  unused seed keeps `[COPY LINK]` on its row, no tap needed.
 
 ### What a guest sees of their chain
 
@@ -145,7 +161,9 @@ their own link instead. Day-of:
 ## Door list
 
 `[EXPORT CSV]` gives you every accepted guest with email, Instagram handle,
-chain position, who invited them, and which ticket they bought for how much
+chain position, who invited them (`invited_by`, by name and seat number, and
+`invited_as`, the name the invitation was sent to), and which ticket they
+bought for how much
 — sort by `position` and that's your door list. The `camera` column is filled
 for everyone who bought a disposable camera with their ticket: hand them one
 at the door. The admin door list marks them `+ CAMERA`, and its header says
