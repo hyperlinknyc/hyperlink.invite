@@ -35,6 +35,8 @@ const TIMEOUT_MS = 4_000;
 const GONE_MS = 3_000;
 /** How often a frame is read for a code. */
 const SCAN_EVERY_MS = 160;
+/** How long the check mark stays up after NEXT on a guest let in. */
+const DONE_MS = 1_800;
 
 type Shown = {
   result: ScanResult | 'undone';
@@ -119,6 +121,12 @@ export default function Door() {
   const [online, setOnline] = useState(true);
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
+  // The check mark after NEXT on a guest let in: their name, in their colour.
+  const [done, setDone] = useState<{ id: number; guest: DoorGuest; offline: boolean } | null>(null);
+  // The scan the door last tapped NEXT on. If the server's answer to it lands
+  // after that and agrees with what was shown, it does not pop back up; if it
+  // disagrees (another phone got there first), it does.
+  const dismissedRef = useRef(0);
   const [camera, setCamera] = useState<'off' | 'starting' | 'on' | 'denied' | 'none'>('off');
   const [query, setQuery] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -218,6 +226,7 @@ export default function Door() {
   const scan = useCallback(
     async (token: string) => {
       const me = ++seqRef.current;
+      setDone(null); // a new guest: the last one's check mark has done its job
       // The phone's answer, at once.
       const local = resolveLocal(listRef.current, token);
       setShown({ result: local.result, guest: local.guest, offline: false, checking: true });
@@ -230,7 +239,9 @@ export default function Door() {
         const j = await r.json();
         if (j.guest) putGuest(j.guest as DoorGuest);
         setOnline(true);
-        if (me === seqRef.current) setShown({ result: j.result, guest: j.guest, offline: false, checking: false });
+        if (me !== seqRef.current) return;
+        if (dismissedRef.current === me && j.result === local.result) return; // already moved on, rightly
+        setShown({ result: j.result, guest: j.guest, offline: false, checking: false });
         navigator.vibrate?.(j.result === 'in' ? 60 : [180, 90, 180]);
       } catch {
         // No signal. Stamp the copy and keep the scan for later.
@@ -241,12 +252,29 @@ export default function Door() {
           if (!queueRef.current.includes(token)) putQueue([...queueRef.current, token]);
           local.guest = stamped;
         }
-        if (me === seqRef.current) setShown({ result: local.result, guest: local.guest, offline: true, checking: false });
+        if (me !== seqRef.current) return;
+        if (dismissedRef.current === me) {
+          // Moved on already: the check mark, if still up, says where it is kept.
+          setDone((d) => (d && d.guest.token === token ? { ...d, offline: true } : d));
+          return;
+        }
+        setShown({ result: local.result, guest: local.guest, offline: true, checking: false });
         navigator.vibrate?.(local.result === 'in' ? 60 : [180, 90, 180]);
       }
     },
     [putGuest, putQueue]
   );
+
+  /** NEXT: close the result, and on a guest let in, put up the check mark. */
+  const next = useCallback(() => {
+    if (shown?.result === 'in' && shown.guest) {
+      const id = Date.now();
+      setDone({ id, guest: shown.guest, offline: shown.offline });
+      window.setTimeout(() => setDone((d) => (d?.id === id ? null : d)), DONE_MS);
+    }
+    dismissedRef.current = seqRef.current;
+    setShown(null);
+  }, [shown]);
 
   const undo = useCallback(
     async (g: DoorGuest) => {
@@ -464,8 +492,29 @@ export default function Door() {
         {query.trim().length >= 2 && found.length === 0 && <div className="line dim">NOBODY BY THAT NAME.</div>}
       </div>
 
-      {shown && <Result shown={shown} onNext={() => setShown(null)} onUndo={undo} />}
+      {shown ? <Result shown={shown} onNext={next} onUndo={undo} /> : done && <Done key={done.id} guest={done.guest} offline={done.offline} />}
     </main>
+  );
+}
+
+/**
+ * The check mark after NEXT on a guest let in: their name under a tick in
+ * their wristband's colour, for a moment. It takes no taps and leaves the
+ * camera working, so the next ticket can be held up straight away.
+ */
+function Done({ guest: g, offline }: { guest: DoorGuest; offline: boolean }) {
+  const color = g.chain?.hex ?? '#3ee63e';
+  return (
+    <div className="door-done" role="status" aria-live="polite">
+      <div className="door-done-tick" style={{ background: color }} aria-hidden="true">
+        ✓
+      </div>
+      <div className="door-done-name">{g.name}</div>
+      <div className="door-done-line" style={{ color }}>
+        {`IS IN${g.chain ? ` · ${g.chain.name} WRISTBAND` : ''}`}
+      </div>
+      {offline && <div className="door-done-line dim">SAVED ON THIS PHONE · SENDS WHEN THERE IS SIGNAL</div>}
+    </div>
   );
 }
 

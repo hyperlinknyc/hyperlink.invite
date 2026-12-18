@@ -224,6 +224,14 @@ to a friend shows up as ALREADY IN). The phone buzzes once for a guest to
 let in and twice for anything else. `UNDO` reverses a check-in made by
 mistake.
 
+After `NEXT` on a guest to let in, a large check mark with their name and
+wristband flashes for under two seconds: that is the confirmation they're
+in. The check-in itself was saved at the scan (offline, it says so and
+sends when there is signal). The camera is already live under it, so the
+next guest can scan straight away. Warnings (amber, red) close with no
+check mark. If another phone already let the same guest in, the amber
+`ALREADY IN` replaces the check mark.
+
 - **No ticket on them?** Type their name or Instagram handle in the box
   under the camera and tap them; it checks them in the same way.
 - **Two door phones?** Fine. A ticket scanned on both gets one IN and one
