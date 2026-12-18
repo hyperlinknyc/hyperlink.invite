@@ -6,7 +6,7 @@ import {
   flagUnpaidNodes,
 } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { priceOf, ticketMode, ticketsOn } from '@/lib/tickets';
+import { ticketModeFor, ticketsOnFor } from '@/lib/tickets';
 import { WORLD_DEMO } from '@/lib/defaults';
 import { guestMailConfigured } from '@/lib/guestmail';
 import { releaseStaleHolds } from '@/lib/tiers';
@@ -49,12 +49,12 @@ export async function GET() {
       // Whether a ticket is part of the flow, and where it is bought when the
       // card form is not mounting here. The secret key never leaves the server;
       // only the mode and the public destination do.
-      tickets: ticketsOn(settings.ticketUrl, priceOf(settings)),
-      ticketMode: ticketMode(settings.ticketUrl, priceOf(settings)),
+      tickets: ticketsOnFor(settings),
+      ticketMode: ticketModeFor(settings),
       // Reported separately because a test key sells to the sandbox only, so
       // the two worlds can be in different modes at the same time.
-      demoTickets: ticketsOn(settings.ticketUrl, priceOf(settings), WORLD_DEMO),
-      demoTicketMode: ticketMode(settings.ticketUrl, priceOf(settings), WORLD_DEMO),
+      demoTickets: ticketsOnFor(settings, WORLD_DEMO),
+      demoTicketMode: ticketModeFor(settings, WORLD_DEMO),
       ticketUrl: settings.ticketUrl,
       // A sliding scale is on sale: the ticket card asks the guest to pick a
       // tier before the card form opens. Only means anything in embedded

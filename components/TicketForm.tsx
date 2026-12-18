@@ -24,13 +24,28 @@ import { dollars, orderSummary, startTier, type TierStatus } from '@/lib/tierMat
  * exact doubt a payment step cannot afford.
  */
 
-let stripePromise: Promise<Stripe | null> | null = null;
-function getStripe(): Promise<Stripe | null> {
+/**
+ * Stripe.js, for the account the intent lives on. With a venue connected the
+ * payment is the venue's (a direct charge), and Stripe.js has to be told so or
+ * it looks for the intent on our account and finds nothing. The server says
+ * which account with each intent; null is our own. One instance per account.
+ */
+const stripePromises = new Map<string, Promise<Stripe | null>>();
+function getStripe(account: string | null = null): Promise<Stripe | null> {
   const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
   if (!key) return Promise.resolve(null);
-  if (!stripePromise) stripePromise = loadStripe(key);
-  return stripePromise;
+  const id = account ?? '';
+  let p = stripePromises.get(id);
+  if (!p) {
+    p = loadStripe(key, account ? { stripeAccount: account } : undefined);
+    stripePromises.set(id, p);
+  }
+  return p;
 }
+
+/** The account an intent answer names, or null for the platform's own. */
+const accountOf = (r: { account?: unknown } | null | undefined): string | null =>
+  typeof r?.account === 'string' && r.account.startsWith('acct_') ? r.account : null;
 
 /**
  * The desk's first request, started early.
@@ -362,6 +377,8 @@ export default function TicketForm(props: Props) {
 /** One price for everyone: the form opens straight away. */
 function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  /** The connected account the intent lives on; null: ours. */
+  const [account, setAccount] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   /** The total on the intent, camera included, for the PAY button. */
   const [amount, setAmount] = useState(0);
@@ -394,6 +411,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
         setTicketAmount(Number(r.ticketAmount ?? 0));
         setCameraPrice(Number(r.cameraPrice ?? 0));
         setCamera(!!r.camera);
+        setAccount(accountOf(r));
         setClientSecret(String(r.clientSecret));
         return;
       }
@@ -424,6 +442,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
         // Normally the same intent with a new amount. If Stripe would not
         // change it, the server opened a new one: the form is keyed on the
         // secret, so it rebuilds on that rather than paying a cancelled one.
+        setAccount(accountOf(r));
         setClientSecret(String(r.clientSecret));
         return true;
       }
@@ -450,7 +469,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
   }
 
   return (
-    <Elements key={clientSecret} stripe={getStripe()} options={options}>
+    <Elements key={clientSecret} stripe={getStripe(account)} options={options}>
       <Inner
         code={code}
         email={email}
@@ -533,6 +552,8 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
   const [chosen, setChosen] = useState<{
     tier: Offer;
     clientSecret: string;
+    /** The connected account the intent lives on; null: ours. */
+    account: string | null;
     /** The total on the intent, camera included. */
     amount: number;
     /** What the tier itself costs. */
@@ -603,6 +624,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
       setChosen({
         tier: t,
         clientSecret: String(r.clientSecret),
+        account: accountOf(r),
         amount: Number(r.amount ?? t.price),
         ticketAmount: Number(r.ticketAmount ?? t.price),
         cameraPrice: Number(r.cameraPrice ?? 0),
@@ -642,6 +664,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
         setChosen({
           ...chosen,
           clientSecret: String(r.clientSecret),
+          account: accountOf(r),
           amount: Number(r.amount ?? chosen.amount),
           ticketAmount: Number(r.ticketAmount ?? chosen.ticketAmount),
           cameraPrice: Number(r.cameraPrice ?? 0),
@@ -704,7 +727,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
             ticking the camera changes it as well, and that must not clear a
             card the guest is halfway through typing — Inner tells the form
             about the new amount instead. */}
-        <Elements key={`${chosen.clientSecret}:${t.id}`} stripe={getStripe()} options={options}>
+        <Elements key={`${chosen.clientSecret}:${t.id}`} stripe={getStripe(chosen.account)} options={options}>
           <Inner
             code={code}
             email={email}

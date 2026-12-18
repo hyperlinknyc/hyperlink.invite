@@ -2,7 +2,7 @@ import { q } from './db';
 import { generateCode } from './codes';
 import { WORLD_DEMO, WORLD_LIVE } from './defaults';
 import { getSettings } from './settings';
-import { priceOf, ticketsOn } from './tickets';
+import { ticketsOnFor } from './tickets';
 import { nyLocalToUtc } from './ical';
 import {
   CHAIN_PALETTE,
@@ -1265,6 +1265,9 @@ export async function chainBarFor(code: string): Promise<{
 export type TicketState = {
   status: string;
   intentId: string | null;
+  /** The account that intent lives on: the venue's acct_…, or null for the
+   *  platform's own. Every call about the intent goes to this account. */
+  stripeAccount: string | null;
   email: string | null;
   position: number | null;
   world: World;
@@ -1272,7 +1275,7 @@ export type TicketState = {
 
 export async function ticketState(code: string): Promise<TicketState | null> {
   const rows = await q(
-    `SELECT ticket_status, stripe_payment_intent, email, position, status, world
+    `SELECT ticket_status, stripe_payment_intent, stripe_account, email, position, status, world
      FROM codes WHERE code = $1`,
     [code]
   );
@@ -1280,6 +1283,7 @@ export async function ticketState(code: string): Promise<TicketState | null> {
   return {
     status: String(rows[0].ticket_status ?? 'unclaimed'),
     intentId: (rows[0].stripe_payment_intent as string | null) ?? null,
+    stripeAccount: (rows[0].stripe_account as string | null) || null,
     email: (rows[0].email as string | null) ?? null,
     position: rows[0].position === null ? null : Number(rows[0].position),
     world: Number(rows[0].world) as World,
@@ -1290,12 +1294,14 @@ export async function ticketState(code: string): Promise<TicketState | null> {
  *  than opening a second charge against the same seat. */
 export async function attachPaymentIntent(
   code: string,
-  intentId: string
+  intentId: string,
+  /** The venue's connected account the intent was made on; null for ours. */
+  account: string | null = null
 ): Promise<void> {
   await q(
-    `UPDATE codes SET stripe_payment_intent = $2
+    `UPDATE codes SET stripe_payment_intent = $2, stripe_account = $3
      WHERE code = $1 AND status = 'accepted'`,
-    [code, intentId]
+    [code, intentId, account || null]
   );
 }
 
@@ -1317,7 +1323,14 @@ export async function markTicketPaid(
   /** The disposable camera bought on the same charge, in cents, if any. */
   camera?: number | null,
   /** Extra invitations the tier paid for comes with (bonusInvitesOf). */
-  bonus?: number | null
+  bonus?: number | null,
+  /** The organiser's application fee on the charge, in cents, when it went
+   *  through the venue's account. Read off the intent Stripe returned. */
+  fee?: number | null,
+  /** The account the paid intent lives on, when the caller knows it (the
+   *  webhook does): recorded with the intent, so a later refund event from
+   *  that account is believed. Undefined leaves the recorded one. */
+  account?: string | null
 ): Promise<boolean> {
   const cam = Number.isFinite(camera) && Number(camera) > 0 ? Number(camera) : null;
   const rows = await q(
@@ -1326,17 +1339,55 @@ export async function markTicketPaid(
             stripe_payment_intent = $2,
             ticket_amount = COALESCE($3, ticket_amount),
             camera_amount = $4,
+            application_fee = COALESCE($5, application_fee),
+            stripe_account = CASE WHEN $6::boolean THEN $7::text ELSE stripe_account END,
             paid_at = now(),
             node_expires_at = NULL
       WHERE code = $1 AND status = 'accepted' AND ticket_status <> 'paid'
+        -- A refunded intent still reads 'succeeded' at Stripe. Only a new
+        -- payment (a different intent) can make a refunded seat paid again.
+        AND refunded_intent IS DISTINCT FROM $2
       RETURNING id`,
-    [code, intentId, Number.isFinite(amount) ? Number(amount) : null, cam]
+    [
+      code,
+      intentId,
+      Number.isFinite(amount) ? Number(amount) : null,
+      cam,
+      Number.isFinite(fee) ? Number(fee) : null,
+      account !== undefined,
+      account || null,
+    ]
   );
   // Whether or not this call is the one that marked it paid: the guest is
   // owed the invitations either way, and minting them is idempotent. So
   // whichever path the browser hears "paid" from, they already exist.
   if (bonus && bonus > 0) await grantBonusInvites(code, bonus);
   return rows.length > 0;
+}
+
+/**
+ * A paid ticket was refunded in full — by the venue in its dashboard, or by
+ * the platform — so the seat is no longer paid for.
+ *
+ * Found by the intent, and only on the account the intent was made on: a
+ * refund event from any other account changes nothing. The guest stays on
+ * the list (revoking is a decision for /admin), but with the ticket no longer
+ * 'paid' the address is not released to them and the tier stops counting
+ * the sale. Returns the code that changed, if one did.
+ */
+export async function markTicketRefunded(
+  intentId: string,
+  account: string | null
+): Promise<string | null> {
+  const rows = await q(
+    `UPDATE codes SET ticket_status = 'refunded', refunded_intent = $1
+      WHERE stripe_payment_intent = $1
+        AND stripe_account IS NOT DISTINCT FROM $2
+        AND ticket_status = 'paid'
+      RETURNING code`,
+    [intentId, account || null]
+  );
+  return rows.length ? String(rows[0].code) : null;
 }
 
 /**
@@ -1502,7 +1553,7 @@ export async function addressFor(code: string): Promise<AddressState> {
   // so a demo node can owe a ticket the live room does not sell. Asking the
   // live room's question here let an unpaid demo guest straight through.
   if (
-    ticketsOn(settings.ticketUrl, priceOf(settings), Number(rows[0].world)) &&
+    ticketsOnFor(settings, Number(rows[0].world)) &&
     rows[0].ticket_status !== 'paid'
   ) {
     return { state: 'unpaid' };

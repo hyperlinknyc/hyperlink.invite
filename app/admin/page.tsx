@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
+import VenuePanel from '@/components/VenuePanel';
 import type { Tier } from '@/lib/tierMath';
 import {
   type ChainIndex,
@@ -1488,6 +1489,12 @@ export default function Admin() {
             refresh={refresh}
           />
         )}
+
+        {/* ── VENUE ──────────────────────────────────────────────── */}
+        {/* The venue's own Stripe account (Connect): tickets are sold through
+            it once Stripe has cleared it, and the venue's first cut is
+            settled from here after the night. */}
+        {state && <VenuePanel post={post} say={setMsg} refresh={refresh} />}
 
         {/* ── FREE SLOTS ─────────────────────────────────────────── */}
         {/* Declined invitations nobody has refilled. Each row is a guest who

@@ -332,6 +332,93 @@ export function yourShare(amount: number, venueFirst: number, splitPct: number):
 export const STRIPE_PCT = 0.029;
 export const STRIPE_FIXED_CENTS = 30;
 
+// ── The organiser's application fee (Connect) ─────────────────────────
+// When tickets are sold through the venue's own Stripe account (lib/connect.ts)
+// the whole charge lands with the venue, Stripe takes its fee there, and the
+// organiser's share comes back as an application fee on each charge. These say
+// how much, from the same split and the same 2.9% + 30¢ the admin page uses.
+
+/** Stripe's estimated fee on one charge of `amount` cents. */
+export function stripeFeeOn(amount: number): number {
+  return amount > 0 ? Math.round(amount * STRIPE_PCT) + STRIPE_FIXED_CENTS : 0;
+}
+
+/**
+ * What a ticket leaves once Stripe's fee is out, in cents — the NET the split
+ * is taken from. The charge's fixed 30¢ is the ticket's even when a camera
+ * rides on the same charge: the ticket would have paid it alone.
+ */
+export function ticketNet(ticket: number): number {
+  return Math.max(0, ticket - stripeFeeOn(ticket));
+}
+
+/** The camera, back to the organiser whole, less its own share of Stripe's
+ *  percentage — so the venue is not left paying the fee on a camera. */
+export function cameraFee(camera: number): number {
+  return camera > 0 ? camera - Math.round(camera * STRIPE_PCT) : 0;
+}
+
+/**
+ * The organiser's application fee on one charge, in cents: their percentage
+ * of the ticket's net, plus the camera.
+ *
+ * The venue's first cut is not taken off here. Counted charge by charge it
+ * would depend on the order payments land in, and two guests paying at once
+ * would both be "before" it; instead every ticket carries the plain split and
+ * SETTLE VENUE hands back the difference once, after the night (see
+ * venueSettlement). Never more than the charge itself.
+ */
+export function applicationFee(o: { ticket: number; camera: number; splitPct: number }): number {
+  const pct = Math.min(100, Math.max(0, Number(o.splitPct) || 0));
+  const ticket = Math.max(0, o.ticket);
+  const camera = Math.max(0, o.camera);
+  const fee = Math.round((ticketNet(ticket) * pct) / 100) + cameraFee(camera);
+  return Math.max(0, Math.min(fee, ticket + camera));
+}
+
+/** One paid ticket charged through the venue's account, as SETTLE VENUE reads it. */
+export type SettleRow = { ticket: number; camera: number | null; fee: number };
+
+export type Settlement = {
+  tickets: number;
+  /** Ticket net across the night, after Stripe's estimated fees. */
+  net: number;
+  /** Application fees taken on tickets (the camera's part left out). */
+  ticketFees: number;
+  /** What the deal says is the organiser's: yourShare of the net. */
+  target: number;
+  /** Fees owed back to the venue in all: ticketFees − target. */
+  owed: number;
+  /** Already handed back by an earlier settle. */
+  settled: number;
+  /** Still to hand back now. */
+  due: number;
+};
+
+/**
+ * What SETTLE VENUE owes the venue: the fees taken on tickets, less what the
+ * deal says is the organiser's once the venue has had its first cut. With
+ * every ticket carrying the plain split, that comes to split% of the venue's
+ * first `venueFirst` of net (or of all of it, on a night that took less).
+ *
+ * Reads the fees actually recorded on each charge, not what they would be
+ * now, so changing the split mid-sale cannot make the settlement wrong about
+ * money already taken. Running it again hands back only what is still due.
+ */
+export function venueSettlement(
+  rows: SettleRow[],
+  venueFirst: number,
+  splitPct: number,
+  settled = 0
+): Settlement {
+  const net = rows.reduce((n, r) => n + ticketNet(r.ticket), 0);
+  const ticketFees = rows.reduce((n, r) => n + Math.max(0, r.fee - cameraFee(r.camera ?? 0)), 0);
+  const target = yourShare(net, venueFirst, splitPct);
+  const owed = Math.max(0, ticketFees - target);
+  const done = Math.max(0, settled);
+  return { tickets: rows.length, net, ticketFees, target, owed, settled: done, due: Math.max(0, owed - done) };
+}
+
 export type Floor = {
   /** Tickets the floor counts as sold. Less than seats when every tier is
    *  capped and the caps run out first. */

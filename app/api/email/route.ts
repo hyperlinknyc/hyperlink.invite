@@ -8,7 +8,7 @@ import {
   tokenForCode,
 } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { priceOf, ticketsOn } from '@/lib/tickets';
+import { ticketsOnFor } from '@/lib/tickets';
 import { sendAcceptance } from '@/lib/guestmail';
 import { normalizeInstagram } from '@/lib/instagram';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
       eventTime: settings.eventTime,
       hood: settings.hood,
       ticketUnpaid: !!node &&
-        ticketsOn(settings.ticketUrl, priceOf(settings), node.world) &&
+        ticketsOnFor(settings, node.world) &&
         node.status !== 'paid',
       noInstagram,
     });

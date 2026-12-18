@@ -2,6 +2,9 @@
 
 *Drafted 2026-12-18. Not yet confirmed with the venue — see **M. Open questions**.*
 
+*Status: built on this branch (sections A–H, J steps 2–4, and the review items 1–5); not yet run
+against Stripe. How to operate it: RUNBOOK → Selling through the venue's account.*
+
 **How this plan was made.** Stripe's `stripe_implementation_planner` was not reachable from the session that wrote it:
 the Stripe MCP needs a session reload and sign-in, and the CLI planner needs an API key. So it follows Stripe's own
 Connect guidance instead (the `connect-recommend` and `stripe-best-practices` skills from docs.stripe.com), applied
@@ -58,7 +61,7 @@ onboarding would mean building a venue-facing page and Connect.js account sessio
 onboarding per edition.
 
 1. `/admin` → **CONNECT VENUE**: enter the venue's name and email → `v2.core.accounts.create(...)` → store the `acct_…` per mode (test and live IDs differ).
-2. **[COPY ONBOARDING LINK]** → `v2.core.accountLinks.create({ account, use_case: { type: 'account_onboarding', account_onboarding: { configurations: ['merchant'], refresh_url, return_url } } })`. The `refresh_url` mints a fresh link, because links expire.
+2. **[COPY ONBOARDING LINK]** → `v2.core.accountLinks.create({ account, use_case: { type: 'account_onboarding', account_onboarding: { refresh_url, return_url } } })`. The `refresh_url` mints a fresh link, because links expire.
 3. The venue completes verification on Stripe and returns to the `return_url`.
 4. `/admin` shows the account's requirement and capability status, kept current by webhooks.
 5. Tickets switch to the venue's account only once `card_payments` is `active` (section G). Until then, the live world behaves as it does today.

@@ -2,6 +2,13 @@ import { q } from './db';
 import { DEFAULTS, WORLD_DEMO, WORLD_LIVE } from './defaults';
 import { activeTiers, type Tier } from './tiers';
 import { DEFAULT_SPLIT_PCT, DEFAULT_VENUE_FIRST_CENTS } from './tierMath';
+import { isTestKey } from './tickets';
+
+/** Which side of Stripe the configured key is on: the venue columns come in
+ *  pairs, one per mode, and this picks the pair. */
+export function stripeMode(): 'test' | 'live' {
+  return isTestKey() ? 'test' : 'live';
+}
 
 export type Settings = {
   edition: string;
@@ -35,6 +42,11 @@ export type Settings = {
   splitPct: number;
   /** The venue's first cut, in cents, off the top before the split. */
   venueFirst: number;
+  /** The venue's Stripe account for the key's mode (lib/connect.ts). Blank
+   *  account: no venue connected, so tickets charge the platform account. */
+  venue: { account: string; ready: boolean };
+  /** Application fees SETTLE VENUE has already handed back, in cents. */
+  venueSettled: number;
 };
 
 export const SETTING_FIELDS = [
@@ -55,11 +67,15 @@ export const SETTING_FIELDS = [
 
 export async function getSettings(): Promise<Settings> {
   const tiersP = activeTiers();
+  // Interpolated, never from input: stripeMode() is one of two literals.
+  const mode = stripeMode();
   const rows = await q(
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
             s.ig_handle, s.ig_url, s.address, s.address_at,
             s.ticket_url, s.ticket_price, s.camera_price,
             s.starts_at, s.ends_at, s.split_pct, s.venue_first, s.spots_shown_at,
+            s.venue_account_${mode} AS venue_account, s.venue_ready_${mode} AS venue_ready,
+            s.venue_settled_${mode} AS venue_settled,
             (SELECT capacity FROM event_state WHERE id = $1) AS capacity,
             (SELECT capacity FROM event_state WHERE id = $2) AS demo_capacity
      FROM settings s WHERE s.id = 1`,
@@ -89,6 +105,8 @@ export async function getSettings(): Promise<Settings> {
     spotsShownAt: Number(r.spots_shown_at ?? DEFAULTS.spotsShownAt),
     splitPct: Number(r.split_pct ?? DEFAULT_SPLIT_PCT),
     venueFirst: Number(r.venue_first ?? DEFAULT_VENUE_FIRST_CENTS),
+    venue: { account: String(r.venue_account ?? ''), ready: r.venue_ready === true },
+    venueSettled: Number(r.venue_settled ?? 0),
   };
 }
 

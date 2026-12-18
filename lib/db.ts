@@ -200,6 +200,19 @@ const SCHEMA: Stmt[] = [
   // than left inside ticket_amount: the door total and the venue's split are
   // about tickets, and the cameras are a separate count of things to hand out.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS camera_amount INT`,
+  // Which Stripe account the intent lives on: the venue's connected account
+  // (acct_…) when tickets are sold through Connect, NULL for the platform's
+  // own account. Every later call about this payment — reuse, confirm,
+  // webhook, refund — has to be made against the same account, and a webhook
+  // is only believed when it comes from the account recorded here.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS stripe_account TEXT`,
+  // The organiser's application fee on that charge, in cents, as Stripe
+  // recorded it. What SETTLE VENUE reads to work out the venue's first cut.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS application_fee INT`,
+  // The intent that was refunded, kept apart from stripe_payment_intent
+  // (which a new attempt overwrites): a refunded intent still reads
+  // 'succeeded' at Stripe, and must never mark the seat paid again.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS refunded_intent TEXT`,
 
   // ── ticket tiers ───────────────────────────────────────────────────────
   // A sliding scale: each tier is a price a guest may choose, some of them
@@ -353,6 +366,22 @@ const SCHEMA: Stmt[] = [
   // (cents) are paid. Never charged, never shown to a guest.
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS split_pct INT NOT NULL DEFAULT 50`,
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_first INT NOT NULL DEFAULT 35000`,
+
+  // The venue's Stripe account, when tickets are sold through Connect (see
+  // lib/connect.ts). One per mode, because a test key and a live key see
+  // different accounts: switching keys must never point a charge at an
+  // account from the other side. Blank: no venue, charges go to the
+  // platform's own account as before. `ready` is the cached answer to "can
+  // it take card payments yet", refreshed from Stripe by /admin, the
+  // onboarding return link and account webhooks — never guessed.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_account_test TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_account_live TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_ready_test BOOLEAN NOT NULL DEFAULT FALSE`,
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_ready_live BOOLEAN NOT NULL DEFAULT FALSE`,
+  // Application fees already handed back to the venue by SETTLE VENUE, in
+  // cents, per mode. Settling twice refunds only the difference.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_settled_test INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_settled_live INT NOT NULL DEFAULT 0`,
 
   // The address, and when it stops being a secret. Blank address means there
   // is nothing to release; blank time means it is written down but not out

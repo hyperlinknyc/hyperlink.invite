@@ -56,8 +56,17 @@ export function hasStripeKeys(): boolean {
  * location.
  */
 export function isTestKey(): boolean {
-  return (process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_test_');
+  // Restricted keys (rk_test_…) are what Stripe recommends for an integration
+  // like this one, and they are test keys just the same.
+  return /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY ?? '');
 }
+
+/**
+ * The venue's Stripe account, as far as selling goes: its id, blank when no
+ * venue is connected, and whether Stripe has switched on card payments for it.
+ * Read from settings (lib/settings.ts) for whichever mode the key is in.
+ */
+export type VenueGate = { account: string; ready: boolean } | null;
 
 /**
  * Which mode is live.
@@ -76,13 +85,20 @@ export function isTestKey(): boolean {
 export function ticketMode(
   ticketUrl: string,
   priceCents = 0,
-  world: number = WORLD_LIVE
+  world: number = WORLD_LIVE,
+  venue: VenueGate = null
 ): TicketMode {
   // A test key sells to the sandbox and nowhere else. This is what makes it
   // safe to leave test keys in production while waiting on the venue's real
   // ones: the demo world gets the whole embedded flow to show people, and the
   // live world behaves exactly as if no keys were set at all.
-  const sellable = hasStripeKeys() && (!isTestKey() || world === WORLD_DEMO);
+  //
+  // A connected venue that Stripe has not cleared for card payments counts as
+  // no keys too. Charging it would fail at the PAY button, after the guest has
+  // typed their card; until it is ready the step falls back to the link (or
+  // off), exactly as before the venue was connected.
+  const venueOk = !venue?.account || venue.ready;
+  const sellable = hasStripeKeys() && (!isTestKey() || world === WORLD_DEMO) && venueOk;
   if (sellable && priceCents > 0) return 'embedded';
   return ticketUrl.trim() ? 'link' : 'off';
 }
@@ -95,9 +111,33 @@ export function ticketMode(
 export function ticketsOn(
   ticketUrl: string,
   priceCents = 0,
-  world: number = WORLD_LIVE
+  world: number = WORLD_LIVE,
+  venue: VenueGate = null
 ): boolean {
-  return ticketMode(ticketUrl, priceCents, world) !== 'off';
+  return ticketMode(ticketUrl, priceCents, world, venue) !== 'off';
+}
+
+/** What every route has to hand: the settings, as getSettings() returns them. */
+type Sellable = {
+  ticketUrl: string;
+  ticketPrice: number;
+  tiers?: { price: number }[];
+  venue?: VenueGate;
+};
+
+/**
+ * ticketMode for the settings as they stand: the price as priceOf reads it,
+ * and the venue's readiness. Routes call this rather than ticketMode, so none
+ * of them can forget the venue and sell through an account that cannot take
+ * the charge.
+ */
+export function ticketModeFor(s: Sellable, world: number = WORLD_LIVE): TicketMode {
+  return ticketMode(s.ticketUrl, priceOf(s), world, s.venue ?? null);
+}
+
+/** ticketsOn for the settings as they stand; see ticketModeFor. */
+export function ticketsOnFor(s: Sellable, world: number = WORLD_LIVE): boolean {
+  return ticketModeFor(s, world) !== 'off';
 }
 
 // ── The camera add-on ────────────────────────────────────────────────

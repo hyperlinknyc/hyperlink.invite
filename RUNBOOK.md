@@ -436,8 +436,11 @@ NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
 ```
 
 ```sh
-stripe listen --forward-to localhost:3000/api/ticket/webhook
+stripe listen --forward-to localhost:3000/api/ticket/webhook \
+  --forward-connect-to localhost:3000/api/ticket/webhook
 # paste the whsec_... it prints into STRIPE_WEBHOOK_SECRET, then restart
+# (--forward-connect-to brings the venue account's events too; one secret
+#  covers both locally)
 ```
 
 Run a guest through on a demo code and pay with `4242 4242 4242 4242`, any
@@ -447,17 +450,88 @@ future expiry, any CVC. `4000 0000 0000 9995` is a decline;
 Without `stripe listen`, the browser's own confirmation still settles the
 ticket — the webhook is what covers a guest who closes the tab mid-payment.
 
+### Selling through the venue's account (Connect)
+
+The venue can be the seller: the guest's money lands in the venue's own
+Stripe account, its name is on their statement and receipt, and it handles
+refunds and disputes in its own dashboard. Your split comes back on every
+charge as an **application fee**. Stripe — not you — is on the hook if the
+venue's balance ever goes negative. The full reasoning is in
+`connect-recommend-plan.md`.
+
+**Once, on your own Stripe account:** Dashboard → Connect → get started, and
+fill in the platform profile. Turn on Radar for Platforms.
+
+**Per venue, at `/admin → VENUE`:**
+
+1. Type the venue's name and email → `[+ CONNECT VENUE]`. The onboarding link
+   is copied; send it to the venue. They verify their business with Stripe,
+   on Stripe's pages. Expired link? `[COPY ONBOARDING LINK]` makes a fresh one
+   (and the old one refreshes itself when they open it).
+2. Until Stripe switches on **CARD PAYMENTS**, the panel says NOT READY and the
+   ticket step behaves as if there were no keys: TICKET URL if set, otherwise
+   no ticket step. Nobody can get halfway through paying an account that
+   cannot take the money. `[CHECK STATUS]` asks Stripe again; the venue's
+   return from onboarding and the `account.updated` webhook do it on their own.
+3. `[REGISTER]` the site's domain under APPLE PAY DOMAIN (see Apple Pay below).
+4. Once READY, every ticket charges the venue's account.
+
+**The fee on each charge** is `split% × (ticket − Stripe's 2.9% + 30¢)` plus
+the camera price less its 2.9% — YOUR SHARE % from the tier editor, worked
+out on the server like the price. Stripe's processing fee is the venue's.
+
+**After the night: `[SETTLE VENUE $…]`.** Every ticket carried the plain
+split, but the deal gives the venue its first `AFTER VENUE FIRST $` before
+the split. SETTLE hands the difference back (split% of that first cut, so
+$175 on the defaults) by refunding application fees to the venue. The panel
+shows the arithmetic before you press it, settling twice only sends what is
+still due, and what you keep afterwards equals the floor estimate's YOURS
+formula on the real takings.
+
+- **Refunds.** A full refund — by the venue in its dashboard, or by you —
+  turns the guest's ticket from `paid` to `refunded`: their address is no
+  longer released and the tier stops counting the sale. The guest stays on
+  the list; revoke them if they should go. They can buy again from their own
+  link. Agree with the venue who refunds: a refund made in the venue's
+  dashboard does not necessarily return your application fee.
+- **Test first.** With test keys the whole flow runs in the demo world: a test
+  venue account, Stripe's test onboarding (use their test data), test cards,
+  settlement. Test and live venues are stored separately, so switching keys
+  never points a charge at an account from the other side.
+- **Next edition, new venue:** `[DISCONNECT VENUE]` (their Stripe account is
+  kept), then connect the new one.
+
+**Webhooks in production:** two endpoints in Stripe (Developers → Webhooks),
+both at `https://<site>/api/ticket/webhook`:
+
+| Endpoint | Listens to | Events | Secret |
+|---|---|---|---|
+| Your account | your account | `payment_intent.succeeded`, `charge.refunded` | `STRIPE_WEBHOOK_SECRET` |
+| Connected accounts | connected accounts | `payment_intent.succeeded`, `charge.refunded`, `account.updated` | `STRIPE_CONNECT_WEBHOOK_SECRET` |
+
+**A restricted key for live** (`rk_live_…`, Developers → API keys → create
+restricted key), instead of the full secret key, with write access to:
+PaymentIntents, Connect (accounts and account links), Payment Method Domains
+and Application Fees; read access to everything else it touches. Paste it as
+`STRIPE_SECRET_KEY`, then run one test-mode sale, onboarding link and settle
+with the matching `rk_test_…` key first: a missing permission shows up as a
+Stripe error naming it.
+
 ### Going live
 
-The keys decide which Stripe account is charged. Selling through the venue's
-account means their keys here, or a Connect setup; until either exists, leave
-the keys unset and point TICKET URL at whatever they already sell through.
+The keys are your platform account's. With a venue connected and READY,
+tickets charge the venue's account; with none connected they charge yours.
+Until the venue is ready, point TICKET URL at whatever they already sell
+through and the ticket step links out there instead.
 
 ### Apple Pay
 
 Free on a hosted Stripe page, so link mode has it with no setup. The embedded
-form needs the domain verified in the **selling** account's dashboard
-(Settings → Payment methods → Apple Pay → add domain), which serves a file at
+form needs the domain registered on the **selling** account. With a venue
+connected that is the venue's account: `/admin → VENUE → APPLE PAY DOMAIN →
+[REGISTER]` does it for them through the API. Without one, it is your own
+account's dashboard (Settings → Payment methods → Apple Pay → add domain),
+which serves a file at
 `/.well-known/apple-developer-merchantid-domain-association`. Note that Apple
 Pay generally does not appear inside Instagram's in-app browser — a guest who
 arrives from a story link will be typing a card, which is an argument for the

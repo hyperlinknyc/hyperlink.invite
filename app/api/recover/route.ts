@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { WORLD_LIVE } from '@/lib/defaults';
 import { getSettings } from '@/lib/settings';
-import { priceOf, ticketsOn } from '@/lib/tickets';
+import { ticketsOnFor } from '@/lib/tickets';
 import { sendAcceptance } from '@/lib/guestmail';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
           eventTime: settings.eventTime,
           hood: settings.hood,
           ticketUnpaid:
-            ticketsOn(settings.ticketUrl, priceOf(settings)) && r.ticket_status !== 'paid',
+            ticketsOnFor(settings) && r.ticket_status !== 'paid',
         });
       }
     })().catch(() => {});
