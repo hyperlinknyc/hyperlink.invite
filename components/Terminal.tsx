@@ -135,12 +135,16 @@ function ProgressStrip({ step, total }: Progress) {
 
 /**
  * How a card's lines reach the screen. There is no typing any more: the card
- * glows in whole, and its paragraphs settle one after another, a beat apart.
+ * pops up empty first, and then its words fade in, paragraph by paragraph, a
+ * beat apart.
  * Character-by-character typing turned fifteen cards into a lot of waiting,
  * and a whole card at once with nothing to soften it read as a slide deck.
  * A soft glow, no movement, is the middle: it still feels lit from behind,
  * like the screen it is, and it is never fast or swimmy.
  */
+/** The card comes up on its own first; its words start fading in this long
+ *  after, once it has landed (the pop in globals.css takes this long). */
+const CARD_LEAD_MS = 280;
 /** Between one paragraph's glow and the next. */
 const PARA_STEP_MS = 90;
 /** Paragraphs after this many come in with the last one, so a long card is
@@ -173,6 +177,10 @@ export function useTypewriter() {
   const doneRef = useRef<Line[]>([]);
   /** Keys for revealed lines; see Line.uid. */
   const uidRef = useRef(0);
+  /** Set by clear(): the next lines are the card's first, so they wait for
+   *  the card to land. Anything added after (an answer, a read-back) is
+   *  added to a card that is already up, and comes straight in. */
+  const freshRef = useRef(false);
 
   const setDone = useCallback((next: (d: Line[]) => Line[]) => {
     doneRef.current = next(doneRef.current);
@@ -202,6 +210,8 @@ export function useTypewriter() {
     let batch: Line[] = [];
     let para = 0;
     let last = 0;
+    let lead = freshRef.current ? CARD_LEAD_MS : 0;
+    freshRef.current = false;
     const flush = () => {
       if (!batch.length) return;
       const out = batch;
@@ -211,7 +221,8 @@ export function useTypewriter() {
     const tag = (line: Line): Line => {
       const blank = !line.logo && !line.ticket && line.spans.every((sp) => sp.t === '');
       // The mark and the ticket bring their own entrance; text glows in.
-      const enter = line.logo || line.ticket ? undefined : Math.min(para, PARA_STEPS_MAX) * PARA_STEP_MS;
+      const enter =
+        line.logo || line.ticket ? undefined : lead + Math.min(para, PARA_STEPS_MAX) * PARA_STEP_MS;
       if (enter !== undefined) last = Math.max(last, enter);
       if (blank) para++;
       return { ...line, enter, uid: ++uidRef.current };
@@ -222,8 +233,10 @@ export function useTypewriter() {
         flush();
         await line.wait;
         if (stale()) return;
-        // What follows the wait is its own moment: it starts from the top.
+        // What follows the wait is its own moment: it starts from the top,
+        // on a card that is long since up.
         para = 0;
+        lead = 0;
         continue;
       }
       batch.push(tag(line));
@@ -282,6 +295,7 @@ export function useTypewriter() {
   const clear = useCallback(() => {
     genRef.current++;
     skipRef.current = false;
+    freshRef.current = true;
     setDone(() => []);
     setFoot([]);
     setBusy(false);
