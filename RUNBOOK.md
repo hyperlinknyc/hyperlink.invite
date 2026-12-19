@@ -283,6 +283,12 @@ to see the confirmation. For this the site keeps, per pass, the Wallet
 device ID and push token the phone sends, and nothing else; a purge deletes
 them with the codes. Google shows its own "added" screen.
 
+**Artwork (Apple).** Behind the guest's name sits a chain of HYPERLINK marks
+in their colour, with EVERY LINK LEADS TO ANOTHER under it. For now only
+demo passes carry it, so it can be checked in a real Wallet first; to give it
+to every guest, make `passHasStrip` in `lib/applePassFile.ts` return `true`.
+A pass already in someone's Wallet picks it up when it next refreshes.
+
 Guests who open their invite inside Instagram (or Facebook, TikTok) may find
 the wallet button does nothing: some in-app browsers can't hand a pass to
 the wallet. The card tells them to save the QR instead, and their own link
