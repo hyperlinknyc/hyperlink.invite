@@ -429,12 +429,12 @@ export default function Admin() {
   }
 
   /** The WALLET buttons: the address alert, a test on demo passes, or a refresh. */
-  async function walletAction(action: 'address' | 'demo' | 'update') {
+  async function walletAction(action: 'address' | 'demo' | 'reset' | 'update') {
     const w = state?.wallet;
     if (!w) return;
     const ask =
       action === 'address'
-        ? `Send the address alert to every pass in Wallet (${w.livePasses + w.demoPasses})? It shows on their lock screen.`
+        ? `Send the address alert to every pass in Wallet (${w.livePasses + w.demoPasses})? Phones that haven't had it get it on their lock screen.`
         : action === 'update'
           ? 'Send every pass its latest details? Only what changed shows on lock screens.'
           : null;
@@ -453,7 +453,7 @@ export default function Admin() {
       } else if (!res.passes) {
         setWalletMsg({
           text:
-            action === 'demo'
+            action === 'demo' || action === 'reset'
               ? 'NO DEMO PASSES IN WALLET YET. ADD ONE FROM A DEMO INVITE LINK, THEN TRY AGAIN.'
               : 'NO PASSES IN WALLET YET.',
           bad: true,
@@ -462,7 +462,7 @@ export default function Admin() {
         const n = (x: number, one: string) => `${x} ${one}${x === 1 ? '' : 'S'}`;
         setWalletMsg({
           text:
-            `SENT TO ${n(res.sent, 'PHONE')}.` +
+            (action === 'reset' ? `DEMO PASSES RESET ON ${n(res.sent, 'PHONE')}, QUIETLY. TEST AGAIN WHEN READY.` : `SENT TO ${n(res.sent, 'PHONE')}.`) +
             (res.failed ? ` ${n(res.failed, 'PHONE')} DIDN'T TAKE IT: THEY'LL CATCH UP WHEN WALLET NEXT REFRESHES.` : '') +
             (res.gone ? ` ${n(res.gone, 'PHONE')} NO LONGER HAVE THE PASS.` : ''),
           bad: !res.sent,
@@ -1612,14 +1612,23 @@ export default function Admin() {
                   </span>
                   <span className="dim">{'  every pass. only once the address is out'}</span>
                 </div>
-                <div className="line">
-                  <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('demo')}>
-                    [TEST ON DEMO PASSES]
-                  </span>
-                  <span className="dim">
-                    {`  demo passes only, any time${state.wallet.demoAlertAt ? ` · last ${fmtWhen(state.wallet.demoAlertAt)}` : ''}`}
-                  </span>
-                </div>
+                {/* Wallet only alerts when the words change, so a second test
+                    needs the demo passes put back to "not out yet" first. */}
+                {state.wallet.demoAlertAt ? (
+                  <div className="line">
+                    <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('reset')}>
+                      [RESET DEMO PASSES]
+                    </span>
+                    <span className="dim">{`  tested ${fmtWhen(state.wallet.demoAlertAt)}. puts them back to not out yet, quietly, to test again`}</span>
+                  </div>
+                ) : (
+                  <div className="line">
+                    <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('demo')}>
+                      [TEST ON DEMO PASSES]
+                    </span>
+                    <span className="dim">{'  demo passes only, any time'}</span>
+                  </div>
+                )}
                 <div className="line">
                   <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('update')}>
                     [SEND UPDATE NOW]

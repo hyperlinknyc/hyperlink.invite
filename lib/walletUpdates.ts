@@ -166,10 +166,18 @@ export async function sendAddressAlert(now = new Date()): Promise<({ ok: true } 
 /**
  * TEST ON DEMO PASSES: demo passes show the address as out (with the demo
  * world's stand-in address) and get the alert. Nothing reaches a live pass.
- * Each press alerts again.
+ * The words don't change between tests, so a demo pass already showing them
+ * stays quiet: reset first (resetTestAlert) to see it again.
  */
 export async function testAddressAlert(): Promise<{ ok: true } & UpdateResult> {
   await q(`UPDATE wallet_state SET demo_alert_at = now() WHERE id = 1`);
+  return { ok: true, ...(await passesChanged('demo')) };
+}
+
+/** RESET DEMO PASSES: demo passes go back to "not out yet", without an
+ *  alert, ready for the next test. */
+export async function resetTestAlert(): Promise<{ ok: true } & UpdateResult> {
+  await q(`UPDATE wallet_state SET demo_alert_at = NULL WHERE id = 1`);
   return { ok: true, ...(await passesChanged('demo')) };
 }
 
