@@ -326,6 +326,10 @@ function inAppBrowser(): boolean {
  * sheet, or the image is not in yet, the link opens the image itself, to be
  * long-pressed and saved.
  */
+/** After ADD TO APPLE WALLET: how often, and for how long, to ask whether it landed. */
+const WALLET_POLL_MS = 2_500;
+const WALLET_POLL_FOR_MS = 3 * 60_000;
+
 function TicketBlock({ t }: { t: TicketView }) {
   const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(t.qr)}`;
   const ref = encodeURIComponent(t.ref);
@@ -333,6 +337,40 @@ function TicketBlock({ t }: { t: TicketView }) {
   const fileRef = useRef<File | null>(null);
   const [wallet, setWallet] = useState<'apple' | 'google' | 'both' | null>(null);
   const [inApp, setInApp] = useState(false);
+  // In Apple Wallet: known when the card opens, or reported by the phone
+  // seconds after the guest taps Add (lib/walletService.ts). Safari's add
+  // sheet closes without a word to the page, so this is the confirmation.
+  const [added, setAdded] = useState(!!t.appleAdded);
+  const [justAdded, setJustAdded] = useState(false);
+  const pollUntil = useRef(0);
+
+  useEffect(() => {
+    if (added || !t.wallet.apple) return;
+    let gone = false;
+    const check = async () => {
+      if (gone || Date.now() > pollUntil.current || document.visibilityState !== 'visible') return;
+      try {
+        const r = await fetch(`/api/pass/status?t=${ref}`, { cache: 'no-store' });
+        const j = await r.json();
+        if (!gone && j?.apple) {
+          setAdded(true);
+          setJustAdded(true);
+        }
+      } catch {
+        // No signal: the next tick asks again.
+      }
+    };
+    const id = window.setInterval(() => void check(), WALLET_POLL_MS);
+    const back = () => void check();
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      gone = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
+  }, [added, ref, t.wallet.apple]);
 
   useEffect(() => {
     setWallet(walletOf());
@@ -372,12 +410,19 @@ function TicketBlock({ t }: { t: TicketView }) {
       style={{ '--chain': t.hex } as React.CSSProperties}
     >
       {walletFirst && (
-        <div className="ticket-wallets" onClick={(e) => e.stopPropagation()}>
+        <div className="ticket-wallets" aria-live="polite" onClick={(e) => e.stopPropagation()}>
           {/* Opened in place: Safari lays "Add to Apple Wallet" over the page
-              and the guest is back here after. */}
+              and the guest is back here after. Still a link once added: it
+              opens the pass again. */}
           {apple && (
-            <a className="ticket-btn wallet" href={`/api/pass/apple?t=${ref}`}>
-              ADD TO APPLE WALLET
+            <a
+              className={`ticket-btn wallet${added ? ' added' : ''}${justAdded ? ' just' : ''}`}
+              href={`/api/pass/apple?t=${ref}`}
+              onClick={() => {
+                if (!added) pollUntil.current = Date.now() + WALLET_POLL_FOR_MS;
+              }}
+            >
+              {added ? '✓ ADDED TO APPLE WALLET' : 'ADD TO APPLE WALLET'}
             </a>
           )}
           {google && (
@@ -385,7 +430,9 @@ function TicketBlock({ t }: { t: TicketView }) {
               ADD TO GOOGLE WALLET
             </a>
           )}
-          {inApp && <div className="line dim ticket-note">{"IF YOUR WALLET DOESN'T OPEN, SAVE THE QR BELOW"}</div>}
+          {inApp && !added && (
+            <div className="line dim ticket-note">{"IF YOUR WALLET DOESN'T OPEN, SAVE THE QR BELOW"}</div>
+          )}
         </div>
       )}
       <div className="ticket-qr">

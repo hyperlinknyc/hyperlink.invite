@@ -2235,6 +2235,7 @@ export default function Home() {
         hex: res.chain?.hex ?? '#3ee63e',
         demo: !!res.demo,
         wallet: { apple: !!res.wallet?.apple, google: !!res.wallet?.google },
+        appleAdded: !!res.inWallet?.apple,
       },
       name: String(res.name ?? ''),
       chain: res.chain ?? null,

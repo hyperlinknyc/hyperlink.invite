@@ -3,6 +3,7 @@ import { doorUrl, ticketRef } from '@/lib/door';
 import { qrSvg } from '@/lib/qr';
 import { ticketForRequest } from '@/lib/ticketRequest';
 import { appleWalletConfigured, googleWalletConfigured } from '@/lib/wallet';
+import { inAppleWallet } from '@/lib/walletService';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,8 @@ export async function POST(req: Request) {
       // For the image and wallet links: names this ticket, and only it.
       ref: ticketRef(g.token),
       wallet: { apple: appleWalletConfigured(), google: googleWalletConfigured() },
+      // Already on a phone's Apple Wallet: the card says so instead of offering it.
+      inWallet: { apple: appleWalletConfigured() && (await inAppleWallet(g.token)) },
     },
     { headers: { 'Cache-Control': 'private, no-store' } }
   );

@@ -7,7 +7,7 @@ import jsQR from 'jsqr';
 import { qrShape, qrSvg, QUIET } from '../lib/qr';
 import { doorUrl, ticketRef, tokenFromRef, type DoorGuest } from '../lib/door';
 import { ticketFromRef } from '../lib/ticketRequest';
-import { revokeGuest } from '../lib/invites';
+import { purgeLive, revokeGuest } from '../lib/invites';
 import {
   applePassJson,
   appleWalletConfigured,
@@ -20,6 +20,9 @@ import {
 } from '../lib/wallet';
 import { POST as passRoute } from '../app/api/pass/route';
 import { GET as googleRoute } from '../app/api/pass/google/route';
+import { GET as statusRoute } from '../app/api/pass/status/route';
+import { DELETE as walletDelete, GET as walletGet, POST as walletPost } from '../app/api/wallet/v1/[...path]/route';
+import { inAppleWallet, passSerial, walletAuthToken } from '../lib/walletService';
 import { reset, guest } from './helpers';
 import { q } from '../lib/db';
 
@@ -343,4 +346,91 @@ test('a ticket reference opens only its own ticket, only for a while, and not on
 
   await revokeGuest(g.code);
   assert.deepEqual(await ticketFromRef(ref), { ok: false, reason: 'invalid' });
+});
+
+
+// ── Apple Wallet's web service ───────────────────────────────────────
+
+test('the Apple pass tells Wallet where to report it, with a token only that pass carries', () => {
+  const ids = { passTypeIdentifier: 'p', teamIdentifier: 't' };
+  const live = applePassJson(GUEST, EVENT, LINK, ids) as any;
+  assert.equal(live.webServiceURL, 'https://hyperlink.nyc/api/wallet');
+  assert.equal(live.authenticationToken, walletAuthToken(GUEST.token));
+  assert.ok(live.authenticationToken.length >= 16, 'Apple wants 16 characters or more');
+  const demo = applePassJson({ ...GUEST, demo: true }, EVENT, LINK, ids) as any;
+  assert.notEqual(demo.authenticationToken, live.authenticationToken);
+  // Wallet only talks to https: a pass made on localhost names no service.
+  const local = applePassJson(GUEST, EVENT, doorUrl('http://localhost:3000', GUEST.token), ids) as any;
+  assert.equal(local.webServiceURL, undefined);
+  assert.equal(local.authenticationToken, undefined);
+});
+
+test('Wallet reporting a pass added, then deleted: only with that pass\u2019s token, and the ticket card sees it', async () => {
+  const saved = { ...process.env };
+  const { ca, signer } = testCerts();
+  try {
+    process.env.APPLE_PASS_TYPE_ID = 'pass.test';
+    process.env.APPLE_TEAM_ID = 'TEAM123456';
+    process.env.APPLE_PASS_CERT = signer.certPem;
+    process.env.APPLE_PASS_KEY = signer.keyPem;
+    process.env.APPLE_WWDR_CERT = ca.certPem;
+    await reset(40);
+    const g = await guest('WALLET GUEST');
+    const token = String((await q(`SELECT door_token FROM codes WHERE code = $1`, [g.code]))[0].door_token);
+    const serial = passSerial(token, false);
+    const device = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const call = (method: string, path: string[], auth?: string, body?: unknown) => {
+      const req = new Request(`https://hyperlink.nyc/api/wallet/v1/${path.join('/')}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: auth } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const ctx = { params: Promise.resolve({ path }) };
+      return method === 'POST' ? walletPost(req, ctx) : method === 'DELETE' ? walletDelete(req, ctx) : walletGet(req, ctx);
+    };
+    const reg = ['devices', device, 'registrations', 'pass.test', serial];
+    const good = `ApplePass ${walletAuthToken(serial)}`;
+    const status = async () =>
+      (await (await statusRoute(new Request(`https://hyperlink.nyc/api/pass/status?t=${ticketRef(token)}`))).json()).apple;
+
+    assert.equal(await status(), false);
+    assert.equal((await (await passRoute(post({ code: g.code }))).json()).inWallet.apple, false);
+
+    // Nobody without the pass can mark it added.
+    assert.equal((await call('POST', reg, undefined, { pushToken: 'abc' })).status, 401);
+    assert.equal((await call('POST', reg, `ApplePass ${walletAuthToken(passSerial(token, true))}`, {})).status, 401);
+    assert.equal((await call('POST', reg, 'ApplePass nope', {})).status, 401);
+    assert.equal((await call('POST', ['devices', device, 'registrations', 'pass.other', serial], good, {})).status, 404);
+    assert.equal((await call('POST', ['devices', 'bad device!', 'registrations', 'pass.test', serial], good, {})).status, 400);
+    assert.equal(await status(), false);
+
+    // The phone's report: created once, repeats are fine.
+    assert.equal((await call('POST', reg, good, { pushToken: 'f00d' })).status, 201);
+    assert.equal((await call('POST', reg, good, { pushToken: 'f00d' })).status, 200);
+    assert.equal(await status(), true);
+    assert.equal(await inAppleWallet(token), true);
+    assert.equal((await (await passRoute(post({ code: g.code }))).json()).inWallet.apple, true);
+
+    // Nothing pushed to passes yet; Wallet's log is taken and answered.
+    assert.equal((await call('GET', ['devices', device, 'registrations', 'pass.test'])).status, 204);
+    assert.equal((await call('POST', ['log'], undefined, { logs: ['test entry'] })).status, 200);
+    // A fresh copy of the pass needs the pass's token too.
+    assert.equal((await call('GET', ['passes', 'pass.test', serial])).status, 401);
+
+    // Deleted from Wallet: the card goes back to offering it.
+    assert.equal((await call('DELETE', reg)).status, 401);
+    assert.equal((await call('DELETE', reg, good)).status, 200);
+    assert.equal(await status(), false);
+
+    // A forged reference learns nothing.
+    assert.equal((await statusRoute(new Request('https://hyperlink.nyc/api/pass/status?t=nope'))).status, 404);
+
+    // Purging the party takes the reports with it.
+    await call('POST', reg, good, {});
+    assert.equal(await inAppleWallet(token), true);
+    await purgeLive();
+    assert.equal(await inAppleWallet(token), false);
+  } finally {
+    process.env = saved;
+  }
 });
