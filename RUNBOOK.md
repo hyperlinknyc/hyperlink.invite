@@ -163,7 +163,7 @@ and that the story says when. Day-of:
    saves it, and not every calendar keeps the alert (see "Calendar file").
    The email is the one you know arrives.
 4. Nothing to do for Apple Wallet: passes say the address is out on their
-   own at ADDR DROP and link to it (see "Wallet passes"). Check `/admin` →
+   own at ADDR DROP, and carry it on their back (see "Wallet passes"). Check `/admin` →
    APPLE WALLET shows it sent.
 
 ## Door list
@@ -315,15 +315,21 @@ only works for passes added since 19 Dec 2026 (older ones: delete and add
 again). Google passes are still a snapshot of the day they were saved, so
 settle the details before the chain closes all the same.
 
-**The address alert (Apple).** The pass never contains the address. When
-ADDR DROP passes, every pass says "The address is out. See you in the
-dark." on the lock screen. Tapping that opens the pass; its back (tap ⋯)
-has a **SEE THE ADDRESS** link to a page
-just for that ticket: the address, with Apple Maps and Google Maps buttons.
-The page works only once the address is out, only for a paid ticket where
-tickets are sold, shows the demo world its stand-in address, and stops
-working for a guest you remove. Before the drop, the back of the pass says
-when it drops.
+**The address alert (Apple).** When ADDR DROP passes, every pass says "The
+address is out. See you in the dark." on the lock screen, and never the
+address itself: a glance at a locked phone gives nothing away. Tapping the
+alert opens the pass. Its back (tap ⋯) now carries the address under **JUST
+FOR YOU**, and an **OPEN IN MAPS** link to a page just for that ticket: the
+address, with Apple Maps and Google Maps buttons. The page works only once
+the address is out, only for a paid ticket where tickets are sold, shows the
+demo world its stand-in address, and stops working for a guest you remove.
+Before the drop, the back of the pass says when it drops.
+
+**Removing a guest with a pass (Apple).** Their phone is told to refresh the
+pass at once, and gets it back voided (Wallet greys it out), with the address
+off it. It needs their phone online and automatic updates left on for the
+pass; nothing can reach a phone that has neither. Shown the address before
+you removed them, they may still remember it.
 
 There's no timer behind it: the alert goes out with the first request after
 ADDR DROP — a guest opening the site, you opening `/admin`, the door phone,

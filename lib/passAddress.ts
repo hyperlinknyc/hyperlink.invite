@@ -1,10 +1,11 @@
 // ── The address, from a Wallet pass ──────────────────────────────────
-// The address itself is never written on the pass: a pass outlives a guest's
-// place on the list, and can't be taken back once it's on a phone. So when
-// the address drops, the pass says so, and its back carries a SEE THE ADDRESS
-// link to /a/<ref>. That page is just for this ticket, opens the same gates as
-// the invite link (lib/invites.ts addressFor), and stops showing anything the
-// moment the guest is removed.
+// When the address drops, the pass's lock-screen alert says only that it's
+// out; the address itself goes on the back of the pass, with an OPEN IN MAPS
+// link to /a/<ref>. A pass outlives a guest's place on the list, so removing
+// a guest refreshes their pass (lib/walletUpdates.ts passChangedForCode):
+// voided, with the address off it. That page is just for this ticket, opens
+// the same gates as the invite link (lib/invites.ts addressFor), and stops
+// showing anything the moment the guest is removed.
 //
 // <ref> is the door token and a signature over it. No expiry, unlike the
 // ticket's image and wallet links: it sits on a pass for weeks before the

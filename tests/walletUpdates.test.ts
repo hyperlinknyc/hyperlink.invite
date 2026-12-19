@@ -9,8 +9,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { q } from '../lib/db';
 import { WORLD_DEMO } from '../lib/defaults';
-import { acceptInvite, DEMO_ADDRESS, mintSeedCode, revokeGuest } from '../lib/invites';
-import { ticketByToken } from '../lib/door';
+import { acceptInvite, DEMO_ADDRESS, mintSeedCode } from '../lib/invites';
+import { doorLookup, ticketByToken } from '../lib/door';
 import { sessionCookie } from '../lib/adminAuth';
 import { updateSettings } from '../lib/settings';
 import { applePassJson, type PassEvent } from '../lib/wallet';
@@ -22,6 +22,7 @@ import { GET as walletGet, POST as walletPost } from '../app/api/wallet/v1/[...p
 import { GET as statusGet } from '../app/api/status/route';
 import { POST as settingsPost } from '../app/api/admin/settings/route';
 import { POST as adminWallet } from '../app/api/admin/wallet/route';
+import { POST as revokePost } from '../app/api/admin/revoke/route';
 import AddressPage from '../app/a/[ref]/page';
 import { reset, guest } from './helpers';
 
@@ -165,6 +166,12 @@ const addressValue = async (token: string) => {
   const j = applePassJson(t.guest, EVENT, `${ORIGIN}/d/${token}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(t.guest, ORIGIN)) as any;
   return j.eventTicket.backFields.find((f: any) => f.key === 'address');
 };
+const addressTextField = async (token: string) => {
+  const t = await ticketByToken(token);
+  assert.ok(t.ok);
+  const j = applePassJson(t.guest, EVENT, `${ORIGIN}/d/${token}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(t.guest, ORIGIN)) as any;
+  return j.eventTicket.backFields.find((f: any) => f.key === 'address-text');
+};
 const addressLinkField = async (token: string) => {
   const t = await ticketByToken(token);
   assert.ok(t.ok);
@@ -231,7 +238,7 @@ test('a change reaches every phone holding a pass, and Wallet then fetches only 
   assert.equal((await changes('0000000000000000ffffffffffffffff')).status, 204);
 });
 
-test('the address drop alert goes out once, from the first visit after ADDR DROP, and links to that ticket\u2019s own page', async () => {
+test('the address drop alert goes out once, from the first visit after ADDR DROP, and the pass gets the address', async () => {
   const live = await tokenOf((await guest('DROP GUEST')).code);
   const demo = await tokenOf(await demoGuest('DROP DEMO'));
   await addToWallet(live, false, LIVE_DEVICE, 'tok-live');
@@ -259,15 +266,20 @@ test('the address drop alert goes out once, from the first visit after ADDR DROP
   assert.equal(pushes.length, 0);
 
   // What the pass says now: the alert's words, plain (no link markup on the
-  // lock screen), and the link in a field of its own.
+  // lock screen) and never the address; the address itself on the back, in
+  // a field that alerts nothing; and the maps link in a field of its own.
   const out = await addressValue(live);
   assert.equal(out.value, 'The address is out. See you in the dark.');
   assert.equal(out.changeMessage, '%@');
   assert.equal(out.attributedValue, undefined);
+  const where = await addressTextField(live);
+  assert.equal(where.value, '123 TEST ST, BROOKLYN');
+  assert.equal(where.changeMessage, undefined);
+  assert.equal((await addressTextField(demo)).value, DEMO_ADDRESS);
   const link = await addressLinkField(live);
   assert.equal(link.changeMessage, undefined);
-  assert.equal(link.attributedValue, `<a href="${ORIGIN}/a/${addressRef(live)}">SEE THE ADDRESS</a>`);
-  assert.ok(!JSON.stringify([out, link]).includes('123 TEST ST'), 'never the address itself');
+  assert.equal(link.attributedValue, `<a href="${ORIGIN}/a/${addressRef(live)}">OPEN IN MAPS</a>`);
+  assert.ok(!JSON.stringify(link).includes('123 TEST ST'));
 
   // The page: this ticket's address, with Maps. The demo world's stand-in for demo.
   const html = await page(addressRef(live));
@@ -283,8 +295,23 @@ test('the address drop alert goes out once, from the first visit after ADDR DROP
   assert.equal(tokenFromAddressRef(`${live}.${addressRef(demo).split('.')[1]}`), null);
   assert.match(await page(`${live}.nope`), /NOTHING HERE/);
   const code = String((await q(`SELECT code FROM codes WHERE door_token = $1`, [live]))[0].code);
-  await revokeGuest(code);
+  pushes.length = 0;
+  const removed = await revokePost(admin('/api/admin/revoke', { code }));
+  assert.equal((await removed.json()).ok, true);
+  await settled();
   assert.match(await page(addressRef(live)), /NOTHING HERE/);
+  // Their phone, and only theirs, is told to refresh the pass...
+  assert.deepEqual(pushes.map((p) => p.token), ['tok-live']);
+  // ...and gets it voided, with the address off it, rather than a 404 that
+  // would leave the old pass (address and all) in their Wallet.
+  const gone = await doorLookup(live);
+  assert.ok(gone?.removed);
+  const voided = applePassJson(gone!, EVENT, `${ORIGIN}/d/${live}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(gone!, ORIGIN)) as any;
+  assert.equal(voided.voided, true);
+  assert.ok(!JSON.stringify(voided).includes('123 TEST ST'));
+  const serial = passSerial(live, false);
+  const refresh = await wallet('GET', ['passes', 'pass.test', serial], { auth: `ApplePass ${walletAuthToken(serial)}` });
+  assert.equal(refresh.status, 200);
 
   // A new drop time arms it again.
   await updateSettings({ addressAt: '2021-01-01T18:00' });

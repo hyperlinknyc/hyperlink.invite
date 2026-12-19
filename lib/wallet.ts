@@ -46,14 +46,15 @@ export type PassEvent = {
 };
 
 /**
- * What the pass says about the address. Never the address itself
- * (lib/passAddress.ts): once it's out, a link to the page that shows it.
+ * What the pass says about the address. Once it's out, the address itself on
+ * the back, and a link to the page that shows it with maps
+ * (lib/passAddress.ts). The lock-screen alert never carries it.
  */
 export type PassAddress =
   | { state: 'sealed' }
   | { state: 'early'; at: string }
   | { state: 'unpaid' }
-  | { state: 'open'; link: string };
+  | { state: 'open'; address: string; link: string };
 
 /** "2026-08-22T18:00" (New York) as "Sat, Aug 22, 6:00 PM". */
 export function dropLabel(at: string): string {
@@ -74,7 +75,8 @@ export function dropLabel(at: string): string {
 export const ADDRESS_OUT = 'The address is out. See you in the dark.';
 
 /** The back of the pass's THE ADDRESS field (its lock-screen alert), and
- *  once it's out, the link to the guest's own address page. */
+ *  once it's out, the address itself and the link to the guest's own
+ *  address page. */
 function addressFields(addr: PassAddress, ev: PassEvent): Record<string, unknown>[] {
   const base = { key: 'address', label: 'THE ADDRESS' };
   switch (addr.state) {
@@ -86,13 +88,19 @@ function addressFields(addr: PassAddress, ev: PassEvent): Record<string, unknown
       // The alert is this field's words, so they stay plain: a link in the
       // same field reaches the lock screen as raw HTML. Wallet alerts only
       // when the words change, so a phone already told stays quiet.
+      //
+      // The address itself sits in a field of its own with no changeMessage,
+      // so it never reaches the lock screen: the alert says it's out, the
+      // pass says where. A guest removed after this has their pass voided
+      // and the address taken off it on its next refresh (applePassJson).
       return [
         { ...base, value: ADDRESS_OUT, changeMessage: '%@' },
+        { key: 'address-text', label: 'JUST FOR YOU', value: addr.address },
         {
           key: 'address-link',
-          label: 'JUST FOR YOU',
+          label: 'DIRECTIONS',
           value: addr.link,
-          attributedValue: `<a href="${addr.link}">SEE THE ADDRESS</a>`,
+          attributedValue: `<a href="${addr.link}">OPEN IN MAPS</a>`,
         },
       ];
     default:
@@ -201,6 +209,10 @@ export function applePassJson(
     foregroundColor: rgb(color),
     labelColor: rgb(DIM),
     sharingProhibited: true,
+    // Removed from the list: Wallet greys the pass out and says VOIDED. Its
+    // address state is sealed by then (passAddressFor), so the refresh that
+    // voids it also takes the address off.
+    ...(g.removed ? { voided: true } : {}),
     ...(start ? { relevantDate: start.toISOString() } : {}),
     // Greyed out in the wallet the morning after.
     ...(end ? { expirationDate: new Date(end.getTime() + 12 * 3600e3).toISOString() } : {}),

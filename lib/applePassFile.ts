@@ -23,7 +23,7 @@ export async function passAddressFor(guest: DoorGuest, origin: string): Promise<
   const { state } = await ticketAddress(guest.token, guest.demo);
   switch (state.state) {
     case 'open':
-      return { state: 'open', link: addressLink(origin, guest.token) };
+      return { state: 'open', address: state.address, link: addressLink(origin, guest.token) };
     case 'early':
       return { state: 'early', at: state.at };
     case 'unpaid':
