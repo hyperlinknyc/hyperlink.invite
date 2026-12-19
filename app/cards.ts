@@ -830,8 +830,9 @@ export function instagramNote(cfg: Settings): Line[] {
 
 /**
  * The Instagram link, under a word that says it is a suggestion. It is the
- * one thing here that leaves the page, so it comes after the colour; the
- * instruction sits directly above it, so there is no guessing what to tap.
+ * one thing here that leaves the page, so it comes after the colour, and
+ * after the handle: a guest who taps away before typing it may not be back.
+ * The instruction sits directly above it, so there is no guessing what to tap.
  */
 export function instagramLink(cfg: Settings): Line[] {
   return [
@@ -843,15 +844,24 @@ export function instagramLink(cfg: Settings): Line[] {
 }
 
 /**
- * The handle, asked for on the card that suggests the follow, right under
- * it: the account is private and requests are approved against the list,
- * and a request from an account called something else cannot be matched to
- * a name. The input line and SKIP sit under these (app/page.tsx).
+ * The handle, asked for at the top of the card that suggests the follow,
+ * before the link: the account is private and requests are approved against
+ * the list, and a request from an account called something else cannot be
+ * matched to a name. The input line and SKIP sit under these, and the follow
+ * (followFoot) is pinned under them (app/page.tsx).
  */
 export const HANDLE_ASK: Line[] = [
-  L("YOUR HANDLE, SO WE KNOW IT'S YOU"),
-  L('WHEN YOUR REQUEST COMES IN.', 'dim'),
+  L('YOUR INSTAGRAM HANDLE'),
+  L('SO WE CAN LET YOUR FOLLOW REQUEST IN.', 'dim'),
 ];
+
+/**
+ * The follow and what it is for, under the handle: pinned to the foot of the
+ * card, so the read-back and the answer to it land above it, by the input.
+ */
+export function followFoot(cfg: Settings): Line[] {
+  return [BLANK, ...instagramLink(cfg), BLANK, ...instagramNote(cfg)];
+}
 
 /** Under the typed handle: send it, or take it back. */
 export function handleConfirmLines(): Line[] {
@@ -867,14 +877,18 @@ export function handleConfirmLines(): Line[] {
   ];
 }
 
-/** In place of the ask, once the handle is on the list. */
+/** In place of the ask, once the handle is on the list. The goodbye goes
+ *  under the follow, at the foot of the card. */
 export function handleSavedLines(handle?: string | null): Line[] {
   return [
     L(handle ? `@${handle.toUpperCase()} IS ON OUR LIST.` : 'YOUR HANDLE IS ON OUR LIST.'),
     L('REQUEST TO FOLLOW AND WE LET YOU IN.', 'dim'),
-    BLANK,
-    SIGN_OFF,
   ];
+}
+
+/** What the foot of the card gains once the handle is in. */
+export function handleSavedFoot(): Line[] {
+  return [BLANK, SIGN_OFF];
 }
 
 /**
@@ -1195,7 +1209,7 @@ export function sentLines(invitedName: string, slot?: number): Line[] {
  *
  *   doneLines       card 13  what they have done, and when the night is
  *   signOff         card 14  the mark settling on the chain's colour
- *   instagramLines  card 15  the follow, and why it matters
+ *   instagramLines  card 15  the handle, then the follow and why it matters
  *
  * A bought ticket confirms itself on the ticket card (paidLines), before any
  * of these, so card 13 stays one screen.
@@ -1296,22 +1310,19 @@ export function paidLines(paid: {
 export const SIGN_OFF: Line = L('SEE YOU IN THE DARK.');
 
 /**
- * Card 15. The suggested follow, what it is for, and then either the handle
- * ask (the card ends in an input, and its goodbye comes once the handle is
- * in or skipped) or, where the handle is already known, the goodbye.
+ * Card 15, in reading order. The handle first — asked for (the input line
+ * and SKIP go under the ask, and the goodbye comes once it is in or skipped)
+ * or, where it is already known, said back — then the suggested follow and
+ * what it is for. On screen the follow is the card's pinned foot.
  */
 export function instagramLines(
   cfg: Settings,
   known: { handle?: string | null; onFile?: boolean } = {}
 ): Line[] {
   const have = !!known.handle || !!known.onFile;
-  return [
-    ...instagramLink(cfg),
-    BLANK,
-    ...instagramNote(cfg),
-    BLANK,
-    ...(have ? handleSavedLines(known.handle) : HANDLE_ASK),
-  ];
+  return have
+    ? [...handleSavedLines(known.handle), ...followFoot(cfg), ...handleSavedFoot()]
+    : [...HANDLE_ASK, ...followFoot(cfg)];
 }
 
 /** Leading and trailing blanks are the old log's paragraph breaks; a card

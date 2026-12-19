@@ -157,6 +157,9 @@ const prefersReducedMotion = () =>
 
 export function useTypewriter() {
   const [done, setDoneState] = useState<Line[]>([]);
+  /** Lines pinned to the foot of the card, under its input line: they stay
+   *  below whatever the card adds as the guest answers. */
+  const [foot, setFoot] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   /** Bumped by clear(). The Screen keys the card on it, so a new card is a
    *  fresh mount — its glow plays, and nothing (a logo mid-animation
@@ -187,8 +190,11 @@ export function useTypewriter() {
    *
    * Still called typeLines: every step in the flow says what to show through
    * it, and none of them cares how it arrives.
+   *
+   * `foot` lines are added to the card's foot, under its input line, and
+   * glow in after these.
    */
-  const typeLines = useCallback(async (lines: Line[]) => {
+  const typeLines = useCallback(async (lines: Line[], o: { foot?: Line[] } = {}) => {
     const gen = genRef.current;
     const stale = () => genRef.current !== gen;
     setBusy(true);
@@ -202,6 +208,14 @@ export function useTypewriter() {
       batch = [];
       setDone((d) => [...d, ...out]);
     };
+    const tag = (line: Line): Line => {
+      const blank = !line.logo && !line.ticket && line.spans.every((sp) => sp.t === '');
+      // The mark and the ticket bring their own entrance; text glows in.
+      const enter = line.logo || line.ticket ? undefined : Math.min(para, PARA_STEPS_MAX) * PARA_STEP_MS;
+      if (enter !== undefined) last = Math.max(last, enter);
+      if (blank) para++;
+      return { ...line, enter, uid: ++uidRef.current };
+    };
     for (const line of lines) {
       if (stale()) return;
       if (line.wait) {
@@ -212,14 +226,13 @@ export function useTypewriter() {
         para = 0;
         continue;
       }
-      const blank = !line.logo && !line.ticket && line.spans.every((sp) => sp.t === '');
-      // The mark and the ticket bring their own entrance; text glows in.
-      const enter = line.logo || line.ticket ? undefined : Math.min(para, PARA_STEPS_MAX) * PARA_STEP_MS;
-      if (enter !== undefined) last = Math.max(last, enter);
-      batch.push({ ...line, enter, uid: ++uidRef.current });
-      if (blank) para++;
+      batch.push(tag(line));
     }
     flush();
+    if (o.foot?.length && !stale()) {
+      const pinned = o.foot.filter((l) => !l.wait).map(tag);
+      setFoot((f) => [...f, ...pinned]);
+    }
     if (!skipRef.current && !prefersReducedMotion()) {
       const until = Date.now() + last + SETTLE_MS;
       while (Date.now() < until && !skipRef.current && !stale()) await sleep(30);
@@ -227,10 +240,13 @@ export function useTypewriter() {
     if (!stale()) setBusy(false);
   }, [setDone]);
 
-  /** Append lines instantly (no animation). */
+  /** Append lines instantly (no animation); `foot` as in typeLines. */
   const print = useCallback(
-    (lines: Line[]) =>
-      setDone((d) => [...d, ...lines.map((l) => ({ ...l, enter: undefined, uid: ++uidRef.current }))]),
+    (lines: Line[], o: { foot?: Line[] } = {}) => {
+      const still = (l: Line) => ({ ...l, enter: undefined, uid: ++uidRef.current });
+      setDone((d) => [...d, ...lines.map(still)]);
+      if (o.foot?.length) setFoot((f) => [...f, ...o.foot!.map(still)]);
+    },
     [setDone]
   );
   /** Cut the settle short (tap-to-skip). */
@@ -242,18 +258,19 @@ export function useTypewriter() {
     genRef.current++;
     skipRef.current = false;
     setDone(() => []);
+    setFoot([]);
     setBusy(false);
     setCardId((c) => c + 1);
   }, [setDone]);
-  /** Drop everything after the first n lines of this card. */
+  /** Drop everything after the first n lines of this card (its foot stays). */
   const truncate = useCallback(
     (n: number) => setDone((d) => (d.length > n ? d.slice(0, n) : d)),
     [setDone]
   );
-  /** How many lines the card holds right now. */
+  /** How many lines the card holds right now, not counting its foot. */
   const count = useCallback(() => doneRef.current.length, []);
 
-  return { done, busy, cardId, typeLines, print, skip, clear, truncate, count };
+  return { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count };
 }
 
 function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
@@ -516,6 +533,7 @@ function NavButton({
 
 export function Screen({
   done,
+  foot,
   cardId,
   inputLine,
   hint,
@@ -537,6 +555,8 @@ export function Screen({
   banner,
 }: {
   done: Line[];
+  /** Pinned to the foot of the card, under the input line and the children. */
+  foot?: Line[];
   /** Changes once per card. Keys the card, so each one mounts fresh. */
   cardId: number;
   /** When non-null, render an input line: prompt + typed value + cursor. */
@@ -590,10 +610,24 @@ export function Screen({
   freezeRef.current = freeze;
   const inputRef = useRef(inputLine);
   inputRef.current = inputLine;
+  const footRef = useRef(0);
+  footRef.current = foot?.length ?? 0;
 
   const showInput = () => {
     const el = logRef.current;
     if (!el || freezeRef.current || !inputRef.current) return;
+    // With lines pinned under the input, the bottom of the card is not where
+    // the typing is: bring the input line itself into view, and the row
+    // under it (the hint, or SKIP), and no further.
+    const live = footRef.current ? el.querySelector<HTMLElement>('.line.live') : null;
+    if (live) {
+      const box = el.getBoundingClientRect();
+      const r = live.getBoundingClientRect();
+      const below = r.bottom + r.height;
+      if (below > box.bottom) el.scrollTop += below - box.bottom;
+      else if (r.top < box.top) el.scrollTop -= box.top - r.top;
+      return;
+    }
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
     el.scrollTop = el.scrollHeight;
   };
@@ -602,7 +636,7 @@ export function Screen({
     if (logRef.current) logRef.current.scrollTop = 0;
   }, [cardId]);
 
-  useEffect(showInput, [inputLine !== null, inputLine?.value, done.length, hint]);
+  useEffect(showInput, [inputLine !== null, inputLine?.value, done.length, foot?.length, hint]);
 
   // Track the visual viewport so the terminal shrinks above the on-screen
   // keyboard instead of hiding the prompt behind it.
@@ -760,6 +794,9 @@ export function Screen({
               )}
               {inputLine && hint && <div className="line live-hint">{hint}</div>}
               {children}
+              {foot?.map((line, i) => (
+                <LineView key={line.uid ?? `f${i}`} line={line} onAct={onAct} />
+              ))}
               {/* The way on, and the way back where there is one, as real
                   buttons at the foot of the card. BACK shows as soon as the
                   card does; CONTINUE once it has finished typing. */}

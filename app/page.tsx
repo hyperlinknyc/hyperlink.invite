@@ -28,6 +28,8 @@ import {
   emailAtCheckout,
   resumeEmailLead,
   HANDLE_ASK,
+  handleSavedFoot,
+  followFoot,
   handleConfirmLines,
   handleSavedLines,
   handleSkippedLines,
@@ -134,7 +136,7 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
 
 
 export default function Home() {
-  const { done, busy, cardId, typeLines, print, skip, clear, truncate, count } =
+  const { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count } =
     useTypewriter();
   const [phase, setPhaseState] = useState<Phase>('boot');
   const phaseRef = useRef<Phase>('boot');
@@ -200,8 +202,9 @@ export default function Home() {
   const pendingEmailRef = useRef('');
   /** The handle, held between typing it and confirming it, bare (no @). */
   const pendingInstagramRef = useRef('');
-  /** Where the handle ask starts on the last card: once the handle is in, or
-   *  skipped, everything from here down gives way to the goodbye. */
+  /** Where the handle ask starts on the last card: once the handle is in,
+   *  the ask and its read-back give way to the handle said back. The follow
+   *  pinned under them stays, and the goodbye joins it. */
   const igAskAtRef = useRef(0);
   /** Lines on the contact card before anything was typed into it. RETYPE
    *  goes back to here, dropping the answer and its read-back. */
@@ -336,6 +339,8 @@ export default function Home() {
     label?: string;
     /** Called once the copy is on screen, before any wait for a tap. */
     onShown?: () => void;
+    /** Pinned under the input line: what the guest answers lands above it. */
+    foot?: Line[];
   };
 
   /**
@@ -382,8 +387,8 @@ export default function Home() {
     }
 
     const body = trimBlank(lines);
-    if (o.instant) print(body);
-    else await typeLines(body);
+    if (o.instant) print(body, { foot: o.foot });
+    else await typeLines(body, { foot: o.foot });
     if (stale()) return false;
     baseRef.current = count();
     setSwitching(false);
@@ -1279,7 +1284,7 @@ export default function Home() {
     sess.noInstagram = false;
     saveSession();
     truncate(igAskAtRef.current);
-    await typeLines(handleSavedLines(sess.instagram));
+    await typeLines(handleSavedLines(sess.instagram), { foot: handleSavedFoot() });
     setPhase('end');
   }
 
@@ -2164,8 +2169,9 @@ export default function Home() {
   }
 
   /**
-   * Card 15: the follow, suggested, with the guest's handle asked right under
-   * it. A guest who already chose no Instagram gets their own last card (the
+   * Card 15: the guest's handle asked first, then the follow, suggested, and
+   * what it is for, pinned under the input so the read-back lands by it. A
+   * guest who already chose no Instagram gets their own last card (the
    * calendar as the step); one whose handle is in sees it said back. Resolves
    * true when left on the handle prompt.
    */
@@ -2180,8 +2186,8 @@ export default function Home() {
       ));
     }
     setPhase('end');
-    if (!(await showCard(instagramLines(cfg), { input: true }))) return true;
-    // The ask is the last thing on the card (trimBlank leaves it be).
+    if (!(await showCard(HANDLE_ASK, { input: true, foot: followFoot(cfg) }))) return true;
+    // The ask is all the card holds above its foot.
     igAskAtRef.current = count() - HANDLE_ASK.length;
     setPhase('instagram');
     return true;
@@ -2375,6 +2381,7 @@ export default function Home() {
     </div>
     <Screen
       done={done}
+      foot={foot}
       inputLine={awaiting ? { prompt, value: input } : null}
       hint={hint}
       progress={progress}

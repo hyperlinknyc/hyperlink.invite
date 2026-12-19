@@ -103,10 +103,13 @@ function agreed(old: string[], tickets: boolean, emailInForm = false): string[] 
   return out;
 }
 
-/** The last card as agreed now: the follow is suggested, says what it is
- *  for, says the address reaches them at their link either way, and asks for
- *  the handle under it. The goodbye follows once the handle is in or skipped. */
+/** The last card as agreed now: the handle first, before the link (a guest
+ *  who taps away to Instagram may not be back to type it), then the follow,
+ *  suggested, what it is for, and that the address reaches them at their link
+ *  either way. The goodbye follows once the handle is in or skipped. */
 const FOLLOW_CARD = [
+  'YOUR INSTAGRAM HANDLE',
+  'SO WE CAN LET YOUR FOLLOW REQUEST IN.',
   'SUGGESTED: FOLLOW US ON INSTAGRAM',
   '>> OPEN INSTAGRAM <<',
   'THE HYPERLINK INSTAGRAM IS PRIVATE.',
@@ -114,8 +117,6 @@ const FOLLOW_CARD = [
   'GO UP THERE FIRST.',
   'THE ADDRESS DROPS 48 HOURS BEFORE —',
   'ON THE STORY AND AT YOUR INVITE LINK.',
-  "YOUR HANDLE, SO WE KNOW IT'S YOU",
-  'WHEN YOUR REQUEST COMES IN.',
 ];
 
 /** Agreed since: the goodbye moved off the colour card, and the colour card
@@ -445,18 +446,25 @@ test('the contact card asks for the address alone; the handle is on the last car
     assert.doesNotMatch(text(C.emailPrompt(s)).join(' '), /INSTAGRAM|HANDLE/);
   }
   assert.equal(C.stepPlan(false, false)[2].label, 'LEAVE AN EMAIL');
-  // The ask is the last thing on the follow card, so it can give way to
-  // the goodbye once the handle is in.
+  // The ask is the first thing on the follow card, before the link that
+  // leaves the page; the follow is the card's foot, under the input.
   const card = text(C.instagramLines(s));
-  assert.deepEqual(card.slice(-C.HANDLE_ASK.length), text(C.HANDLE_ASK));
+  assert.deepEqual(card.slice(0, C.HANDLE_ASK.length), text(C.HANDLE_ASK));
+  assert.deepEqual(card.slice(C.HANDLE_ASK.length), text(C.followFoot(s)));
+  const link = card.indexOf('>> OPEN INSTAGRAM <<');
+  assert.ok(link > card.indexOf('YOUR INSTAGRAM HANDLE'), 'the handle comes before the link');
   assert.ok(!card.includes('SEE YOU IN THE DARK.'), 'the goodbye waits for the handle');
 });
 
 test('a handle already in is said back, with the goodbye, and not asked again', () => {
   const t = text(C.instagramLines(s, { handle: 'sam.r' }));
-  assert.ok(t.includes('@SAM.R IS ON OUR LIST.'));
+  assert.equal(t[0], '@SAM.R IS ON OUR LIST.');
+  assert.ok(t.indexOf('>> OPEN INSTAGRAM <<') > 0, 'said back above the link');
   assert.equal(t[t.length - 1], 'SEE YOU IN THE DARK.');
-  assert.ok(!t.some((l) => l.includes("YOUR HANDLE, SO WE KNOW")));
+  assert.ok(!t.some((l) => l.includes('YOUR INSTAGRAM HANDLE')));
+  // Saved on the card: said back where the ask was, goodbye at the foot.
+  const saved = [...C.handleSavedLines('sam.r'), ...C.followFoot(s), ...C.handleSavedFoot()];
+  assert.deepEqual(text(saved), t);
   // Known to the node but not to this device: said without naming it.
   assert.ok(text(C.instagramLines(s, { onFile: true })).includes('YOUR HANDLE IS ON OUR LIST.'));
 });
