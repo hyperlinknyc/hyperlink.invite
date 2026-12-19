@@ -320,6 +320,18 @@ Needs a paid Apple Developer Program membership ($99/year).
 Test: open your own link on an iPhone, go to the ticket, tap `ADD TO APPLE
 WALLET`.
 
+**As set up now (Dec 2026).** Pass Type ID `pass.nyc.hyperlink.ticket`, team
+`4WLGCQW4HY`. The certificate runs until **18 Jan 2028**; Apple's WWDR G4
+until 10 Dec 2030. The private key exists only in Vercel (`APPLE_PASS_KEY`,
+marked sensitive, so it can't be read back). To renew, or to move to another
+Apple account, do steps 2 to 5 again with a fresh key and replace
+`APPLE_PASS_KEY` together with `APPLE_PASS_CERT` (and `APPLE_TEAM_ID` if the
+account changes). Revoking the certificate in the developer portal stops new
+passes from being added; passes already in guests' wallets usually stay.
+Wallet never shows it, but every pass carries the certificate in its
+signature, and the certificate names the Apple account's holder: anyone who
+unzips a `.pkpass` file can read it.
+
 ### Google Wallet
 
 Free, but Google approves the issuer before everyone can save.
