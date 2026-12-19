@@ -160,7 +160,7 @@ and that the story says when. Day-of:
    everyone saves it, and not every calendar keeps the alert (see "Calendar
    file"). The email is the one you know arrives.
 4. Nothing to do for Apple Wallet: passes say the address is out on their
-   own at ADDR DROP, and carry it on their back (see "Wallet passes"). Check `/admin` →
+   own at ADDR DROP, address included (see "Wallet passes"). Check `/admin` →
    APPLE WALLET shows it sent.
 
 ## Door list
@@ -312,15 +312,18 @@ only works for passes added since 19 Dec 2026 (older ones: delete and add
 again). Google passes are still a snapshot of the day they were saved, so
 settle the details before the chain closes all the same.
 
-**The address alert (Apple).** When ADDR DROP passes, every pass says "The
-address is out. See you in the dark." on the lock screen, and never the
-address itself: a glance at a locked phone gives nothing away. Tapping the
-alert opens the pass. Its back (tap ⋯) now carries the address under **JUST
-FOR YOU**, and an **OPEN IN MAPS** link to a page just for that ticket: the
-address, with Apple Maps and Google Maps buttons. The page works only once
-the address is out, only for a paid ticket where tickets are sold, shows the
-demo world its stand-in address, and stops working for a guest you remove.
-Before the drop, the back of the pass says when it drops.
+**The address alert (Apple).** When ADDR DROP passes, the pass's WHERE
+changes from the neighbourhood to the address, on a row of its own under
+DATE / TIME so it has the width, and that change is the lock-screen alert:
+"The address has been released: 123 MAIN ST, BROOKLYN. See you in the
+dark." One alert, address included. The back of the pass (tap ⋯) has the
+address in full under **THE ADDRESS**, and an **OPEN IN MAPS** link to a
+page just for that ticket: the address, with Apple Maps and Google Maps
+buttons. The page works only once the address is out, only for a paid
+ticket where tickets are sold, shows the demo world its stand-in address,
+and stops working for a guest you remove. Before the drop, the back of the
+pass says when it drops. Fixing a typo in ADDRESS after the drop sends the
+same alert again with the new address.
 
 **Removing a guest with a pass (Apple).** Their phone is told to refresh the
 pass at once, and gets it back voided (Wallet greys it out), with the address
@@ -340,8 +343,9 @@ WALLET** shows whether it has gone, with three buttons:
 - **[TEST ON DEMO PASSES]** sends it to demo passes only, any time, with the
   demo world's stand-in address. Nothing reaches a live guest. Add a demo
   pass on your own phone first. Afterwards the button becomes **[RESET DEMO
-  PASSES]**, which quietly puts them back to "not out yet" so you can test
-  again.
+  PASSES]**, which puts them back to "not out yet" so you can test again;
+  their WHERE going back to the neighbourhood says "Location changed" on
+  those demo phones.
 - **[SEND UPDATE NOW]** makes every pass fetch its latest details. Only what
   changed alerts.
 

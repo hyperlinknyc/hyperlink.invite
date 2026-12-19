@@ -46,9 +46,10 @@ export type PassEvent = {
 };
 
 /**
- * What the pass says about the address. Once it's out, the address itself on
- * the back, and a link to the page that shows it with maps
- * (lib/passAddress.ts). The lock-screen alert never carries it.
+ * What the pass says about the address. Once it's out, the address itself:
+ * in WHERE on the front, whose change is the lock-screen alert (ADDRESS_ALERT),
+ * and in full on the back, with a link to the page that shows it with maps
+ * (lib/passAddress.ts).
  */
 export type PassAddress =
   | { state: 'sealed' }
@@ -71,12 +72,20 @@ export function dropLabel(at: string): string {
   });
 }
 
-/** The address alert, word for word, as the lock screen shows it. */
-export const ADDRESS_OUT = 'The address is out. See you in the dark.';
+/** The address alert as the lock screen shows it: WHERE's change message
+ *  once the address is out, %@ being the address. */
+export const ADDRESS_ALERT = 'The address has been released: %@. See you in the dark.';
 
-/** The back of the pass's THE ADDRESS field (its lock-screen alert), and
- *  once it's out, the address itself and the link to the guest's own
- *  address page. */
+/** An address typed over several lines (street, then city), as one. */
+const oneLine = (address: string) =>
+  address
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(', ');
+
+/** The back of the pass's THE ADDRESS field, and once it's out, the link to
+ *  the guest's own address page. */
 function addressFields(addr: PassAddress, ev: PassEvent): Record<string, unknown>[] {
   const base = { key: 'address', label: 'THE ADDRESS' };
   switch (addr.state) {
@@ -85,17 +94,12 @@ function addressFields(addr: PassAddress, ev: PassEvent): Record<string, unknown
     case 'unpaid':
       return [{ ...base, value: 'Pay for your ticket on your invite link and it opens here.' }];
     case 'open':
-      // The alert is this field's words, so they stay plain: a link in the
-      // same field reaches the lock screen as raw HTML. Wallet alerts only
-      // when the words change, so a phone already told stays quiet.
-      //
-      // The address itself sits in a field of its own with no changeMessage,
-      // so it never reaches the lock screen: the alert says it's out, the
-      // pass says where. A guest removed after this has their pass voided
-      // and the address taken off it on its next refresh (applePassJson).
+      // The address in full, as written. No change message here: the alert
+      // comes from WHERE on the front (applePassJson), so it goes once. A
+      // guest removed after this has their pass voided and the address taken
+      // off it on its next refresh.
       return [
-        { ...base, value: ADDRESS_OUT, changeMessage: '%@' },
-        { key: 'address-text', label: 'JUST FOR YOU', value: addr.address },
+        { ...base, value: addr.address },
         {
           key: 'address-link',
           label: 'DIRECTIONS',
@@ -245,11 +249,26 @@ export function applePassJson(
       auxiliaryFields: [
         { key: 'date', label: 'DATE', value: ev.eventDate, changeMessage: 'Date changed: %@' },
         { key: 'time', label: 'TIME', value: ev.eventTime, changeMessage: 'Time changed: %@' },
-        { key: 'hood', label: 'WHERE', value: ev.hood, changeMessage: 'Location changed: %@' },
-        // Wallet's second row (row 1): centred, no label, the size of the date.
-        ...(passHasTagline(g)
-          ? [{ key: 'tagline', value: TAGLINE, row: 1, textAlignment: 'PKTextAlignmentCenter' }]
-          : []),
+        // WHERE is the neighbourhood until the address is out, then the
+        // address itself, moved to a row of its own (Wallet's row 1) so it has
+        // the width. Its change is the drop alert: "The address has been
+        // released: <address>. See you in the dark." Wallet alerts only when
+        // the words change, so a phone already told stays quiet. A removed
+        // guest's pass changes it back without a word.
+        ...(addr.state === 'open'
+          ? [{ key: 'hood', label: 'WHERE', value: oneLine(addr.address), row: 1, changeMessage: ADDRESS_ALERT }]
+          : [
+              {
+                key: 'hood',
+                label: 'WHERE',
+                value: ev.hood,
+                ...(g.removed ? {} : { changeMessage: 'Location changed: %@' }),
+              },
+              // Wallet's second row: centred, no label, the size of the date.
+              ...(passHasTagline(g)
+                ? [{ key: 'tagline', value: TAGLINE, row: 1, textAlignment: 'PKTextAlignmentCenter' }]
+                : []),
+            ]),
       ],
       backFields: [
         {

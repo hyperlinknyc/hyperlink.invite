@@ -1,7 +1,7 @@
 // ── The address, from a Wallet pass ──────────────────────────────────
-// When the address drops, the pass's lock-screen alert says only that it's
-// out; the address itself goes on the back of the pass, with an OPEN IN MAPS
-// link to /a/<ref>. A pass outlives a guest's place on the list, so removing
+// When the address drops, the pass's WHERE becomes the address, and that
+// change is the lock-screen alert (lib/wallet.ts ADDRESS_ALERT); the back has
+// it in full, with an OPEN IN MAPS link to /a/<ref>. A pass outlives a guest's place on the list, so removing
 // a guest refreshes their pass (lib/walletUpdates.ts passChangedForCode):
 // voided, with the address off it. That page is just for this ticket, opens
 // the same gates as the invite link (lib/invites.ts addressFor), and stops
