@@ -941,9 +941,9 @@ a.ticket-btn:active {
 }
 
 /* ── cards ─────────────────────────────────────────────────────────
-   Each step is a card on a deck. It rises off the deck with a brief
-   phosphor glow round its edge, types, and waits; a tap or a sideways throw
-   sends it off and the next one rises. Still a terminal — monospace, green
+   Each step is a card on a deck. It glows in whole — the card first, its
+   paragraphs settling a beat apart — and waits; CONTINUE fades it off and
+   the next one glows in. Nothing slides, scales or types. Still a terminal — monospace, green
    on black, a cursor — but set as an object in the hand rather than a log
    scrolling past.
 
@@ -992,49 +992,146 @@ a.ticket-btn:active {
     opacity 200ms ease-in;
   overflow-wrap: anywhere;
 }
-/* On its way out: on to the next card slides left, back slides right, and
-   anything else fades. Short, so the button feels like it did the moving. */
+/* On its way out: a fade, with the faintest drift toward where the button
+   sent it (left for on, right for back), so the button still reads as having
+   moved it. Kept small: a long throw on every card is what made a run of
+   them swim. */
 .card.out {
   opacity: 0;
-  transition: opacity 150ms ease-in;
+  transition: opacity 180ms ease-in;
 }
 .card.out-left {
   opacity: 0;
-  transform: translateX(-36px);
+  transform: translateX(-10px);
 }
 .card.out-right {
   opacity: 0;
-  transform: translateX(36px);
+  transform: translateX(10px);
 }
 
-/* The flash between cards, now on the card itself: it arrives lit at the
-   edge and settles. */
+/* The flash between cards: the card pops up first, empty, and its words fade
+   in after it (CARD_LEAD_MS in components/Terminal.tsx, the length of the
+   pop). The pop is small and quick — up from 96% as it fades in, settled in
+   under 0.3s, no bounce — and it arrives lit: a soft green bloom round the
+   edge, as if the screen behind it had just warmed, that cools to the card's
+   resting edge. No sideways movement, so a run of cards still reads as one
+   screen changing, not a deck being dealt. */
 .card.arrive-glow {
   /* backwards, not both: once landed the card must answer to the finger. */
-  animation: card-rise 340ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+  animation: card-glow 620ms cubic-bezier(0.33, 0, 0.2, 1) backwards;
 }
 .card.arrive-soft {
-  animation: card-fade 220ms ease-out backwards;
+  animation: card-fade 260ms ease-out backwards;
 }
-@keyframes card-rise {
+@keyframes card-glow {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.965);
-    border-color: rgba(62, 230, 62, 0.8);
-    box-shadow: 0 0 0 1px rgba(62, 230, 62, 0.5), 0 0 34px rgba(62, 230, 62, 0.35);
+    transform: scale(0.96);
+    border-color: rgba(62, 230, 62, 0.5);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.03) inset,
+      0 24px 60px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(0, 0, 0, 0.7),
+      0 0 0 1px rgba(62, 230, 62, 0.22),
+      0 0 36px rgba(62, 230, 62, 0.2);
   }
-  35% {
+  45% {
     opacity: 1;
-    border-color: rgba(62, 230, 62, 0.65);
+    transform: scale(1);
+    border-color: rgba(62, 230, 62, 0.38);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.03) inset,
+      0 24px 60px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(0, 0, 0, 0.7),
+      0 0 0 1px rgba(62, 230, 62, 0.12),
+      0 0 28px rgba(62, 230, 62, 0.12);
   }
   100% {
     opacity: 1;
-    transform: none;
+    border-color: rgba(62, 230, 62, 0.16);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.03) inset,
+      0 24px 60px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(0, 0, 0, 0.7),
+      0 0 0 1px rgba(62, 230, 62, 0),
+      0 0 28px rgba(62, 230, 62, 0);
   }
 }
 @keyframes card-fade {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+/* A change of state within a step comes in quietly: a fade, and a smaller
+   pop, so it still reads as a new card and its words still follow it. */
+.card.arrive-soft {
+  animation-name: card-soft;
+}
+@keyframes card-soft {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* A line glowing in: up from nothing with a soft bloom in its own colour
+   (green, grey, a chain's colour) that cools as it lands. Each paragraph
+   starts a beat after the one above (--enter, set by the reveal), so the
+   card settles from the top down — the rhythm the typing used to give,
+   without the wait. Answers printed onto a card later glow in the same way. */
+.line.in {
+  animation: line-glow 520ms ease-out var(--enter, 0ms) backwards;
+}
+@keyframes line-glow {
+  0% {
+    opacity: 0;
+    text-shadow: 0 0 12px currentColor;
+  }
+  45% {
+    opacity: 1;
+    text-shadow: 0 0 6px currentColor;
+  }
+  100% {
+    opacity: 1;
+    text-shadow: 0 0 0 transparent;
+  }
+}
+/* The way on arrives with the card; the prompt waits for it to land, like
+   the words above it. */
+.card .nav {
+  animation: card-fade 300ms ease-out backwards;
+}
+.card .line.live {
+  animation: card-fade 300ms ease-out 280ms backwards;
+}
+
+/* The sandbox: the cards' resting edge is amber, so the glow settles there. */
+.crt.demo .card.arrive-glow {
+  animation-name: card-glow-demo;
+}
+@keyframes card-glow-demo {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+    border-color: rgba(255, 179, 64, 0.7);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.03) inset,
+      0 24px 60px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(0, 0, 0, 0.7),
+      0 0 0 1px rgba(255, 179, 64, 0.2),
+      0 0 36px rgba(255, 179, 64, 0.16);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 1;
+    border-color: rgba(255, 179, 64, 0.4);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.03) inset,
+      0 24px 60px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(0, 0, 0, 0.7),
+      0 0 0 1px rgba(255, 179, 64, 0),
+      0 0 28px rgba(255, 179, 64, 0);
+  }
 }
 
 /* The sandbox: the cards themselves carry a faint amber edge, and the
@@ -1052,6 +1149,7 @@ a.ticket-btn:active {
 
 @media (prefers-reduced-motion: reduce) {
   .card { animation: none !important; transition: none !important; }
+  .card .line.in, .card .line.live, .card .nav { animation: none !important; }
   .nav-arrow { animation: none; }
 }
 
@@ -1502,6 +1600,61 @@ a.ticket-btn:active {
    rule, no box: it is a receipt to read, not another thing to tap, and a box
    here would look like one. The total is the only green, the same figure as
    the button under it. */
+/* The card form's EMAIL field. Drawn with the values the Payment Element is
+   given (APPEARANCE in components/TicketForm.tsx) — its label, border, focus
+   colour and spacing — so it reads as the first of Stripe's fields rather
+   than something set above them. 16px so a phone does not zoom in on it. */
+.pay-email {
+  margin: 4px 0 14px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, 'Cascadia Mono', monospace;
+}
+.pay-email-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #82827e;
+}
+.pay-email-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  font: inherit;
+  font-size: 16px;
+  color: #e6e6e3;
+  background: #0f1113;
+  border: 1px solid #3a3a38;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 0.15s;
+}
+.pay-email-input::placeholder {
+  color: #5a5a57;
+}
+.pay-email-input:focus {
+  border-color: #3ee63e;
+}
+.pay-email-input.bad {
+  border-color: #ffb340;
+}
+.pay-email-input:disabled {
+  opacity: 0.6;
+}
+.pay-email-note {
+  margin-top: 6px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.pay-email-note.bad {
+  color: #ffb340;
+}
+
 .order {
   margin-top: 20px;
   padding-top: 12px;

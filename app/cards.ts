@@ -218,25 +218,6 @@ export const VERIFY_PROMPT: Line[] = [
   BLANK,
 ];
 
-/**
- * The address prompt.
- *
- * Names what arrives rather than what the address is for: a receipt is a
- * concrete thing a guest expects to be sent, where "the way back in" is a
- * problem they have not had yet. An address given for a reason is given more
- * readily than one given to a form.
- *
- * It no longer claims nothing else is sent. The unpaid-ticket reminder
- * already breaks that promise, and a line a guest can catch you out on costs
- * more than the reassurance it buys.
- *
- * What it promises depends on what is configured. Stripe's receipt goes to
- * this address when the charge is made here, so that line holds in embedded
- * mode and nowhere else; the
- * node link only arrives once guest mail is set up, and claiming it otherwise
- * would be the same bluff the closing screen used to make about missing the
- * story. Nothing emailed is a ticket — the door reads a name off a list.
- */
 /** Ahead of the address prompt, for a returning guest who left before it. */
 export function resumeEmailLead(name: string): Line[] {
   return [
@@ -247,71 +228,29 @@ export function resumeEmailLead(name: string): Line[] {
   ];
 }
 
-export function emailPrompt(cfg: Settings): Line[] {
-  // Embedded only, not merely "a ticket exists". In link mode the sale happens
-  // on the seller's page and Stripe mails the receipt to whatever address the
-  // guest typed there — we never see it, and receipt_email is ours to set only
-  // when the charge is ours to make.
-  const paying = cfg.ticketMode === 'embedded';
-  const mail = !!cfg.guestMail;
-  const lines: Line[] = [BLANK];
-
-  // The address is deliberately not mentioned. It arrives here as a fallback,
-  // but advertising that at the prompt tells a guest they need not follow —
-  // and the follow is the only thing holding the room's one real secret.
-  if (paying && mail) {
-    lines.push(L('YOUR RECEIPT COMES HERE.'));
-    lines.push(L('IT IS ALSO HOW YOU GET BACK IN.'));
-  } else if (paying) {
-    lines.push(L('YOUR RECEIPT COMES HERE.'));
-  } else if (mail) {
-    lines.push(L('THIS IS HOW YOU GET BACK IN.'));
-  } else {
-    lines.push(L('THIS IS HOW WE REACH YOU.'));
-  }
-
-  // Said up front, so the second prompt on this card is expected rather than
-  // a surprise after the address seemed to be the end of it.
-  lines.push(L('THEN YOUR INSTAGRAM HANDLE.', 'dim'));
-  lines.push(BLANK);
-  return lines;
+/**
+ * Whether the address is asked for in the card form rather than on a card of
+ * its own. Embedded sales only: the form is right here and Stripe sends the
+ * receipt to it, so the address goes where the receipt does and the flow
+ * loses a step. In link mode the sale is on the seller's page, which we never
+ * see, and with nothing on sale there is no form at all — both still ask here.
+ */
+export function emailAtCheckout(cfg: Settings): boolean {
+  return cfg.ticketMode === 'embedded';
 }
 
 /**
- * Under the address, once it is in: the handle. The account is private and
- * follow requests are approved against the list, and a request from an
- * account called something else entirely cannot be matched to a name.
- *
- * It sells before it asks. What drops there (the DJ, the address) is the
- * reason to give it, and "private" plus "lets you in" makes the follow the
- * door rather than a chore. Said as the next thing on a card they already
- * agreed to — the agenda read LEAVE YOUR EMAIL + INSTAGRAM, and the line
- * above the address prompt said THEN YOUR INSTAGRAM HANDLE — so it reads as
- * finishing something, not as a new ask.
+ * The address prompt, on a night with no card form to carry it (see
+ * emailAtCheckout). The Instagram handle used to follow it on the same card;
+ * it is asked on the last card now, beside the follow it is for.
  */
-export const INSTAGRAM_ASK: Line[] = [
-  BLANK,
-  L('NOW YOUR INSTAGRAM HANDLE.'),
-  L('THE DJ AND THE ADDRESS DROP ON OUR', 'dim'),
-  L('PRIVATE ACCOUNT — THIS LETS YOU IN.', 'dim'),
-];
-
-/**
- * Under the handle prompt, right above the input — but only once a guest
- * has sat at the prompt without typing (see NO_ACCOUNT_AFTER_MS in
- * app/page.tsx), and gone again at their first keystroke. Everyone with
- * an account types theirs and never sees it; only someone stuck does. Grey, small, unbracketed, and it says "account",
- * not "Instagram": a way out kept for whoever needs it, not one advertised.
- * Without it a guest with no account had no way past this prompt but to
- * type a handle that is not theirs.
- *
- * Printed below the card's own copy rather than as part of it, so it goes
- * with the echo once a handle is typed.
- */
-export const NO_INSTAGRAM_OFFER: Line[] = [
-  BLANK,
-  { spans: [{ t: 'NO ACCOUNT?', act: 'no-instagram', cls: 'quiet' }] },
-];
+export function emailPrompt(cfg: Settings): Line[] {
+  return [
+    BLANK,
+    L(cfg.guestMail ? 'THIS IS HOW YOU GET BACK IN.' : 'THIS IS HOW WE REACH YOU.'),
+    BLANK,
+  ];
+}
 
 /**
  * Where their link lives, on the last card of a guest with no Instagram.
@@ -329,59 +268,9 @@ function linkHomes(cfg: Settings): Line[] {
 }
 
 /**
- * The card behind NO ACCOUNT?, built as a confirmation, to bring them back
- * to the handle:
- *
- *   1. The question first: ARE YOU SURE. Opting out is the thing being
- *      confirmed, not an option being offered.
- *   2. What it costs, named and checkable: the DJ reveal and the night's
- *      photos are only posted on Instagram. Nothing vaguer — "all we post"
- *      took in the address too, which they do still get.
- *   3. One lit button, and it is ADD MY HANDLE.
- *   4. Going without last, in grey under it. Said as something they must
- *      do (open their invite link), because it is: nothing is sent to them.
- *      Where the link lives is named only where it really is, and on a
- *      ticketed night the address waits for the ticket.
- *
- * It never offers another way to have an account (a private one, a second
- * one) and never suggests making one. And it stays honest about the
- * address, because squeezing harder backfires: someone told there is no
- * way in without an account types a stranger's handle to get past.
- */
-export function noInstagramLines(cfg: Settings): Line[] {
-  return [
-    L('ARE YOU SURE YOU WANT TO'),
-    L('OPT OUT OF INSTAGRAM?'),
-    BLANK,
-    L("THE DJ REVEAL AND THE NIGHT'S PHOTOS"),
-    L('ARE ONLY POSTED ON INSTAGRAM.'),
-    BLANK,
-    { spans: [{ t: '[ ADD MY HANDLE ]', act: 'no-ig-back', cls: 'cta' }] },
-    BLANK,
-    L('WITHOUT ONE, OPEN YOUR INVITE LINK', 'dim'),
-    ...(cfg.tickets
-      ? [L('48 HOURS BEFORE TO SEE THE ADDRESS,', 'dim'), L('ONCE YOUR TICKET IS PAID.', 'dim')]
-      : [L('48 HOURS BEFORE TO SEE THE ADDRESS.', 'dim')]),
-    ...(cfg.hasCalendar ? [L('THE LINK IS IN THE CALENDAR INVITE.', 'dim')] : []),
-    { spans: [{ t: 'CONTINUE WITHOUT', act: 'no-ig-confirm', cls: 'quiet' }] },
-  ];
-}
-
-/** Ahead of the handle, for a returning guest who accepted before it was
- *  asked for. Their address is already on file; only this is missing. */
-export function resumeInstagramLead(name: string): Line[] {
-  return [
-    L('SESSION RESTORED FROM LOCAL BUFFER', 'dim'),
-    BLANK,
-    L(`WELCOME BACK, ${name}.`),
-    L('ONE THING IS NEW SINCE YOU LEFT.'),
-  ];
-}
-
-/**
- * Both answers read back before they are sent. A typo in either is silent:
- * a wrong address never bounces to the guest, and a wrong handle matches
- * nobody's follow request. Either part is left out when it was not asked.
+ * The address read back before it is sent: a typo in it is silent, since a
+ * wrong address never bounces to the guest. (It once read the handle back
+ * too, when both were asked on one card; a handle passed in is still shown.)
  */
 export function contactConfirmLines(c: {
   email?: string;
@@ -466,20 +355,27 @@ export type StepKey = 'accept' | 'name' | 'email' | 'invite' | 'ticket' | 'follo
 
 export type Step = { key: StepKey; label: string };
 
-export function stepPlan(finalSeat: boolean, tickets: boolean): Step[] {
+export function stepPlan(finalSeat: boolean, tickets: boolean, emailInForm = false): Step[] {
   return [
     { key: 'accept', label: 'ACCEPT THE INVITE' },
     { key: 'name', label: 'PUT YOUR NAME ON THE LIST' },
-    { key: 'email', label: 'LEAVE YOUR EMAIL + INSTAGRAM' },
+    // Not a step of its own where the card form asks for it (emailAtCheckout).
+    ...(emailInForm ? [] : [{ key: 'email' as const, label: 'LEAVE AN EMAIL' }]),
     ...(finalSeat ? [] : [{ key: 'invite' as const, label: 'BRING TWO PEOPLE' }]),
     ...(tickets ? [{ key: 'ticket' as const, label: 'GET YOUR TICKET' }] : []),
-    { key: 'follow', label: 'FOLLOW US ON INSTAGRAM' },
+    // Still the last card, and still worth doing, but a suggestion now.
+    { key: 'follow', label: 'FOLLOW US ON INSTAGRAM (SUGGESTED)' },
   ];
 }
 
 /** 1-based position of a step, for the pinned strip. 0 if it is not in play. */
-export function stepNumber(key: StepKey, finalSeat: boolean, tickets: boolean): number {
-  return stepPlan(finalSeat, tickets).findIndex((s) => s.key === key) + 1;
+export function stepNumber(
+  key: StepKey,
+  finalSeat: boolean,
+  tickets: boolean,
+  emailInForm = false
+): number {
+  return stepPlan(finalSeat, tickets, emailInForm).findIndex((s) => s.key === key) + 1;
 }
 
 /**
@@ -489,8 +385,8 @@ export function stepNumber(key: StepKey, finalSeat: boolean, tickets: boolean): 
  * a promise the flow cannot keep, and understating it then springing a
  * payment reads worse than quoting the longer number up front.
  */
-export function agendaLines(finalSeat: boolean, tickets: boolean): Line[] {
-  const steps = stepPlan(finalSeat, tickets);
+export function agendaLines(finalSeat: boolean, tickets: boolean, emailInForm = false): Line[] {
+  const steps = stepPlan(finalSeat, tickets, emailInForm);
   const howLong = tickets ? 'ABOUT TWO MINUTES' : 'ABOUT A MINUTE';
   return [
     L(`${steps.length} STEPS — ${howLong}`),
@@ -645,7 +541,8 @@ export function ticketLines(s: Settings): Line[] {
         ]
       : tiered
         ? []
-        : [L('CARD DETAILS BELOW.', 'dim')]),
+        : // The address is the card form's first field now.
+          [L('EMAIL AND CARD DETAILS BELOW.', 'dim')]),
   ];
 }
 
@@ -752,15 +649,49 @@ export function invitationLines(
   ];
 }
 
+/**
+ * Card 3b: the pitch. Straight after the invitation, before any terms: what
+ * makes this night unlike any other, and so worth a ticket: how you get in
+ * (only by a code, which only a guest can send: the ticket intent refuses
+ * anything else, and rule 1 admits the code's holder alone), who that puts in
+ * the room, and what nobody is doing. Nothing about the music, which speaks
+ * for itself, and nothing on it that is not true of the night. No head
+ * count: the capacity is only ever said beside the spots left
+ * (spotsLeftShown), on the card after this.
+ *
+ * It ends on the invite, the one way in either way. No price: the plan card
+ * straight after says the cover, and the ticket card shows the scale, so a
+ * price here would only be said three times.
+ */
+export function pitchLines(s: Settings): Line[] {
+  return [
+    // Titled like THE RULES: two cards on, and in the words of THE ROOM IS
+    // SEALED: everything under it is who is in the room and how they got in.
+    L('THE ROOM:'),
+    BLANK,
+    // A free night has no tickets to speak of, public or not.
+    ...(s.tickets ? [L('NO PUBLIC TICKETS.')] : []),
+    L('EVERYONE INSIDE WAS CHOSEN BY'),
+    L('SOMEONE ALREADY INSIDE, SO NOBODY'),
+    L('THERE IS A STRANGER TO EVERYONE.'),
+    BLANK,
+    // Rule 3's own words: the phones are sealed, the disposables are not.
+    L('PHONE CAMERAS SEALED AT THE DOOR.'),
+    L('THE ONLY CAMERAS ARE DISPOSABLES.'),
+    BLANK,
+    L('YOUR INVITE IS THE ONLY WAY IN.'),
+  ];
+}
+
 /** Card 4: the door terms, then what the next minute holds. */
 export function planLines(spotsRemaining: number, capacity: number, s: Settings): Line[] {
   const open = spotsLeftShown(spotsRemaining, s.spotsShownAt);
   return [
     L(`COVER: ${s.cover || FALLBACK.cover} // BAR: ${s.bar || FALLBACK.bar}`, 'dim'),
     ...(open === null ? [] : [L(`CAPACITY: ${capacity} // SPOTS OPEN: ${open}`, 'dim')]),
-    L('DJ + ADDRESS: REVEALED ON INSTAGRAM', 'dim'),
+    L('DJ: ON INSTAGRAM // ADDRESS: YOUR LINK', 'dim'),
     BLANK,
-    ...agendaLines(spotsRemaining === 1, !!s.tickets),
+    ...agendaLines(spotsRemaining === 1, !!s.tickets, emailAtCheckout(s)),
   ];
 }
 
@@ -794,8 +725,9 @@ export function rules34Lines(): Line[] {
     L('3. PHONE CAMERAS SEALED AT THE DOOR.'),
     L('   WE SHOOT ON DISPOSABLES.'),
     L("   THE PHOTOS GO UP ON HYPERLINK'S"),
-    L('   INSTAGRAM STORIES, A FEW DAYS'),
-    L('   AFTER THE PARTY.'),
+    // Public: said here, because the tap below is the agreement.
+    L('   PUBLIC INSTAGRAM STORIES, A FEW'),
+    L('   DAYS AFTER THE PARTY.'),
     L('   NOT INTO IT? LET THE DOOR KNOW.'),
     L('4. RESPECT THE SPACE AND EACH OTHER.'),
     L('   RACISM, SEXISM, HOMOPHOBIA AND'),
@@ -906,58 +838,54 @@ export function namePromptLines(
   ];
 }
 
-/** Why Instagram is required, shown only once the guest is safely on the list. */
 /**
- * Why the follow matters, and when the address lands.
+ * Why the follow is worth it, on the last card.
  *
- * The closing warning changes shape depending on whether mail can reach them.
- * "You will not know where" was true when Instagram was the only channel; with
- * an address on file it is a bluff, and it sits two lines above a note saying a
- * confirmation was emailed — a guest who spots that stops believing the rest
- * of the screen. So where mail is configured the line becomes an order of
- * arrival rather than a threat.
+ * It was mandatory: the story was where the address dropped, and the copy
+ * said so with a warning. It is a suggestion now, and the account is public,
+ * so the address is never posted there: it reaches every guest at their own
+ * invite link (after the ticket, on a ticketed night), and the story only
+ * says when it is out. The card sells the follow on what really is there
+ * first: the DJ reveal and the night's photos.
  */
 export function instagramNote(cfg: Settings): Line[] {
-  const mailBackup = !!cfg.guestMail;
   return [
     {
-      spans: [
-        { t: 'THE ' },
-        { t: 'HYPERLINK INSTAGRAM', href: cfg.igUrl },
-        { t: ' IS PRIVATE.' },
-      ],
+      spans: [{ t: 'THE ' }, { t: 'HYPERLINK INSTAGRAM', href: cfg.igUrl }, { t: ' GETS THE DJ' }],
     },
-    L('REQUEST TO FOLLOW AND WE LET YOU IN'),
-    L('FOLLOWING IS MANDATORY.'),
-    L('THE ADDRESS IS THE ONLY THING WE'),
-    // With a ticket on sale the story is seen by ticketholders only, which is
-    // what lets the ticket card say nothing else unlocks it. Both places tell
-    // the same story; the follow requests are approved against the paid list.
-    ...(cfg.tickets
-      ? [L('HOLD BACK — WE POST IT THERE FOR'), L('APPROVED TICKETHOLDERS ONLY.')]
-      : [L('HOLD BACK — WE POST IT THERE, SEEN'), L('ONLY BY PEOPLE WE APPROVED')]),
-    L('IT DROPS 48 HOURS BEFORE.'),
-    ...(mailBackup
-      ? [L('STORY FIRST, EMAIL AFTER.', 'dim')]
-      : [
-          L('IF YOU ARE NOT FOLLOWING WHEN IT', 'warn'),
-          L('DROPS, YOU WILL NOT KNOW WHERE.', 'warn'),
-        ]),
+    L("REVEAL AND THE NIGHT'S PHOTOS FIRST."),
+    L('THE ADDRESS DROPS 48 HOURS BEFORE,', 'dim'),
+    L('AT YOUR INVITE LINK. THE STORY SAYS', 'dim'),
+    L('WHEN IT IS OUT.', 'dim'),
   ];
 }
 
 /**
- * The Instagram link: printed after the mark has
- * settled on the chain's colour. It is the one thing here that leaves the
- * page, so a guest sees their colour before they can reach it. The
- * instruction sits directly above it, so there is no guessing what to tap.
+ * The Instagram link, under a word that says it is a suggestion. It is the
+ * one thing here that leaves the page, so it comes last, after the colour.
+ * The instruction sits directly above it, so there is no guessing what to tap.
  */
 export function instagramLink(cfg: Settings): Line[] {
   return [
-    L('LAST STEP: TAP THE GREEN LINK', 'next'),
-    {
-      spans: [{ t: '>> OPEN INSTAGRAM <<', href: cfg.igUrl, cls: 'cta' }],
-    },
+    L('SUGGESTED: FOLLOW US ON INSTAGRAM', 'next'),
+    { spans: [{ t: '>> OPEN INSTAGRAM <<', href: cfg.igUrl, cls: 'cta' }] },
+  ];
+}
+
+/**
+ * For a guest who chose no Instagram back when the handle was asked for: the
+ * address reaches them where it reaches everyone, at their invite link, only
+ * without the story to say it is out. Where that link lives, and goodbye.
+ * It closes their last card (noInstagramClosingLines).
+ */
+export function handleSkippedLines(cfg: Settings): Line[] {
+  return [
+    L('NO INSTAGRAM? NO PROBLEM.'),
+    L('48 HOURS BEFORE, OPEN YOUR INVITE'),
+    L('LINK AGAIN. THE ADDRESS WILL BE THERE.'),
+    ...linkHomes(cfg),
+    BLANK,
+    SIGN_OFF,
   ];
 }
 
@@ -990,13 +918,7 @@ export function noInstagramClosingLines(cfg: Settings, code?: string): Line[] {
   return [
     ...calendarLink(cfg, code, 'LAST STEP'),
     ...(cfg.hasCalendar ? [BLANK] : []),
-    L('NO INSTAGRAM, SO YOUR INVITE LINK IS'),
-    L('HOW THE ADDRESS REACHES YOU.'),
-    L('48 HOURS BEFORE, OPEN IT AGAIN AND'),
-    L('THE ADDRESS WILL BE THERE.'),
-    ...linkHomes(cfg),
-    BLANK,
-    SIGN_OFF,
+    ...handleSkippedLines(cfg),
   ];
 }
 
@@ -1268,7 +1190,7 @@ export function sentLines(invitedName: string, slot?: number): Line[] {
  *
  *   doneLines       card 13  what they have done, and when the night is
  *   signOff         card 14  the mark settling on the chain's colour
- *   instagramLines  card 15  the follow, and why it matters
+ *   instagramLines  card 15  the follow, why it matters, and goodbye
  *
  * A bought ticket confirms itself on the ticket card (paidLines), before any
  * of these, so card 13 stays one screen.
@@ -1368,7 +1290,11 @@ export function paidLines(paid: {
 /** The goodbye, on the card that really is the last one. */
 export const SIGN_OFF: Line = L('SEE YOU IN THE DARK.');
 
-/** Card 15. The link, then what following is for, then goodbye. */
+/**
+ * Card 15: the follow, suggested, what it is for, and goodbye. Nothing is
+ * asked: the account is public, so there are no follow requests to match a
+ * handle against, and one more thing to type at the very end loses guests.
+ */
 export function instagramLines(cfg: Settings): Line[] {
   return [...instagramLink(cfg), BLANK, ...instagramNote(cfg), BLANK, SIGN_OFF];
 }

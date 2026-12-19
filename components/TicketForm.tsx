@@ -9,6 +9,7 @@ import {
   useStripe,
 } from '@stripe/react-stripe-js';
 import { dollars, orderSummary, startTier, type TierStatus } from '@/lib/tierMath';
+import { isEmailAddress, normalizeEmail } from '@/lib/email';
 
 /**
  * The card form, mounted inside the terminal.
@@ -22,6 +23,11 @@ import { dollars, orderSummary, startTier, type TierStatus } from '@/lib/tierMat
  * A guest who has spent two minutes in a monospace green CRT and then meets a
  * rounded blue web form reads the jump as having left the site, which is the
  * exact doubt a payment step cannot afford.
+ *
+ * The guest's email is asked for here too, as the form's first field: the
+ * receipt goes to it, and it is how they get back in, so it is asked where a
+ * shop asks for it — at checkout — instead of on a card of its own earlier
+ * in the flow. It is drawn to match Stripe's fields beside it (see EmailField).
  */
 
 let stripePromise: Promise<Stripe | null> | null = null;
@@ -69,12 +75,18 @@ export type Paid = {
   tier?: PaidTier;
   /** The disposable camera, in cents, when one was bought with the ticket. */
   camera?: number | null;
+  /** The address typed into the form, as saved: where the receipt went. */
+  email?: string;
 };
 
 type Props = {
   code: string;
-  /** Prefills Stripe's own address field, so nobody types it twice. */
+  /** Prefills the form's EMAIL field: one already on file (a returning
+   *  guest), so nobody types it twice. */
   email?: string | null;
+  /** Guest mail is configured, so the address is also their way back in —
+   *  said under the field only when it is true. */
+  mailBack?: boolean;
   /** A sliding scale is on sale: the guest picks a tier before the card
    *  form opens, and is charged that tier's price. */
   tiered?: boolean;
@@ -144,14 +156,72 @@ function CameraAddon({
 }
 
 /**
+ * The address, as the form's first field.
+ *
+ * Ours, not Stripe's: the Payment Element only asks for an email when a
+ * payment method needs one (cards do not), and Stripe's own email element is
+ * Link's sign-in, which this form keeps switched off. So it is a plain input
+ * drawn with the same variables the Payment Element is given (APPEARANCE):
+ * the same label, border, focus colour and spacing, so it reads as the top of
+ * Stripe's form, not as something stuck above it. In the page, not a frame,
+ * so the phone's own autofill offers the guest's address.
+ */
+function EmailField({
+  value,
+  note,
+  hint,
+  disabled,
+  inputRef,
+  onChange,
+}: {
+  value: string;
+  note: string | null;
+  hint: string;
+  disabled: boolean;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="pay-email" onClick={(e) => e.stopPropagation()}>
+      <label htmlFor="pay-email" className="pay-email-label">
+        Email
+      </label>
+      <input
+        id="pay-email"
+        ref={inputRef}
+        className={'pay-email-input' + (note ? ' bad' : '')}
+        type="email"
+        name="email"
+        inputMode="email"
+        autoComplete="email"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="next"
+        placeholder="you@example.com"
+        value={value}
+        disabled={disabled}
+        aria-invalid={note ? true : undefined}
+        aria-describedby="pay-email-note"
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <div id="pay-email-note" className={note ? 'pay-email-note bad' : 'pay-email-note'} aria-live="polite">
+        {note ?? hint}
+      </div>
+    </div>
+  );
+}
+
+/**
  * The order, between the card fields and PAY: each thing being bought, its
  * price, and the total the button will charge, the way a shop shows the
  * basket once more before "place order". Read-only — it is a receipt, not
  * another thing to tap — and dimmed while the camera is changing the total,
  * so nobody reads a figure that is about to move.
  *
- * Where the receipt goes is said under it: the address is the one thing on
- * this screen still worth fixing a typo in, and this is the last free moment.
+ * Where the receipt goes is said under it, from the EMAIL field at the top as
+ * it is typed: the address is the one thing on this screen still worth fixing
+ * a typo in, and this is the last free moment.
  */
 function OrderSummary({
   order,
@@ -223,13 +293,15 @@ const APPEARANCE = {
 function Inner({
   code,
   email,
+  mailBack,
   onPaid,
   onMessage,
   payLabel = '[ PAY ]',
   addon,
   order,
 }: Omit<Props, 'onPaid' | 'tiered'> & {
-  onPaid: () => void;
+  /** Paid, and the address the receipt went to. */
+  onPaid: (email: string) => void;
   payLabel?: string;
   addon?: Addon | null;
   /** What is being bought, for the summary above PAY. */
@@ -240,6 +312,11 @@ function Inner({
   const [busy, setBusy] = useState(false);
   /** The amount is being changed: paying now could charge the old one. */
   const [working, setWorking] = useState(false);
+  const [addr, setAddr] = useState(email ?? '');
+  /** Why the address was refused, under the field; cleared as they type. */
+  const [addrNote, setAddrNote] = useState<string | null>(null);
+  const addrRef = useRef<HTMLInputElement>(null);
+  const typedAddr = normalizeEmail(addr);
 
   async function flip() {
     if (!addon || busy || working) return;
@@ -253,13 +330,51 @@ function Inner({
 
   async function pay() {
     if (!stripe || !elements || busy || working) return;
+    // The address first, here and at once: nothing is charged without one.
+    if (!isEmailAddress(typedAddr)) {
+      setAddrNote(typedAddr ? 'THAT IS NOT AN ADDRESS I CAN REACH.' : 'YOUR EMAIL FIRST — THE RECEIPT GOES THERE.');
+      addrRef.current?.focus();
+      return;
+    }
     setBusy(true);
+    // Stripe checks the card fields (and opens Apple Pay's sheet) before any
+    // request of ours: the sheet must open from the tap itself, and a fetch
+    // in between would cost it that.
+    const { error: invalid } = await elements.submit();
+    if (invalid) {
+      onMessage((invalid.message ?? 'CHECK THE CARD DETAILS').toUpperCase());
+      setBusy(false);
+      return;
+    }
+    // Saved before the charge, so a guest who pays and closes the tab is
+    // still on file (see /api/ticket/email).
+    const saved = await post('/api/ticket/email', { code, email: typedAddr });
+    if (saved?.result !== 'ok') {
+      setBusy(false);
+      if (saved?.result === 'bademail') {
+        setAddrNote('THAT IS NOT AN ADDRESS I CAN REACH.');
+        addrRef.current?.focus();
+        return;
+      }
+      onMessage(
+        saved?.result === 'ratelimited'
+          ? 'TOO MANY ATTEMPTS — COOL DOWN'
+          : 'COULD NOT SAVE YOUR EMAIL — NOTHING WAS CHARGED. TRY AGAIN.'
+      );
+      return;
+    }
+    const to = String(saved.email ?? typedAddr);
     // No redirect: the terminal is the confirmation screen, and sending a
     // guest to a Stripe return URL would drop them out of the flow at the one
-    // moment they have just committed money to staying in it.
+    // moment they have just committed money to staying in it. The receipt
+    // goes to the address above, and the card carries it too.
     const { error } = await stripe.confirmPayment({
       elements,
       redirect: 'if_required',
+      confirmParams: {
+        receipt_email: to,
+        payment_method_data: { billing_details: { email: to } },
+      },
     });
     if (error) {
       onMessage((error.message ?? 'THE CARD WAS REFUSED').toUpperCase());
@@ -276,7 +391,7 @@ function Inner({
       .then((res) => res.json())
       .catch(() => null);
     if (r?.result === 'paid') {
-      onPaid();
+      onPaid(to);
       return;
     }
     // Paid as far as Stripe is concerned but not yet settled here. The webhook
@@ -290,6 +405,17 @@ function Inner({
       {addon && addon.price > 0 ? (
         <CameraAddon addon={addon} working={working} disabled={busy} onFlip={flip} />
       ) : null}
+      <EmailField
+        value={addr}
+        note={addrNote}
+        hint={mailBack ? 'YOUR RECEIPT, AND YOUR WAY BACK IN.' : 'YOUR RECEIPT GOES HERE.'}
+        disabled={busy}
+        inputRef={addrRef}
+        onChange={(v) => {
+          setAddr(v);
+          if (addrNote) setAddrNote(null);
+        }}
+      />
       <PaymentElement
         options={{
           layout: 'tabs',
@@ -297,15 +423,12 @@ function Inner({
           // under the card form, and on a phone the keyboard hid them. The
           // guest is buying one ticket, not an account.
           wallets: { link: 'never' },
-          // Belongs here, not on the Elements provider — that takes
-          // clientSecret, appearance, fonts and locale, and silently ignores
-          // anything else, which is why the address the guest typed two steps
-          // ago was not coming through.
-          ...(email ? { defaultValues: { billingDetails: { email } } } : {}),
+          // No defaultValues: the address is the EMAIL field above, and it is
+          // handed over at confirm (confirmParams), not as the guest types.
         }}
       />
       {order && order.total > 0 ? (
-        <OrderSummary order={order} email={email} working={working} />
+        <OrderSummary order={order} email={isEmailAddress(typedAddr) ? typedAddr : null} working={working} />
       ) : null}
       <button
         type="button"
@@ -360,7 +483,7 @@ export default function TicketForm(props: Props) {
 }
 
 /** One price for everyone: the form opens straight away. */
-function SingleDesk({ code, email, onPaid, onMessage }: Props) {
+function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   /** The total on the intent, camera included, for the PAY button. */
@@ -454,6 +577,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
       <Inner
         code={code}
         email={email}
+        mailBack={mailBack}
         payLabel={amount > 0 ? `[ PAY ${dollars(amount)} ]` : undefined}
         addon={cameraPrice > 0 ? { price: cameraPrice, on: camera, toggle } : null}
         order={orderSummary({
@@ -461,7 +585,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
           camera: camera ? cameraPrice : 0,
           total: amount,
         })}
-        onPaid={() => onPaid({ camera: camera ? cameraPrice : null })}
+        onPaid={(to) => onPaid({ camera: camera ? cameraPrice : null, email: to })}
         onMessage={onMessage}
       />
     </Elements>
@@ -524,7 +648,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * pick another until they pay. The price is never sent from here: the
  * browser names a tier, the server reads its price and charges that.
  */
-function TieredDesk({ code, email, onPaid, onMessage }: Props) {
+function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [holdMinutes, setHoldMinutes] = useState(20);
   const [failed, setFailed] = useState<string | null>(null);
@@ -708,6 +832,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
           <Inner
             code={code}
             email={email}
+            mailBack={mailBack}
             payLabel={`[ PAY ${dollars(chosen.amount)} ]`}
             addon={
               chosen.cameraPrice > 0
@@ -721,10 +846,11 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
               invites: chosen.bonusInvites,
               total: chosen.amount,
             })}
-            onPaid={() =>
+            onPaid={(to) =>
               onPaid({
                 tier: { name: t.name, price: chosen.ticketAmount },
                 camera: camera ? chosen.cameraPrice : null,
+                email: to,
               })
             }
             onMessage={onMessage}

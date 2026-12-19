@@ -93,10 +93,10 @@ invite screen. They will not know to unless you tell them.
 
 - `/admin` → **FREE SLOTS** lists everyone owed a replacement, with their
   chain colour and who turned them down. `[COPY DM]` writes the message.
-- Send it from the Instagram account. They already had to follow it, so it
-  lands somewhere they'll see, and it reads as a person rather than a system.
-  A guest marked `NO IG (CHOSE)` on the door list has no account to DM: text
-  or email them the same message instead.
+- Email or text it to them: every guest's email is in `[EXPORT CSV]`. The
+  site no longer asks for Instagram handles, so DM it only to someone whose
+  account you know (guests from before the change may still have a handle on
+  the door list).
 - They reopen their invite link, tap `[GET A NEW CODE]`, and name someone new.
 - If `NTFY_TOPIC` or `RESEND_API_KEY` is set (see README), you get pushed a
   note the moment it happens instead of having to check.
@@ -143,22 +143,24 @@ invite screen. They will not know to unless you tell them.
 ## Announcing the address
 
 The site shows the address only to an accepted (and, with tickets on, paid)
-guest, and only after ADDR DROP — see "The address" below. It tells every
-accepted guest to follow **@hyperlink_nyc** and that the address drops via
-that account's broadcast list; a guest with no Instagram is told to open
-their own link instead. Day-of:
+guest, at their own invite link, and only after ADDR DROP — see "The
+address" below. The Instagram account is public, so the address never goes
+on it: every guest is told it drops 48 hours before at their invite link,
+and that the story says when. Day-of:
 
 1. `/admin` → `[EXPORT CSV]` — the `email` column is the list.
-2. Post the address + door time to the Instagram broadcast channel.
-3. BCC the email list as backup — that's what it's for. Optional for
-   everyone else, but **not for the guests with no Instagram**:
-   `[COPY IG HANDLES]` lists them with their emails. The site already shows
-   them the address at their own link once ADDR DROP passes, and their
-   calendar event alerts them then if they saved it — but not everyone
-   saves it, and not every calendar keeps the alert (see "Calendar file").
-   The email is the one you know arrives.
+2. Post to the story that the address is out: *check the link in your
+   invite*. Never the address itself, and nothing that gives it away — a
+   street sign, the building, the view from the door. Broadcast channels
+   are open to any follower of a public account, so not there either.
+3. BCC the whole email list. The site no longer asks who has Instagram, so
+   there's no telling who won't see the story: email everyone. The site
+   already shows the address at each guest's own link once ADDR DROP passes,
+   and their calendar event alerts them then if they saved it — but not
+   everyone saves it, and not every calendar keeps the alert (see "Calendar
+   file"). The email is the one you know arrives.
 4. Nothing to do for Apple Wallet: passes say the address is out on their
-   own at ADDR DROP and link to it (see "Wallet passes"). Check `/admin` →
+   own at ADDR DROP, address included (see "Wallet passes"). Check `/admin` →
    APPLE WALLET shows it sent.
 
 ## Door list
@@ -310,15 +312,24 @@ only works for passes added since 19 Dec 2026 (older ones: delete and add
 again). Google passes are still a snapshot of the day they were saved, so
 settle the details before the chain closes all the same.
 
-**The address alert (Apple).** The pass never contains the address. When
-ADDR DROP passes, every pass says "The address is out. See you in the
-dark." on the lock screen. Tapping that opens the pass; its back (tap ⋯)
-has a **SEE THE ADDRESS** link to a page
-just for that ticket: the address, with Apple Maps and Google Maps buttons.
-The page works only once the address is out, only for a paid ticket where
-tickets are sold, shows the demo world its stand-in address, and stops
-working for a guest you remove. Before the drop, the back of the pass says
-when it drops.
+**The address alert (Apple).** When ADDR DROP passes, the pass's WHERE
+changes from the neighbourhood to the address, on a row of its own under
+DATE / TIME so it has the width, and that change is the lock-screen alert:
+"The address has been released: 123 MAIN ST, BROOKLYN. See you in the
+dark." One alert, address included. The back of the pass (tap ⋯) has the
+address in full under **THE ADDRESS**, and an **OPEN IN MAPS** link to a
+page just for that ticket: the address, with Apple Maps and Google Maps
+buttons. The page works only once the address is out, only for a paid
+ticket where tickets are sold, shows the demo world its stand-in address,
+and stops working for a guest you remove. Before the drop, the back of the
+pass says when it drops. Fixing a typo in ADDRESS after the drop sends the
+same alert again with the new address.
+
+**Removing a guest with a pass (Apple).** Their phone is told to refresh the
+pass at once, and gets it back voided (Wallet greys it out), with the address
+off it. It needs their phone online and automatic updates left on for the
+pass; nothing can reach a phone that has neither. Shown the address before
+you removed them, they may still remember it.
 
 There's no timer behind it: the alert goes out with the first request after
 ADDR DROP — a guest opening the site, you opening `/admin`, the door phone,
@@ -332,8 +343,9 @@ WALLET** shows whether it has gone, with three buttons:
 - **[TEST ON DEMO PASSES]** sends it to demo passes only, any time, with the
   demo world's stand-in address. Nothing reaches a live guest. Add a demo
   pass on your own phone first. Afterwards the button becomes **[RESET DEMO
-  PASSES]**, which quietly puts them back to "not out yet" so you can test
-  again.
+  PASSES]**, which puts them back to "not out yet" so you can test again;
+  their WHERE going back to the neighbourhood says "Location changed" on
+  those demo phones.
 - **[SEND UPDATE NOW]** makes every pass fetch its latest details. Only what
   changed alerts.
 
@@ -406,54 +418,36 @@ Free, but Google approves the issuer before everyone can save.
 The pass logo is fetched by Google from `/api/pass/mark` on the live site,
 so test Google passes on the deployed site, not on localhost.
 
-## Instagram follow requests
+## Instagram
 
-Every guest leaves their Instagram handle on the same card as their email
-(pasting a profile link works too; it's cleaned to the bare handle). Guests
-who accepted before this existed are asked for it the next time they enter
-their code. When follow requests pile up:
+The account is public: anyone can follow it, see the DJ reveal and the
+photos, and want in. Getting in is still by invitation only. Nothing on it
+ever gives the address away (see "Announcing the address").
 
-- `/admin → [COPY IG HANDLES]` copies every handle, one `@handle` per line.
-- The door list shows each guest's handle as a link to their profile, or
-  `NO IG` if they never left one.
+Rule 3, which every guest agrees to before `[ACCEPT]`, says the disposable
+photos go up on the public stories a few days after. Anyone who tells the
+door they're not into it stays out of them.
 
-### Guests with no Instagram
+### Handles
 
-The handle is asked for as the expected next answer, never as optional. The
-prompt sells it first ("THE DJ AND THE ADDRESS DROP ON OUR PRIVATE ACCOUNT —
-THIS LETS YOU IN."), and there is no visible way past it at the start.
+The site no longer asks for them. The account is public, so there are no
+follow requests to match a handle against, and one more thing to type at the
+very end of the invite lost guests. The last card is the follow, live from the
+start (`>> OPEN INSTAGRAM <<`, suggested, not required), what it's for, and
+`SEE YOU IN THE DARK.`
 
-- Only if the prompt sits empty for **5 seconds** does a small grey
-  `NO ACCOUNT?` appear under it, and it goes again as soon as they type a
-  letter. Most people with an account have started typing theirs by then
-  and never see it. Typing something like `none`, `n/a` or
-  `i don't have one` gets the same card straight away — they've said so.
-- That card is a confirmation: `ARE YOU SURE YOU WANT TO OPT OUT OF
-  INSTAGRAM?`, then that the DJ reveal and the night's photos are only
-  posted on Instagram. It offers no other way to have an account and never
-  suggests making one. The one lit button is `[ ADD MY HANDLE ]`. Going
-  without is a grey `CONTINUE WITHOUT` under the note: open your invite
-  link 48 hours before to see the address (once the ticket is paid, on a
-  ticketed night), and the link is in the calendar invite.
-- **Set ADDR DROP to 48 hours before, before the invites go out** — that
-  card tells them 48 hours, and their calendar alert for the drop is
-  written when they save the event. If they open their link early anyway,
-  they're shown when it really drops (or that it isn't set yet) before
-  anything else.
-- It stays honest on purpose. Tell people there's no way in without an
-  account and they type a stranger's handle to get past — that is how
-  `@none` ended up on the list before.
-- Going without still needs the email, read back once.
-- Door list: `NO IG (CHOSE)` with their email, apart from plain `NO IG`
-  (never asked, or left before answering). The CSV says `NONE` in the
-  instagram column for them.
-- `[COPY IG HANDLES]` lists them in their own block with emails — that's
-  who to email the address to on the day (see "Announcing the address").
-- Their last card swaps `>> OPEN INSTAGRAM <<` for `>> ADD TO CALENDAR <<`,
-  and their calendar event says the address is at their link rather than
-  telling them to follow.
-- `none`, `na`, `x`, `idk` and the like are no longer accepted as handles.
-  Before this, `none` went on the list as `@none`.
+Handles given before the change stay where they were: on the door list (as
+a link to the profile), in `[EXPORT CSV]`, in the chain search, and in
+`/admin → [COPY IG HANDLES]`. Everyone since shows `NO IG`.
+
+A guest who chose `NOT ON INSTAGRAM? SKIP` before the change still gets their
+own last card when they come back: the calendar as the step, and the address
+at their invite link 48 hours before. The door list says `NO IG (CHOSE)` for
+them and the CSV says `NONE`.
+
+- **Set ADDR DROP to 48 hours before, before the invites go out** — the
+  cards, the email and the calendar event all say 48 hours, and the
+  calendar alert for the drop is written when the event is saved.
 
 ## Calendar file
 
@@ -709,14 +703,14 @@ Two settings in `/admin`:
 - **ADDR DROP** — `2026-08-22T18:00`, New York time. Blank keeps it sealed.
 
 After that, a guest who enters their own code on the site gets it. That is
-what the link in the Instagram bio is for: someone who lost the story, got a
-new phone or never saw the post can still find out where to go.
+what the link in the Instagram bio is for: someone who lost their invite
+text, got a new phone or never saw the post can still find out where to go.
 
 Opening their own link on the phone they accepted on gets it too — the
 calendar event and the acceptance email both carry that link. (It used to
 replay their board and the closing cards instead; only a fresh browser got
-the address.) For a guest with no Instagram, that link is how the address
-reaches them.
+the address.) That link is how the address reaches every guest; the story
+only says when it is out.
 
 Four answers, kept apart so each one tells a guest what to do:
 

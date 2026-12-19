@@ -1,5 +1,5 @@
 import { applePassFor, PKPASS_HEADERS } from '@/lib/applePassFile';
-import { ticketByToken } from '@/lib/door';
+import { doorLookup } from '@/lib/door';
 import { appleWalletConfigured } from '@/lib/wallet';
 import { changedSince, sweepAddressDrop } from '@/lib/walletUpdates';
 import {
@@ -90,10 +90,13 @@ export async function GET(req: Request, { params }: Ctx) {
     const [, passType, serial] = path;
     const pass = passFrom(req, passType, serial);
     if (pass instanceof Response) return pass;
-    const t = await ticketByToken(pass.token);
-    if (!t.ok || passSerial(t.guest.token, t.guest.demo) !== serial) return empty(404);
+    // A removed guest still gets their pass, voided and without the address
+    // (applePassJson): a 404 would leave the old one, address and all, on
+    // their phone. An unpaid seat never had one to update.
+    const guest = await doorLookup(pass.token);
+    if (!guest || guest.ticket === 'unpaid' || passSerial(guest.token, guest.demo) !== serial) return empty(404);
     try {
-      const file = await applePassFor(t.guest, new URL(req.url).origin);
+      const file = await applePassFor(guest, new URL(req.url).origin);
       return new Response(new Uint8Array(file), {
         headers: { ...PKPASS_HEADERS, 'Last-Modified': new Date().toUTCString() },
       });

@@ -53,6 +53,25 @@ export async function passesChanged(scope: 'all' | 'demo' = 'all'): Promise<Upda
           [WORLD_DEMO]
         )
       : await q(`UPDATE wallet_passes SET updated_at = now() RETURNING push_token`);
+  return pushTo(rows);
+}
+
+/**
+ * One guest's passes, after they're removed: their phone fetches the pass
+ * again and gets it voided, without the address (applePassJson). Nobody else
+ * is told anything.
+ */
+export async function passChangedForCode(code: string): Promise<UpdateResult> {
+  const rows = await q(
+    `UPDATE wallet_passes w SET updated_at = now()
+     FROM codes c WHERE c.door_token = w.door_token AND c.code = $1
+     RETURNING w.push_token`,
+    [code]
+  );
+  return pushTo(rows);
+}
+
+async function pushTo(rows: Record<string, unknown>[]): Promise<UpdateResult> {
   const tokens = [...new Set(rows.map((r) => String(r.push_token ?? '')).filter(Boolean))];
   const out: UpdateResult = { passes: rows.length, phones: tokens.length, sent: 0, gone: 0, failed: 0 };
   if (!tokens.length || !appleWalletConfigured()) return out;

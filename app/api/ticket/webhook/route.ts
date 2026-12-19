@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { markTicketPaid } from '@/lib/invites';
 import { stripe } from '@/lib/stripe';
 import { bonusInvitesOf, splitCharge } from '@/lib/tickets';
+import { welcomeOnPaid } from '@/lib/welcome';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,10 @@ export async function POST(req: Request) {
     // amount so the ticket total stays the ticket's.
     const paid = splitCharge(intent.amount, intent.metadata);
     if (code) {
-      await markTicketPaid(code, intent.id, paid.ticket, paid.camera, bonusInvitesOf(intent.metadata));
+      const first = await markTicketPaid(code, intent.id, paid.ticket, paid.camera, bonusInvitesOf(intent.metadata));
+      // Awaited here, unlike the browser's path: a serverless function can
+      // be stopped once it has answered, and Stripe does not mind the wait.
+      if (first) await welcomeOnPaid(code, new URL(req.url).origin);
     }
   }
 

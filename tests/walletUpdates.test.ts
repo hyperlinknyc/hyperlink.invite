@@ -9,8 +9,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { q } from '../lib/db';
 import { WORLD_DEMO } from '../lib/defaults';
-import { acceptInvite, DEMO_ADDRESS, mintSeedCode, revokeGuest } from '../lib/invites';
-import { ticketByToken } from '../lib/door';
+import { acceptInvite, DEMO_ADDRESS, mintSeedCode } from '../lib/invites';
+import { doorLookup, ticketByToken } from '../lib/door';
 import { sessionCookie } from '../lib/adminAuth';
 import { updateSettings } from '../lib/settings';
 import { applePassJson, type PassEvent } from '../lib/wallet';
@@ -22,6 +22,7 @@ import { GET as walletGet, POST as walletPost } from '../app/api/wallet/v1/[...p
 import { GET as statusGet } from '../app/api/status/route';
 import { POST as settingsPost } from '../app/api/admin/settings/route';
 import { POST as adminWallet } from '../app/api/admin/wallet/route';
+import { POST as revokePost } from '../app/api/admin/revoke/route';
 import AddressPage from '../app/a/[ref]/page';
 import { reset, guest } from './helpers';
 
@@ -165,6 +166,13 @@ const addressValue = async (token: string) => {
   const j = applePassJson(t.guest, EVENT, `${ORIGIN}/d/${token}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(t.guest, ORIGIN)) as any;
   return j.eventTicket.backFields.find((f: any) => f.key === 'address');
 };
+/** The front's WHERE: the neighbourhood, then the address and its alert. */
+const whereField = async (token: string) => {
+  const t = await ticketByToken(token);
+  assert.ok(t.ok);
+  const j = applePassJson(t.guest, EVENT, `${ORIGIN}/d/${token}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(t.guest, ORIGIN)) as any;
+  return j.eventTicket.auxiliaryFields.find((f: any) => f.key === 'hood');
+};
 const addressLinkField = async (token: string) => {
   const t = await ticketByToken(token);
   assert.ok(t.ok);
@@ -231,7 +239,7 @@ test('a change reaches every phone holding a pass, and Wallet then fetches only 
   assert.equal((await changes('0000000000000000ffffffffffffffff')).status, 204);
 });
 
-test('the address drop alert goes out once, from the first visit after ADDR DROP, and links to that ticket\u2019s own page', async () => {
+test('the address drop alert goes out once, from the first visit after ADDR DROP, and the pass gets the address', async () => {
   const live = await tokenOf((await guest('DROP GUEST')).code);
   const demo = await tokenOf(await demoGuest('DROP DEMO'));
   await addToWallet(live, false, LIVE_DEVICE, 'tok-live');
@@ -243,6 +251,8 @@ test('the address drop alert goes out once, from the first visit after ADDR DROP
   const early = await addressValue(live);
   assert.match(early.value, /^Drops .*2099|^Drops /);
   assert.equal(early.changeMessage, undefined);
+  // WHERE is the neighbourhood until then, and says "Location changed".
+  assert.deepEqual(await whereField(live), { key: 'hood', label: 'WHERE', value: EVENT.hood, changeMessage: 'Location changed: %@' });
   assert.match(await page(addressRef(live)), /THE ADDRESS DROPS/);
   assert.doesNotMatch(await page(addressRef(live)), /123 TEST ST/);
 
@@ -258,16 +268,29 @@ test('the address drop alert goes out once, from the first visit after ADDR DROP
   assert.equal(await checkAddressDrop(), false);
   assert.equal(pushes.length, 0);
 
-  // What the pass says now: the alert's words, plain (no link markup on the
-  // lock screen), and the link in a field of its own.
+  // What the pass says now. WHERE is the address, on a row of its own, and
+  // its change is the one alert: released, the address, see you in the dark.
+  const where = await whereField(live);
+  assert.deepEqual(where, {
+    key: 'hood',
+    label: 'WHERE',
+    value: '123 TEST ST, BROOKLYN',
+    row: 1,
+    changeMessage: 'The address has been released: %@. See you in the dark.',
+  });
+  assert.equal((await whereField(demo)).value, DEMO_ADDRESS);
+  // The back: the address in full, alerting nothing (WHERE already did),
+  // and the maps link in a field of its own.
   const out = await addressValue(live);
-  assert.equal(out.value, 'The address is out. See you in the dark.');
-  assert.equal(out.changeMessage, '%@');
-  assert.equal(out.attributedValue, undefined);
+  assert.equal(out.value, '123 TEST ST, BROOKLYN');
+  assert.equal(out.changeMessage, undefined);
   const link = await addressLinkField(live);
   assert.equal(link.changeMessage, undefined);
-  assert.equal(link.attributedValue, `<a href="${ORIGIN}/a/${addressRef(live)}">SEE THE ADDRESS</a>`);
-  assert.ok(!JSON.stringify([out, link]).includes('123 TEST ST'), 'never the address itself');
+  assert.equal(link.attributedValue, `<a href="${ORIGIN}/a/${addressRef(live)}">OPEN IN MAPS</a>`);
+  // An address typed over two lines is one on the front, both on the back.
+  const lines = { state: 'open' as const, address: '123 TEST ST\n BROOKLYN NY \n', link: 'x' };
+  const multi = applePassJson((await ticketByToken(live) as any).guest, EVENT, `${ORIGIN}/d/${live}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, lines) as any;
+  assert.equal(multi.eventTicket.auxiliaryFields.find((f: any) => f.key === 'hood').value, '123 TEST ST, BROOKLYN NY');
 
   // The page: this ticket's address, with Maps. The demo world's stand-in for demo.
   const html = await page(addressRef(live));
@@ -283,8 +306,25 @@ test('the address drop alert goes out once, from the first visit after ADDR DROP
   assert.equal(tokenFromAddressRef(`${live}.${addressRef(demo).split('.')[1]}`), null);
   assert.match(await page(`${live}.nope`), /NOTHING HERE/);
   const code = String((await q(`SELECT code FROM codes WHERE door_token = $1`, [live]))[0].code);
-  await revokeGuest(code);
+  pushes.length = 0;
+  const removed = await revokePost(admin('/api/admin/revoke', { code }));
+  assert.equal((await removed.json()).ok, true);
+  await settled();
   assert.match(await page(addressRef(live)), /NOTHING HERE/);
+  // Their phone, and only theirs, is told to refresh the pass...
+  assert.deepEqual(pushes.map((p) => p.token), ['tok-live']);
+  // ...and gets it voided, with the address off it, rather than a 404 that
+  // would leave the old pass (address and all) in their Wallet.
+  const gone = await doorLookup(live);
+  assert.ok(gone?.removed);
+  const voided = applePassJson(gone!, EVENT, `${ORIGIN}/d/${live}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(gone!, ORIGIN)) as any;
+  assert.equal(voided.voided, true);
+  assert.ok(!JSON.stringify(voided).includes('123 TEST ST'));
+  // WHERE goes back to the neighbourhood without an alert on their phone.
+  assert.equal(voided.eventTicket.auxiliaryFields.find((f: any) => f.key === 'hood').changeMessage, undefined);
+  const serial = passSerial(live, false);
+  const refresh = await wallet('GET', ['passes', 'pass.test', serial], { auth: `ApplePass ${walletAuthToken(serial)}` });
+  assert.equal(refresh.status, 200);
 
   // A new drop time arms it again.
   await updateSettings({ addressAt: '2021-01-01T18:00' });
@@ -328,8 +368,9 @@ test('admin: edits update passes once, the demo test stays in the demo world, th
   assert.equal(t.ok, true);
   assert.equal(t.sent, 1);
   assert.deepEqual(pushes.map((p) => p.token), ['tok-demo']);
-  assert.match((await addressValue(demo)).value, /^The address is out/);
+  assert.equal((await whereField(demo)).value, DEMO_ADDRESS);
   assert.match((await addressValue(live)).value, /^Drops/);
+  assert.equal((await whereField(live)).value, EVENT.hood);
   assert.ok(t.wallet.demoAlertAt);
 
   // RESET DEMO PASSES: demo passes back to "not out yet", quietly, ready to test again.
@@ -345,7 +386,7 @@ test('admin: edits update passes once, the demo test stays in the demo world, th
   pushes.length = 0;
   await adminWallet(admin('/api/admin/wallet', { action: 'demo' }));
   assert.deepEqual(pushes.map((p) => p.token), ['tok-demo']);
-  assert.match((await addressValue(demo)).value, /^The address is out/);
+  assert.equal((await whereField(demo)).value, DEMO_ADDRESS);
 
   // ADDR DROP moved to the past and saved: the drop alert, as one push per phone, not two.
   pushes.length = 0;
