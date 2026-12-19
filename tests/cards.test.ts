@@ -517,7 +517,8 @@ test('the pitch says what the night is, and ends on the way in', () => {
     const t = text(C.pitchLines(cfg));
     const last = t.filter(Boolean);
     // What sets the night apart, then the way in: nothing on the music.
-    assert.equal(t[0], cfg.tickets ? 'NO PUBLIC TICKETS.' : 'EVERYONE INSIDE WAS CHOSEN BY', key);
+    assert.equal(t[0], 'THE ROOM:', key);
+    assert.equal(t[2], cfg.tickets ? 'NO PUBLIC TICKETS.' : 'EVERYONE INSIDE WAS CHOSEN BY', key);
     assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b/.test(l)), key);
     assert.equal(last[last.length - 1], 'YOUR INVITE IS THE ONLY WAY IN.', key);
     if (!cfg.tickets) assert.ok(!t.some((l) => /TICKET/.test(l)), key);

@@ -665,6 +665,10 @@ export function invitationLines(
  */
 export function pitchLines(s: Settings): Line[] {
   return [
+    // Titled like THE RULES: two cards on, and in the words of THE ROOM IS
+    // SEALED: everything under it is who is in the room and how they got in.
+    L('THE ROOM:'),
+    BLANK,
     // A free night has no tickets to speak of, public or not.
     ...(s.tickets ? [L('NO PUBLIC TICKETS.')] : []),
     L('EVERYONE INSIDE WAS CHOSEN BY'),
