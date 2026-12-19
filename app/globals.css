@@ -488,23 +488,6 @@ a.cta:active {
   text-shadow: none;
 }
 
-/* The follow before the handle is in: the button is there, unlit. Grey
-   frame, grey words, no halo, and pressing it fills nothing — a tap only
-   moves them to the handle field. It lights up in place once the handle is
-   saved (a fresh line, so it glows in). */
-.cta.locked {
-  color: #5c5c58;
-  border-color: #3a3a38;
-  text-shadow: none;
-  box-shadow: none;
-  animation: none;
-}
-.act.cta.locked:hover,
-.act.cta.locked:active {
-  background: none;
-  color: #5c5c58;
-}
-
 /* the hidden input that summons the keyboard */
 .ghost {
   position: relative;

@@ -119,17 +119,16 @@ function agreed(old: string[], tickets: boolean, emailInForm = false): string[] 
  *  at their link and the story only says when. The goodbye follows once the
  *  handle is in or skipped. */
 const FOLLOW_CARD = [
-  'YOUR INSTAGRAM HANDLE',
-  'SO WE KNOW WHO YOU ARE ON THERE.',
+  // No handle asked: the account is public, so the link is live at once.
   'SUGGESTED: FOLLOW US ON INSTAGRAM',
   '>> OPEN INSTAGRAM <<',
-  // Unlit until the handle is in.
-  'OPENS ONCE YOUR HANDLE IS IN.',
   'THE HYPERLINK INSTAGRAM GETS THE DJ',
   "REVEAL AND THE NIGHT'S PHOTOS FIRST.",
   'THE ADDRESS DROPS 48 HOURS BEFORE,',
   'AT YOUR INVITE LINK. THE STORY SAYS',
   'WHEN IT IS OUT.',
+  // The goodbye closes it, with nothing left to ask.
+  'SEE YOU IN THE DARK.',
 ];
 
 /** Agreed since: the goodbye moved off the colour card, and the colour card
@@ -355,12 +354,9 @@ const CARDS: [string, Line[], number][] = [
   // is above it, so the colour still reads with the card scrolled.
   ['ticket', C.ticketCardLines(TICKET, { name: 'Alexandria Rivera', chain: CHAIN }), BUDGET + 6],
   ['ticket, on its own', C.ticketCardLines(TICKET, { name: 'Sam', chain: CHAIN }, 'alone'), BUDGET + 4],
-  // Known: two over, with its input line and SKIP under the ask and the line
-  // that says why the follow is unlit. The follow, what it is for and the
-  // handle are agreed as one card; the input is at the top, so it shows.
-  ['instagram', [...C.instagramLines(s), L('INSTAGRAM > @'), L('NOT ON INSTAGRAM? SKIP')], BUDGET + 2],
-  ['instagram, handle in', C.instagramLines(s, { handle: 'sam.rivera' }), BUDGET + 1],
-  ['instagram, skipped', C.handleSkippedLines(s), BUDGET],
+  ['instagram', C.instagramLines(s), BUDGET],
+  // A guest who chose no Instagram back when the handle was asked for.
+  ['instagram, chosen none', C.handleSkippedLines(s), BUDGET],
   ['address, open', C.addressLines({ state: 'open', address: '123 MAIN ST\nBROOKLYN' }), BUDGET],
   ['full', C.FULL_LINES, BUDGET],
   ['dead', [...C.DEAD_LINES, ...C.accessPrompt(s)], BUDGET - 1],
@@ -439,7 +435,6 @@ test('every decision is a button you can see', () => {
     'email-confirm': 'cta',
     'email-retype': 'btn2',
   });
-  assert.deepEqual(acts(C.handleConfirmLines()), { 'ig-confirm': 'cta', 'ig-retype': 'btn2' });
   // Nothing is left styled as the swipe's quiet fallback.
   const all = [
     ...C.acceptLines(),
@@ -461,55 +456,21 @@ test('the contact card reads both answers back, or only the one asked', () => {
   assert.ok(igOnly.includes('  INSTAGRAM  @SAM.R'));
 });
 
-test('the contact card asks for the address alone; the handle is on the last card', () => {
+test('nothing asks for a handle: the last card is the follow, live, and goodbye', () => {
   for (const s of Object.values(SETTINGS)) {
     assert.doesNotMatch(text(C.emailPrompt(s)).join(' '), /INSTAGRAM|HANDLE/);
   }
   assert.equal(C.stepPlan(false, false)[2].label, 'LEAVE AN EMAIL');
-  // The ask is the first thing on the follow card, before the link that
-  // leaves the page; the follow is the card's foot, under the input.
-  const card = text(C.instagramLines(s));
-  assert.deepEqual(card.slice(0, C.HANDLE_ASK.length), text(C.HANDLE_ASK));
-  assert.deepEqual(card.slice(C.HANDLE_ASK.length), text(C.followFoot(s, true)));
-  const link = card.indexOf('>> OPEN INSTAGRAM <<');
-  assert.ok(link > card.indexOf('YOUR INSTAGRAM HANDLE'), 'the handle comes before the link');
-  assert.ok(!card.includes('SEE YOU IN THE DARK.'), 'the goodbye waits for the handle');
-});
-
-test('a handle already in is said back, with the goodbye, and not asked again', () => {
-  const t = text(C.instagramLines(s, { handle: 'sam.r' }));
-  assert.equal(t[0], '@SAM.R IS ON OUR LIST.');
-  assert.ok(t.indexOf('>> OPEN INSTAGRAM <<') > 0, 'said back above the link');
+  const card = C.instagramLines(s);
+  const t = text(card);
+  assert.ok(!t.some((l) => /HANDLE/.test(l)), 'no handle asked');
+  assert.equal(t[0], 'SUGGESTED: FOLLOW US ON INSTAGRAM');
   assert.equal(t[t.length - 1], 'SEE YOU IN THE DARK.');
-  assert.ok(!t.some((l) => l.includes('YOUR INSTAGRAM HANDLE')));
-  // Saved on the card: said back where the ask was, goodbye at the foot.
-  const saved = [...C.handleSavedLines('sam.r'), ...C.followFoot(s), ...C.handleSavedFoot()];
-  assert.deepEqual(text(saved), t);
-  // Known to the node but not to this device: said without naming it.
-  assert.ok(text(C.instagramLines(s, { onFile: true })).includes('YOUR HANDLE IS ON OUR LIST.'));
-});
-
-test('the Instagram link stays unlit until the handle is in', () => {
-  const spans = (lines: Line[]) => lines.flatMap((l) => l.spans);
-  const toIg = (lines: Line[]) => spans(lines).filter((sp) => sp.href === s.igUrl);
-  // Asking: nothing on the card goes to Instagram. The button is there,
-  // unlit, and a tap on it only moves them to the handle field.
-  const asking = C.instagramLines(s);
-  assert.equal(toIg(asking).length, 0);
-  const button = spans(asking).find((sp) => sp.t === '>> OPEN INSTAGRAM <<');
-  assert.equal(button?.act, 'ig-locked');
-  assert.match(button?.cls ?? '', /\blocked\b/);
-  assert.ok(text(asking).includes('OPENS ONCE YOUR HANDLE IS IN.'));
-  // In: the button and the note's name both open Instagram, and the line
-  // saying why it was unlit is gone.
-  const lit = C.instagramLines(s, { handle: 'sam.r' });
-  assert.equal(toIg(lit).length, 2);
-  assert.ok(!text(lit).includes('OPENS ONCE YOUR HANDLE IS IN.'));
-  // Lighting it changes the button, the note's name and the why-line, and
-  // nothing else, so the rest of the foot stays put on screen.
-  const before = text(C.followFoot(s, true));
-  const after = text(C.followFoot(s));
-  assert.deepEqual(before.filter((t) => t !== 'OPENS ONCE YOUR HANDLE IS IN.'), after);
+  // Live at once: the button and the note's name both open Instagram, and
+  // nothing on the card is unlit or waits on a tap to the input.
+  const spans = card.flatMap((l) => l.spans);
+  assert.equal(spans.filter((sp) => sp.href === s.igUrl).length, 2);
+  assert.ok(!spans.some((sp) => sp.act || /\blocked\b/.test(sp.cls ?? '')));
 });
 
 test('the pitch says what the night is, and ends on the way in', () => {
@@ -603,8 +564,6 @@ for (const [name, lines, allowed] of [
   ['no instagram, last card', C.noInstagramClosingLines(s, 'ABC123'), BUDGET],
   ['no instagram, last card, no calendar', C.noInstagramClosingLines({ ...s, hasCalendar: false }), BUDGET],
   ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test' })], BUDGET],
-  // Known: over while the typed handle is read back; it goes again at once.
-  ['instagram, confirming', [...C.instagramLines(s), L('> @sam'), ...C.handleConfirmLines()], BUDGET + 3],
   ['ticket, paid, tiered', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'HONOR SYSTEM — NEEDS BASED', price: 500 } }), BUDGET],
   // Everything at once: the top tier, a camera and the extra invitation.
   ['ticket, paid, everything', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'PAY IT FORWARD', price: 3500 }, camera: 1500, extraInvites: 1 }), BUDGET],

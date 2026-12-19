@@ -14,7 +14,6 @@ import {
   type ExitDir,
   type TicketView,
 } from '@/components/Terminal';
-import { normalizeInstagram, looksLikeNoInstagram } from '@/lib/instagram';
 import { INTRO_MS, Logo } from '@/components/Logo';
 import {
   FALLBACK,
@@ -27,12 +26,6 @@ import {
   emailPrompt,
   emailAtCheckout,
   resumeEmailLead,
-  HANDLE_ASK,
-  handleSavedFoot,
-  followFoot,
-  handleConfirmLines,
-  handleSavedLines,
-  handleSkippedLines,
   noInstagramClosingLines,
   contactConfirmLines,
   unpaidTicketLines,
@@ -103,10 +96,6 @@ type Phase =
   | 'nameConfirm'
   | 'email'
   | 'emailConfirm'
-  /** The handle prompt, on the last card under the suggested follow. */
-  | 'instagram'
-  /** The typed handle read back: CONFIRM or RETYPE. */
-  | 'igConfirm'
   | 'recover'
   | 'ticket'
   | 'invitee'
@@ -126,10 +115,6 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
   'name-retype': ['nameConfirm'],
   'email-confirm': ['emailConfirm'],
   'email-retype': ['emailConfirm'],
-  'ig-skip': ['instagram'],
-  'ig-locked': ['instagram'],
-  'ig-confirm': ['igConfirm'],
-  'ig-retype': ['igConfirm'],
   'invitee-confirm': ['inviteeConfirm'],
   'invitee-retype': ['inviteeConfirm'],
   recover: ['code'],
@@ -138,7 +123,7 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
 
 
 export default function Home() {
-  const { done, foot, busy, cardId, typeLines, print, refoot, skip, clear, truncate, count } =
+  const { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count } =
     useTypewriter();
   const [phase, setPhaseState] = useState<Phase>('boot');
   const phaseRef = useRef<Phase>('boot');
@@ -202,12 +187,6 @@ export default function Home() {
   // it, so what the payoff needs has to survive the phase change.
   // Held between typing an address and confirming it.
   const pendingEmailRef = useRef('');
-  /** The handle, held between typing it and confirming it, bare (no @). */
-  const pendingInstagramRef = useRef('');
-  /** Where the handle ask starts on the last card: once the handle is in,
-   *  the ask and its read-back give way to the handle said back. The follow
-   *  pinned under them stays, and the goodbye joins it. */
-  const igAskAtRef = useRef(0);
   /** Lines on the contact card before anything was typed into it. RETYPE
    *  goes back to here, dropping the answer and its read-back. */
   const contactBaseRef = useRef(0);
@@ -499,7 +478,7 @@ export default function Home() {
               advance: 'tap',
               label: LAST_STEP_LABEL,
             });
-            await showCard(instagramLines(cfg, { handle: 'yourhandle' }));
+            await showCard(instagramLines(cfg));
           } else {
             await showCard([
               ...head,
@@ -704,7 +683,6 @@ export default function Home() {
       else if (p === 'confirmDecline') await submitConfirmDecline(value);
       else if (p === 'name') await submitName(value);
       else if (p === 'email') await submitEmail(value);
-      else if (p === 'instagram') await submitInstagram(value);
       else if (p === 'recover') await submitRecover(value);
       else if (p === 'invitee') await submitInvitee(value);
       else if (p === 'verify') await submitVerify(value);
@@ -1242,77 +1220,6 @@ export default function Home() {
     } else {
       await presentStep();
     }
-  }
-
-  /**
-   * The handle, typed on the last card. "none", "n/a", "i don't have one"
-   * are a skip, not a misspelling. Otherwise read back before it is sent: a
-   * wrong handle matches nobody's follow request, and nothing says so.
-   */
-  async function submitInstagram(value: string) {
-    const typed = value.trim();
-    if (looksLikeNoInstagram(typed)) {
-      await skipHandle();
-      return;
-    }
-    print([L(`> ${typed.startsWith('@') ? typed : `@${typed}`}`, 'dim')]);
-    const handle = normalizeInstagram(typed);
-    if (!handle) {
-      await typeLines([
-        L('THAT IS NOT A HANDLE I CAN FIND.', 'warn'),
-        L('LETTERS, NUMBERS, . AND _ ONLY.', 'dim'),
-      ]);
-      return;
-    }
-    pendingInstagramRef.current = handle;
-    await typeLines(handleConfirmLines());
-    setPhase('igConfirm');
-  }
-
-  /** The handle is confirmed: on the list, and the card says goodbye. */
-  async function saveHandle() {
-    const handle = pendingInstagramRef.current;
-    const sess = sessionRef.current;
-    if (!handle || !sess) return;
-    print([L('TRANSMITTING ...', 'dim')]);
-    const res = await api('/api/email', { code: sess.code, instagram: handle });
-    if (res?.result !== 'ok') {
-      truncate(baseRef.current);
-      setPhase('instagram');
-      await typeLines(
-        res?.result === 'badinstagram' ? [L('THAT HANDLE WAS REFUSED. TRY AGAIN.', 'warn')] : FAULT_LINES
-      );
-      return;
-    }
-    sess.instagram = String(res.instagram ?? handle);
-    sess.noInstagram = false;
-    saveSession();
-    truncate(igAskAtRef.current);
-    // The handle is in: the follow lights up where it stands, and the
-    // goodbye joins it at the foot of the card.
-    refoot(followFoot(cfgNow()));
-    await typeLines(handleSavedLines(sess.instagram), { foot: handleSavedFoot() });
-    setPhase('end');
-  }
-
-  /**
-   * SKIP, or a typed "none". Following is a suggestion, so there is no
-   * are-you-sure: on to one short card that says where the address reaches
-   * them instead, and goodbye. Recorded, so the list says they chose to go
-   * without and a return visit does not ask again — but not waited on.
-   */
-  async function skipHandle() {
-    const sess = sessionRef.current;
-    setPhase('end');
-    pendingInstagramRef.current = '';
-    if (sess) {
-      sess.noInstagram = true;
-      sess.instagram = undefined;
-      saveSession();
-      void api('/api/email', { code: sess.code, noInstagram: true });
-    }
-    exitRef.current = 'left';
-    await showCard(handleSkippedLines(cfgNow()), { flash: false });
   }
 
   /**
@@ -1865,29 +1772,6 @@ export default function Home() {
       setPhase('email');
       return;
     }
-    if (act === 'ig-confirm') {
-      // Off the confirm step at once, so a second tap cannot send it twice.
-      setPhase('end');
-      await saveHandle();
-      return;
-    }
-    if (act === 'ig-retype') {
-      // Inside the tap, so iOS will raise the keyboard for the prompt.
-      inputRef.current?.focus({ preventScroll: true });
-      truncate(baseRef.current);
-      setPhase('instagram');
-      return;
-    }
-    if (act === 'ig-skip') {
-      await skipHandle();
-      return;
-    }
-    if (act === 'ig-locked') {
-      // The unlit link: the handle comes first, so put them in its field.
-      // Inside the tap, so iOS raises the keyboard.
-      inputRef.current?.focus({ preventScroll: true });
-      return;
-    }
     if (act === 'invitee-confirm') {
       // Off the confirm step at once, so a second tap cannot bind it twice.
       setPhase('end');
@@ -2182,29 +2066,19 @@ export default function Home() {
   }
 
   /**
-   * Card 15: the guest's handle asked first, then the follow, suggested, and
-   * what it is for, pinned under the input so the read-back lands by it. A
-   * guest who already chose no Instagram gets their own last card (the
-   * calendar as the step); one whose handle is in sees it said back. Resolves
-   * true when left on the handle prompt.
+   * Card 15: the follow, suggested, what it is for, and goodbye. Nothing is
+   * asked: the account is public, so there are no follow requests to match a
+   * handle against. A guest who chose no Instagram on an earlier visit (when
+   * the handle was still asked for) keeps their own last card, with the
+   * calendar as the step. Resolves true when left on the card.
    */
   async function followCard(cfg: Settings, code?: string): Promise<boolean> {
     const sess = sessionRef.current;
+    setPhase('end');
     if (sess?.noInstagram) {
       return !(await showCard(noInstagramClosingLines(cfg, code)));
     }
-    if (sess?.instagram || sess?.instagramOnFile) {
-      return !(await showCard(
-        instagramLines(cfg, { handle: sess.instagram ?? null, onFile: !!sess.instagramOnFile })
-      ));
-    }
-    setPhase('end');
-    // The follow stays unlit until the handle is in (saveHandle lights it).
-    if (!(await showCard(HANDLE_ASK, { input: true, foot: followFoot(cfg, true) }))) return true;
-    // The ask is all the card holds above its foot.
-    igAskAtRef.current = count() - HANDLE_ASK.length;
-    setPhase('instagram');
-    return true;
+    return !(await showCard(instagramLines(cfg)));
   }
 
   /**
@@ -2288,7 +2162,7 @@ export default function Home() {
     !submitting &&
     // 'decision' and 'confirmDecline' are deliberately absent: they are
     // tap-only, so no input line and no keyboard for a yes or no.
-    ['code', 'name', 'email', 'instagram', 'recover', 'invitee', 'verify', 'claimname'].includes(
+    ['code', 'name', 'email', 'recover', 'invitee', 'verify', 'claimname'].includes(
       phase
     );
   const prompt =
@@ -2304,16 +2178,13 @@ export default function Home() {
           ? 'LAST 4 OF PHONE > '
           : phase === 'email' || phase === 'recover'
             ? 'EMAIL > '
-            : phase === 'instagram'
-              ? 'INSTAGRAM > @'
-              : '> ';
+            : '> ';
 
   // Free-text phases must not be force-uppercased.
   const numeric = phase === 'verify';
   const freeText =
     phase === 'name' ||
     phase === 'email' ||
-    phase === 'instagram' ||
     phase === 'recover' ||
     phase === 'invitee' ||
     phase === 'claimname' ||
@@ -2504,29 +2375,6 @@ export default function Home() {
           BELOW and then rendered nothing at all. Mounting it on the looser
           test means the worst case is a form that says why it cannot open,
           which is a thing a guest can act on. */}
-      {/* SKIP, under the handle prompt and in plain view: following is a
-          suggestion now, so the way past it is not hidden. */}
-      {awaiting && phase === 'instagram' ? (
-        <div className="line">
-          <span
-            className="act tap quiet"
-            role="button"
-            tabIndex={0}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation();
-              void onAct('ig-skip');
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' && e.key !== ' ') return;
-              e.preventDefault();
-              void onAct('ig-skip');
-            }}
-          >
-            NOT ON INSTAGRAM? SKIP
-          </span>
-        </div>
-      ) : null}
       {phase === 'ticket' && cfgNow().ticketMode !== 'link' ? (
         <div style={{ margin: '4px 0 28px' }}>
           <TicketForm

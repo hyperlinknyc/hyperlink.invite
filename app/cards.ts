@@ -848,15 +848,10 @@ export function namePromptLines(
  * says when it is out. The card sells the follow on what really is there
  * first: the DJ reveal and the night's photos.
  */
-export function instagramNote(cfg: Settings, locked = false): Line[] {
+export function instagramNote(cfg: Settings): Line[] {
   return [
     {
-      spans: [
-        { t: 'THE ' },
-        // Plain words until the handle is in: it is a way to Instagram too.
-        locked ? { t: 'HYPERLINK INSTAGRAM' } : { t: 'HYPERLINK INSTAGRAM', href: cfg.igUrl },
-        { t: ' GETS THE DJ' },
-      ],
+      spans: [{ t: 'THE ' }, { t: 'HYPERLINK INSTAGRAM', href: cfg.igUrl }, { t: ' GETS THE DJ' }],
     },
     L("REVEAL AND THE NIGHT'S PHOTOS FIRST."),
     L('THE ADDRESS DROPS 48 HOURS BEFORE,', 'dim'),
@@ -865,82 +860,23 @@ export function instagramNote(cfg: Settings, locked = false): Line[] {
   ];
 }
 
-/** Under the unlit link: what lights it. */
-export const IG_LOCKED_NOTE: Line = L('OPENS ONCE YOUR HANDLE IS IN.', 'dim');
-
 /**
  * The Instagram link, under a word that says it is a suggestion. It is the
- * one thing here that leaves the page, so it comes after the colour, and
- * after the handle: a guest who taps away before typing it may not be back.
+ * one thing here that leaves the page, so it comes last, after the colour.
  * The instruction sits directly above it, so there is no guessing what to tap.
- *
- * Locked until the handle is in: drawn unlit, going nowhere (a tap on it
- * puts them in the handle field), with a line under it saying why.
  */
-export function instagramLink(cfg: Settings, locked = false): Line[] {
+export function instagramLink(cfg: Settings): Line[] {
   return [
     L('SUGGESTED: FOLLOW US ON INSTAGRAM', 'next'),
-    locked
-      ? { spans: [{ t: '>> OPEN INSTAGRAM <<', act: 'ig-locked', cls: 'cta locked' }] }
-      : { spans: [{ t: '>> OPEN INSTAGRAM <<', href: cfg.igUrl, cls: 'cta' }] },
-    ...(locked ? [IG_LOCKED_NOTE] : []),
+    { spans: [{ t: '>> OPEN INSTAGRAM <<', href: cfg.igUrl, cls: 'cta' }] },
   ];
 }
 
 /**
- * The handle, asked for at the top of the card that suggests the follow,
- * before the link: it puts a face to the name on the list (the door list
- * shows it beside them) now that the account is public and there are no
- * follow requests to match it against. The input line and SKIP sit under
- * these, and the follow (followFoot) is pinned under them (app/page.tsx).
- */
-export const HANDLE_ASK: Line[] = [
-  L('YOUR INSTAGRAM HANDLE'),
-  L('SO WE KNOW WHO YOU ARE ON THERE.', 'dim'),
-];
-
-/**
- * The follow and what it is for, under the handle: pinned to the foot of the
- * card, so the read-back and the answer to it land above it, by the input.
- * Locked while the handle is being asked for; lit once it is in.
- */
-export function followFoot(cfg: Settings, locked = false): Line[] {
-  return [BLANK, ...instagramLink(cfg, locked), BLANK, ...instagramNote(cfg, locked)];
-}
-
-/** Under the typed handle: send it, or take it back. */
-export function handleConfirmLines(): Line[] {
-  return [
-    BLANK,
-    {
-      spans: [
-        { t: '[ CONFIRM ]', act: 'ig-confirm', cls: 'cta' },
-        { t: '  ' },
-        { t: '[ RETYPE ]', act: 'ig-retype', cls: 'btn2' },
-      ],
-    },
-  ];
-}
-
-/** In place of the ask, once the handle is on the list. The goodbye goes
- *  under the follow, at the foot of the card. */
-export function handleSavedLines(handle?: string | null): Line[] {
-  return [
-    L(handle ? `@${handle.toUpperCase()} IS ON OUR LIST.` : 'YOUR HANDLE IS ON OUR LIST.'),
-    L('NOW FOLLOW US FOR THE DJ REVEAL.', 'dim'),
-  ];
-}
-
-/** What the foot of the card gains once the handle is in. */
-export function handleSavedFoot(): Line[] {
-  return [BLANK, SIGN_OFF];
-}
-
-/**
- * After SKIP, on a card of its own: the address reaches them where it reaches
- * everyone, at their invite link, only without the story to say it is out.
- * Where that link lives, and goodbye. The same words close the last card of a
- * guest who chose no Instagram on an earlier visit.
+ * For a guest who chose no Instagram back when the handle was asked for: the
+ * address reaches them where it reaches everyone, at their invite link, only
+ * without the story to say it is out. Where that link lives, and goodbye.
+ * It closes their last card (noInstagramClosingLines).
  */
 export function handleSkippedLines(cfg: Settings): Line[] {
   return [
@@ -1254,7 +1190,7 @@ export function sentLines(invitedName: string, slot?: number): Line[] {
  *
  *   doneLines       card 13  what they have done, and when the night is
  *   signOff         card 14  the mark settling on the chain's colour
- *   instagramLines  card 15  the handle, then the follow and why it matters
+ *   instagramLines  card 15  the follow, why it matters, and goodbye
  *
  * A bought ticket confirms itself on the ticket card (paidLines), before any
  * of these, so card 13 stays one screen.
@@ -1355,19 +1291,12 @@ export function paidLines(paid: {
 export const SIGN_OFF: Line = L('SEE YOU IN THE DARK.');
 
 /**
- * Card 15, in reading order. The handle first — asked for (the input line
- * and SKIP go under the ask, and the goodbye comes once it is in or skipped)
- * or, where it is already known, said back — then the suggested follow and
- * what it is for. On screen the follow is the card's pinned foot.
+ * Card 15: the follow, suggested, what it is for, and goodbye. Nothing is
+ * asked: the account is public, so there are no follow requests to match a
+ * handle against, and one more thing to type at the very end loses guests.
  */
-export function instagramLines(
-  cfg: Settings,
-  known: { handle?: string | null; onFile?: boolean } = {}
-): Line[] {
-  const have = !!known.handle || !!known.onFile;
-  return have
-    ? [...handleSavedLines(known.handle), ...followFoot(cfg), ...handleSavedFoot()]
-    : [...HANDLE_ASK, ...followFoot(cfg, true)];
+export function instagramLines(cfg: Settings): Line[] {
+  return [...instagramLink(cfg), BLANK, ...instagramNote(cfg), BLANK, SIGN_OFF];
 }
 
 /** Leading and trailing blanks are the old log's paragraph breaks; a card

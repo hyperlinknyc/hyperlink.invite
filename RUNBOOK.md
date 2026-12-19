@@ -93,12 +93,10 @@ invite screen. They will not know to unless you tell them.
 
 - `/admin` → **FREE SLOTS** lists everyone owed a replacement, with their
   chain colour and who turned them down. `[COPY DM]` writes the message.
-- Send it from the Instagram account to their handle (it's on the door list).
-  It reads as a person rather than a system. Following is a suggestion, so
-  if they don't follow back it may sit in their message requests: text or
-  email them too if it goes unanswered.
-  A guest marked `NO IG (CHOSE)` on the door list has no account to DM: text
-  or email them the same message instead.
+- Email or text it to them: every guest's email is in `[EXPORT CSV]`. The
+  site no longer asks for Instagram handles, so DM it only to someone whose
+  account you know (guests from before the change may still have a handle on
+  the door list).
 - They reopen their invite link, tap `[GET A NEW CODE]`, and name someone new.
 - If `NTFY_TOPIC` or `RESEND_API_KEY` is set (see README), you get pushed a
   note the moment it happens instead of having to check.
@@ -155,13 +153,12 @@ and that the story says when. Day-of:
    invite*. Never the address itself, and nothing that gives it away — a
    street sign, the building, the view from the door. Broadcast channels
    are open to any follower of a public account, so not there either.
-3. BCC the email list as backup — that's what it's for. Optional for
-   everyone else, but **not for the guests with no Instagram**:
-   `[COPY IG HANDLES]` lists them with their emails. The site already shows
-   them the address at their own link once ADDR DROP passes, and their
-   calendar event alerts them then if they saved it — but not everyone
-   saves it, and not every calendar keeps the alert (see "Calendar file").
-   The email is the one you know arrives.
+3. BCC the whole email list. The site no longer asks who has Instagram, so
+   there's no telling who won't see the story: email everyone. The site
+   already shows the address at each guest's own link once ADDR DROP passes,
+   and their calendar event alerts them then if they saved it — but not
+   everyone saves it, and not every calendar keeps the alert (see "Calendar
+   file"). The email is the one you know arrives.
 4. Nothing to do for Apple Wallet: passes say the address is out on their
    own at ADDR DROP, and carry it on their back (see "Wallet passes"). Check `/admin` →
    APPLE WALLET shows it sent.
@@ -429,45 +426,24 @@ door they're not into it stays out of them.
 
 ### Handles
 
-Every guest is asked for their handle on the last card, at the top, before
-the follow link: `YOUR INSTAGRAM HANDLE / SO WE KNOW WHO YOU ARE ON THERE.`
-Pasting a profile link works too; it's cleaned to the bare handle. It's
-read back with `[ CONFIRM ]` / `[ RETYPE ]` before it's saved.
+The site no longer asks for them. The account is public, so there are no
+follow requests to match a handle against, and one more thing to type at the
+very end of the invite lost guests. The last card is the follow, live from the
+start (`>> OPEN INSTAGRAM <<`, suggested, not required), what it's for, and
+`SEE YOU IN THE DARK.`
 
-- `>> OPEN INSTAGRAM <<` sits under the ask, unlit, with `OPENS ONCE YOUR
-  HANDLE IS IN.` under it, until the handle is saved; then it lights up. A
-  tap on it while it's unlit only puts them in the handle field. A guest who
-  taps away to Instagram first may never come back to type it.
-- Following is suggested, not required.
-- The email is not on this card: on a paid night it's asked in the card
-  form, on a free night in the terminal after the name.
-- A returning guest whose handle is already on the list is shown it, not
-  asked again.
-- `/admin → [COPY IG HANDLES]` copies every handle, one `@handle` per line.
-- The door list shows each guest's handle as a link to their profile, or
-  `NO IG` if they never left one.
+Handles given before the change stay where they were: on the door list (as
+a link to the profile), in `[EXPORT CSV]`, in the chain search, and in
+`/admin → [COPY IG HANDLES]`. Everyone since shows `NO IG`.
 
-### Guests with no Instagram
+A guest who chose `NOT ON INSTAGRAM? SKIP` before the change still gets their
+own last card when they come back: the calendar as the step, and the address
+at their invite link 48 hours before. The door list says `NO IG (CHOSE)` for
+them and the CSV says `NONE`.
 
-- `NOT ON INSTAGRAM? SKIP` sits under the handle field, small and grey.
-  Typing `none`, `n/a`, `i don't have one` and the like does the same.
-  There is no "are you sure": following is a suggestion.
-- Skipping shows one short card: the address will be at their invite link
-  48 hours before, where that link lives, and goodbye. It's recorded, so a
-  return visit doesn't ask again.
 - **Set ADDR DROP to 48 hours before, before the invites go out** — the
   cards, the email and the calendar event all say 48 hours, and the
   calendar alert for the drop is written when the event is saved.
-- Door list: `NO IG (CHOSE)` with their email, apart from plain `NO IG`
-  (never asked, or left before answering). The CSV says `NONE` in the
-  instagram column for them.
-- `[COPY IG HANDLES]` lists them in their own block with emails. They won't
-  see the story, so they're the ones to email when the address is out (see
-  "Announcing the address").
-- On a return visit their last card swaps `>> OPEN INSTAGRAM <<` for
-  `>> ADD TO CALENDAR <<`, and their calendar event doesn't mention the
-  story.
-- `none`, `na`, `x`, `idk` and the like are not accepted as handles.
 
 ## Calendar file
 
