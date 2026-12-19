@@ -112,6 +112,8 @@ const FOLLOW_CARD = [
   'SO WE CAN LET YOUR FOLLOW REQUEST IN.',
   'SUGGESTED: FOLLOW US ON INSTAGRAM',
   '>> OPEN INSTAGRAM <<',
+  // Unlit until the handle is in.
+  'OPENS ONCE YOUR HANDLE IS IN.',
   'THE HYPERLINK INSTAGRAM IS PRIVATE.',
   "THE DJ REVEAL AND THE NIGHT'S PHOTOS",
   'GO UP THERE FIRST.',
@@ -302,6 +304,9 @@ const CARDS: [string, Line[], number][] = [
   ['invitation', C.invitationLines(s, null), BUDGET],
   ['invitation, named', C.invitationLines(s, 'Jo'), BUDGET],
   ['invitation, named and sent by', C.invitationLines(s, 'Jo', 'ALEXANDRIA'), BUDGET],
+  ['pitch', C.pitchLines(s), BUDGET],
+  ['pitch, no tickets', C.pitchLines(SETTINGS.off), BUDGET],
+  ['pitch, sliding scale', C.pitchLines({ ...s, ticketTiers: true }), BUDGET],
   ['plan', C.planLines(12, 40, s), BUDGET],
   ['rules 1–2', C.rules12Lines(), BUDGET],
   ['rules 3–4', C.rules34Lines(), BUDGET],
@@ -336,9 +341,10 @@ const CARDS: [string, Line[], number][] = [
   // is above it, so the colour still reads with the card scrolled.
   ['ticket', C.ticketCardLines(TICKET, { name: 'Alexandria Rivera', chain: CHAIN }), BUDGET + 6],
   ['ticket, on its own', C.ticketCardLines(TICKET, { name: 'Sam', chain: CHAIN }, 'alone'), BUDGET + 4],
-  // Known: one over, with its input line and SKIP under the ask. The follow,
-  // what it is for and the handle are agreed as one card.
-  ['instagram', [...C.instagramLines(s), L('INSTAGRAM > @'), L('NOT ON INSTAGRAM? SKIP')], BUDGET + 1],
+  // Known: two over, with its input line and SKIP under the ask and the line
+  // that says why the follow is unlit. The follow, what it is for and the
+  // handle are agreed as one card; the input is at the top, so it shows.
+  ['instagram', [...C.instagramLines(s), L('INSTAGRAM > @'), L('NOT ON INSTAGRAM? SKIP')], BUDGET + 2],
   ['instagram, handle in', C.instagramLines(s, { handle: 'sam.rivera' }), BUDGET + 1],
   ['instagram, skipped', C.handleSkippedLines(s), BUDGET],
   ['address, open', C.addressLines({ state: 'open', address: '123 MAIN ST\nBROOKLYN' }), BUDGET],
@@ -450,7 +456,7 @@ test('the contact card asks for the address alone; the handle is on the last car
   // leaves the page; the follow is the card's foot, under the input.
   const card = text(C.instagramLines(s));
   assert.deepEqual(card.slice(0, C.HANDLE_ASK.length), text(C.HANDLE_ASK));
-  assert.deepEqual(card.slice(C.HANDLE_ASK.length), text(C.followFoot(s)));
+  assert.deepEqual(card.slice(C.HANDLE_ASK.length), text(C.followFoot(s, true)));
   const link = card.indexOf('>> OPEN INSTAGRAM <<');
   assert.ok(link > card.indexOf('YOUR INSTAGRAM HANDLE'), 'the handle comes before the link');
   assert.ok(!card.includes('SEE YOU IN THE DARK.'), 'the goodbye waits for the handle');
@@ -467,6 +473,52 @@ test('a handle already in is said back, with the goodbye, and not asked again', 
   assert.deepEqual(text(saved), t);
   // Known to the node but not to this device: said without naming it.
   assert.ok(text(C.instagramLines(s, { onFile: true })).includes('YOUR HANDLE IS ON OUR LIST.'));
+});
+
+test('the Instagram link stays unlit until the handle is in', () => {
+  const spans = (lines: Line[]) => lines.flatMap((l) => l.spans);
+  const toIg = (lines: Line[]) => spans(lines).filter((sp) => sp.href === s.igUrl);
+  // Asking: nothing on the card goes to Instagram. The button is there,
+  // unlit, and a tap on it only moves them to the handle field.
+  const asking = C.instagramLines(s);
+  assert.equal(toIg(asking).length, 0);
+  const button = spans(asking).find((sp) => sp.t === '>> OPEN INSTAGRAM <<');
+  assert.equal(button?.act, 'ig-locked');
+  assert.match(button?.cls ?? '', /\blocked\b/);
+  assert.ok(text(asking).includes('OPENS ONCE YOUR HANDLE IS IN.'));
+  // In: the button and the note's name both open Instagram, and the line
+  // saying why it was unlit is gone.
+  const lit = C.instagramLines(s, { handle: 'sam.r' });
+  assert.equal(toIg(lit).length, 2);
+  assert.ok(!text(lit).includes('OPENS ONCE YOUR HANDLE IS IN.'));
+  // Lighting it changes the button, the note's name and the why-line, and
+  // nothing else, so the rest of the foot stays put on screen.
+  const before = text(C.followFoot(s, true));
+  const after = text(C.followFoot(s));
+  assert.deepEqual(before.filter((t) => t !== 'OPENS ONCE YOUR HANDLE IS IN.'), after);
+});
+
+test('the pitch says what the night is, and ends on the way in', () => {
+  for (const [key, cfg] of Object.entries(SETTINGS)) {
+    const t = text(C.pitchLines(cfg));
+    const last = t.filter(Boolean);
+    if (cfg.tickets) {
+      assert.ok(t.includes('YOUR TICKET IS THE ONLY WAY IN.'), key);
+      assert.equal(last[last.length - 1], 'COVER: $20.', key);
+    } else {
+      assert.equal(last[last.length - 1], 'THE CODE YOU HOLD IS THE WAY IN.', key);
+      assert.ok(!t.some((l) => /TICKET|COVER/.test(l)), key);
+    }
+    // No head count: the capacity is only said beside the spots left.
+    assert.ok(!t.some((l) => /\d/.test(l) && !/48 HOURS|COVER/.test(l)), key);
+  }
+  // A sliding scale has no one price to say.
+  const scale = text(C.pitchLines({ ...s, ticketTiers: true }));
+  assert.ok(scale.includes('PAY WHAT YOU CAN.'));
+  assert.ok(!scale.some((l) => l.startsWith('COVER')));
+  // No price written down yet: the ticket line alone.
+  const unpriced = text(C.pitchLines({ ...s, cover: 'NONE' }));
+  assert.ok(!unpriced.some((l) => l.startsWith('COVER')));
 });
 
 test('skipping says where the address reaches them, and goodbye', () => {
@@ -539,7 +591,7 @@ for (const [name, lines, allowed] of [
   ['no instagram, last card, no calendar', C.noInstagramClosingLines({ ...s, hasCalendar: false }), BUDGET],
   ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test' })], BUDGET],
   // Known: over while the typed handle is read back; it goes again at once.
-  ['instagram, confirming', [...C.instagramLines(s), L('> @sam'), ...C.handleConfirmLines()], BUDGET + 2],
+  ['instagram, confirming', [...C.instagramLines(s), L('> @sam'), ...C.handleConfirmLines()], BUDGET + 3],
   ['ticket, paid, tiered', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'HONOR SYSTEM — NEEDS BASED', price: 500 } }), BUDGET],
   // Everything at once: the top tier, a camera and the extra invitation.
   ['ticket, paid, everything', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'PAY IT FORWARD', price: 3500 }, camera: 1500, extraInvites: 1 }), BUDGET],

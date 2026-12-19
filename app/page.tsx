@@ -49,6 +49,7 @@ import {
   ticketLines,
   addressLines,
   invitationLines,
+  pitchLines,
   planLines,
   rules12Lines,
   rules34Lines,
@@ -126,6 +127,7 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
   'email-confirm': ['emailConfirm'],
   'email-retype': ['emailConfirm'],
   'ig-skip': ['instagram'],
+  'ig-locked': ['instagram'],
   'ig-confirm': ['igConfirm'],
   'ig-retype': ['igConfirm'],
   'invitee-confirm': ['inviteeConfirm'],
@@ -136,7 +138,7 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
 
 
 export default function Home() {
-  const { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count } =
+  const { done, foot, busy, cardId, typeLines, print, refoot, skip, clear, truncate, count } =
     useTypewriter();
   const [phase, setPhaseState] = useState<Phase>('boot');
   const phaseRef = useRef<Phase>('boot');
@@ -1107,6 +1109,8 @@ export default function Home() {
       [
         // Whoever sent it is the nearest name above.
         invitationLines(cfg, res.invitedName, above[above.length - 1]?.name),
+        // What the night is, and why it is worth the ticket, before any terms.
+        pitchLines(cfg),
         planLines(res.spotsRemaining, res.capacity, cfg),
         rules12Lines(),
         rules34Lines(),
@@ -1284,6 +1288,9 @@ export default function Home() {
     sess.noInstagram = false;
     saveSession();
     truncate(igAskAtRef.current);
+    // The handle is in: the follow lights up where it stands, and the
+    // goodbye joins it at the foot of the card.
+    refoot(followFoot(cfgNow()));
     await typeLines(handleSavedLines(sess.instagram), { foot: handleSavedFoot() });
     setPhase('end');
   }
@@ -1875,6 +1882,12 @@ export default function Home() {
       await skipHandle();
       return;
     }
+    if (act === 'ig-locked') {
+      // The unlit link: the handle comes first, so put them in its field.
+      // Inside the tap, so iOS raises the keyboard.
+      inputRef.current?.focus({ preventScroll: true });
+      return;
+    }
     if (act === 'invitee-confirm') {
       // Off the confirm step at once, so a second tap cannot bind it twice.
       setPhase('end');
@@ -2186,7 +2199,8 @@ export default function Home() {
       ));
     }
     setPhase('end');
-    if (!(await showCard(HANDLE_ASK, { input: true, foot: followFoot(cfg) }))) return true;
+    // The follow stays unlit until the handle is in (saveHandle lights it).
+    if (!(await showCard(HANDLE_ASK, { input: true, foot: followFoot(cfg, true) }))) return true;
     // The ask is all the card holds above its foot.
     igAskAtRef.current = count() - HANDLE_ASK.length;
     setPhase('instagram');

@@ -649,6 +649,41 @@ export function invitationLines(
   ];
 }
 
+/**
+ * Card 3b: the pitch. Straight after the invitation, before any terms: what
+ * the night is and why it is worth a ticket, said with nothing on it that is
+ * not true of the night — who is in the room, what nobody knows yet, what
+ * nobody is doing. No head count: the capacity is only ever said beside the
+ * spots left (spotsLeftShown), on the card after this.
+ *
+ * It ends on the ticket where there is one to buy (the price as admin wrote
+ * it, or the sliding scale), and on the code where there is not.
+ */
+export function pitchLines(s: Settings): Line[] {
+  const tiered = s.ticketMode !== 'link' && !!s.ticketTiers;
+  const cover = (s.cover ?? '').trim();
+  const price = tiered
+    ? 'PAY WHAT YOU CAN.'
+    : cover && cover.toUpperCase() !== 'NONE'
+      ? `COVER: ${cover.toUpperCase()}.`
+      : null;
+  return [
+    L('WHAT THIS IS:', 'dim'),
+    L('ONE ROOM. ONE NIGHT. NO RANDOMS.'),
+    L('EVERYONE INSIDE WAS CHOSEN BY'),
+    L('SOMEONE ALREADY INSIDE.'),
+    BLANK,
+    L('THE DJ: SECRET UNTIL WE POST IT.'),
+    L('THE ADDRESS: 48 HOURS BEFORE.'),
+    L('YOUR CAMERA: SEALED AT THE DOOR.'),
+    L('NOBODY FILMING. EVERYBODY THERE.', 'dim'),
+    BLANK,
+    ...(s.tickets
+      ? [L('YOUR TICKET IS THE ONLY WAY IN.'), ...(price ? [L(price, 'dim')] : [])]
+      : [L('THE CODE YOU HOLD IS THE WAY IN.')]),
+  ];
+}
+
 /** Card 4: the door terms, then what the next minute holds. */
 export function planLines(spotsRemaining: number, capacity: number, s: Settings): Line[] {
   const open = spotsLeftShown(spotsRemaining, s.spotsShownAt);
@@ -812,12 +847,13 @@ export function namePromptLines(
  * night), so the card says that plainly and sells the follow on what really
  * is only there: the DJ reveal and the night's photos.
  */
-export function instagramNote(cfg: Settings): Line[] {
+export function instagramNote(cfg: Settings, locked = false): Line[] {
   return [
     {
       spans: [
         { t: 'THE ' },
-        { t: 'HYPERLINK INSTAGRAM', href: cfg.igUrl },
+        // Plain words until the handle is in: it is a way to Instagram too.
+        locked ? { t: 'HYPERLINK INSTAGRAM' } : { t: 'HYPERLINK INSTAGRAM', href: cfg.igUrl },
         { t: ' IS PRIVATE.' },
       ],
     },
@@ -828,18 +864,25 @@ export function instagramNote(cfg: Settings): Line[] {
   ];
 }
 
+/** Under the unlit link: what lights it. */
+export const IG_LOCKED_NOTE: Line = L('OPENS ONCE YOUR HANDLE IS IN.', 'dim');
+
 /**
  * The Instagram link, under a word that says it is a suggestion. It is the
  * one thing here that leaves the page, so it comes after the colour, and
  * after the handle: a guest who taps away before typing it may not be back.
  * The instruction sits directly above it, so there is no guessing what to tap.
+ *
+ * Locked until the handle is in: drawn unlit, going nowhere (a tap on it
+ * puts them in the handle field), with a line under it saying why.
  */
-export function instagramLink(cfg: Settings): Line[] {
+export function instagramLink(cfg: Settings, locked = false): Line[] {
   return [
     L('SUGGESTED: FOLLOW US ON INSTAGRAM', 'next'),
-    {
-      spans: [{ t: '>> OPEN INSTAGRAM <<', href: cfg.igUrl, cls: 'cta' }],
-    },
+    locked
+      ? { spans: [{ t: '>> OPEN INSTAGRAM <<', act: 'ig-locked', cls: 'cta locked' }] }
+      : { spans: [{ t: '>> OPEN INSTAGRAM <<', href: cfg.igUrl, cls: 'cta' }] },
+    ...(locked ? [IG_LOCKED_NOTE] : []),
   ];
 }
 
@@ -858,9 +901,10 @@ export const HANDLE_ASK: Line[] = [
 /**
  * The follow and what it is for, under the handle: pinned to the foot of the
  * card, so the read-back and the answer to it land above it, by the input.
+ * Locked while the handle is being asked for; lit once it is in.
  */
-export function followFoot(cfg: Settings): Line[] {
-  return [BLANK, ...instagramLink(cfg), BLANK, ...instagramNote(cfg)];
+export function followFoot(cfg: Settings, locked = false): Line[] {
+  return [BLANK, ...instagramLink(cfg, locked), BLANK, ...instagramNote(cfg, locked)];
 }
 
 /** Under the typed handle: send it, or take it back. */
@@ -1322,7 +1366,7 @@ export function instagramLines(
   const have = !!known.handle || !!known.onFile;
   return have
     ? [...handleSavedLines(known.handle), ...followFoot(cfg), ...handleSavedFoot()]
-    : [...HANDLE_ASK, ...followFoot(cfg)];
+    : [...HANDLE_ASK, ...followFoot(cfg, true)];
 }
 
 /** Leading and trailing blanks are the old log's paragraph breaks; a card

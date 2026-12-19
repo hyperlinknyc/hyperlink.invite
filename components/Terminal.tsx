@@ -249,6 +249,31 @@ export function useTypewriter() {
     },
     [setDone]
   );
+  /**
+   * Put new lines in the card's foot. A line that is already there, word for
+   * word and link for link, stays as it is; one that changed (a link coming
+   * alive) mounts fresh and glows in where it stands.
+   */
+  const refoot = useCallback((next: Line[]) => {
+    const same = (a: Line, b: Line) =>
+      a.cls === b.cls &&
+      a.spans.length === b.spans.length &&
+      a.spans.every(
+        (sp, i) =>
+          sp.t === b.spans[i].t &&
+          sp.href === b.spans[i].href &&
+          sp.act === b.spans[i].act &&
+          sp.cls === b.spans[i].cls
+      );
+    setFoot((cur) => {
+      const left = [...cur];
+      return next.map((line) => {
+        const at = left.findIndex((was) => same(was, line));
+        if (at >= 0) return left.splice(at, 1)[0];
+        return { ...line, enter: 0, uid: ++uidRef.current };
+      });
+    });
+  }, []);
   /** Cut the settle short (tap-to-skip). */
   const skip = useCallback(() => {
     skipRef.current = true;
@@ -270,7 +295,7 @@ export function useTypewriter() {
   /** How many lines the card holds right now, not counting its foot. */
   const count = useCallback(() => doneRef.current.length, []);
 
-  return { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count };
+  return { done, foot, busy, cardId, typeLines, print, refoot, skip, clear, truncate, count };
 }
 
 function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
