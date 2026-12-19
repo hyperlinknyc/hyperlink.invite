@@ -20,10 +20,10 @@ export async function applePassFor(guest: DoorGuest, origin: string): Promise<Bu
 
 /** What this guest's pass says about the address right now. */
 export async function passAddressFor(guest: DoorGuest, origin: string): Promise<PassAddress> {
-  const { state, alertAt } = await ticketAddress(guest.token, guest.demo);
+  const { state } = await ticketAddress(guest.token, guest.demo);
   switch (state.state) {
     case 'open':
-      return { state: 'open', link: addressLink(origin, guest.token), alertAt };
+      return { state: 'open', link: addressLink(origin, guest.token) };
     case 'early':
       return { state: 'early', at: state.at };
     case 'unpaid':

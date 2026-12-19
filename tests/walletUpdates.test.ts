@@ -165,6 +165,12 @@ const addressValue = async (token: string) => {
   const j = applePassJson(t.guest, EVENT, `${ORIGIN}/d/${token}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(t.guest, ORIGIN)) as any;
   return j.eventTicket.backFields.find((f: any) => f.key === 'address');
 };
+const addressLinkField = async (token: string) => {
+  const t = await ticketByToken(token);
+  assert.ok(t.ok);
+  const j = applePassJson(t.guest, EVENT, `${ORIGIN}/d/${token}`, { passTypeIdentifier: 'pass.test', teamIdentifier: 'T' }, await passAddressFor(t.guest, ORIGIN)) as any;
+  return j.eventTicket.backFields.find((f: any) => f.key === 'address-link');
+};
 
 const page = async (ref: string) => renderToStaticMarkup(await AddressPage({ params: Promise.resolve({ ref }) }));
 
@@ -252,12 +258,16 @@ test('the address drop alert goes out once, from the first visit after ADDR DROP
   assert.equal(await checkAddressDrop(), false);
   assert.equal(pushes.length, 0);
 
-  // What the pass says now: out, with the alert's time, and a link.
+  // What the pass says now: the alert's words, plain (no link markup on the
+  // lock screen), and the link in a field of its own.
   const out = await addressValue(live);
-  assert.match(out.value, /^The address is out \(\d{1,2}:\d{2}\s?[AP]M\)\. Open your pass/);
+  assert.equal(out.value, 'The address is out. See you in the dark.');
   assert.equal(out.changeMessage, '%@');
-  assert.ok(out.attributedValue.includes(`href="${ORIGIN}/a/${addressRef(live)}"`));
-  assert.ok(!JSON.stringify(out).includes('123 TEST ST'), 'never the address itself');
+  assert.equal(out.attributedValue, undefined);
+  const link = await addressLinkField(live);
+  assert.equal(link.changeMessage, undefined);
+  assert.equal(link.attributedValue, `<a href="${ORIGIN}/a/${addressRef(live)}">SEE THE ADDRESS</a>`);
+  assert.ok(!JSON.stringify([out, link]).includes('123 TEST ST'), 'never the address itself');
 
   // The page: this ticket's address, with Maps. The demo world's stand-in for demo.
   const html = await page(addressRef(live));
@@ -321,6 +331,21 @@ test('admin: edits update passes once, the demo test stays in the demo world, th
   assert.match((await addressValue(demo)).value, /^The address is out/);
   assert.match((await addressValue(live)).value, /^Drops/);
   assert.ok(t.wallet.demoAlertAt);
+
+  // RESET DEMO PASSES: demo passes back to "not out yet", quietly, ready to test again.
+  pushes.length = 0;
+  const r = await (await adminWallet(admin('/api/admin/wallet', { action: 'reset' }))).json();
+  assert.equal(r.ok, true);
+  assert.deepEqual(pushes.map((p) => p.token), ['tok-demo']);
+  assert.equal(r.wallet.demoAlertAt, null);
+  const back = await addressValue(demo);
+  assert.match(back.value, /^Drops/);
+  assert.equal(back.changeMessage, undefined);
+  assert.equal(await addressLinkField(demo), undefined);
+  pushes.length = 0;
+  await adminWallet(admin('/api/admin/wallet', { action: 'demo' }));
+  assert.deepEqual(pushes.map((p) => p.token), ['tok-demo']);
+  assert.match((await addressValue(demo)).value, /^The address is out/);
 
   // ADDR DROP moved to the past and saved: the drop alert, as one push per phone, not two.
   pushes.length = 0;

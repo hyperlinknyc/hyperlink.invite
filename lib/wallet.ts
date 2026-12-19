@@ -53,7 +53,7 @@ export type PassAddress =
   | { state: 'sealed' }
   | { state: 'early'; at: string }
   | { state: 'unpaid' }
-  | { state: 'open'; link: string; alertAt: Date | null };
+  | { state: 'open'; link: string };
 
 /** "2026-08-22T18:00" (New York) as "Sat, Aug 22, 6:00 PM". */
 export function dropLabel(at: string): string {
@@ -70,31 +70,33 @@ export function dropLabel(at: string): string {
   });
 }
 
-/** A moment as New York's clock reads it: "6:02 PM". */
-const nyClock = (d: Date) =>
-  d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+/** The address alert, word for word, as the lock screen shows it. */
+export const ADDRESS_OUT = 'The address is out. See you in the dark.';
 
-/** The back of the pass's THE ADDRESS field, and its lock-screen alert. */
-function addressField(addr: PassAddress, ev: PassEvent): Record<string, unknown> {
+/** The back of the pass's THE ADDRESS field (its lock-screen alert), and
+ *  once it's out, the link to the guest's own address page. */
+function addressFields(addr: PassAddress, ev: PassEvent): Record<string, unknown>[] {
   const base = { key: 'address', label: 'THE ADDRESS' };
   switch (addr.state) {
     case 'early':
-      return { ...base, value: `Drops ${dropLabel(addr.at)}, New York time. This pass will tell you when it's out.` };
+      return [{ ...base, value: `Drops ${dropLabel(addr.at)}, New York time. This pass will tell you when it's out.` }];
     case 'unpaid':
-      return { ...base, value: 'Pay for your ticket on your invite link and it opens here.' };
-    case 'open': {
-      // The alert's time is in the words so each alert differs from the last:
-      // Wallet only shows a change on the lock screen when the text changes.
-      const when = addr.alertAt ? ` (${nyClock(addr.alertAt)})` : '';
-      return {
-        ...base,
-        value: `The address is out${when}. Open your pass, tap ⋯ and then SEE THE ADDRESS.`,
-        attributedValue: `The address is out. <a href="${addr.link}">SEE THE ADDRESS</a>`,
-        changeMessage: '%@',
-      };
-    }
+      return [{ ...base, value: 'Pay for your ticket on your invite link and it opens here.' }];
+    case 'open':
+      // The alert is this field's words, so they stay plain: a link in the
+      // same field reaches the lock screen as raw HTML. Wallet alerts only
+      // when the words change, so a phone already told stays quiet.
+      return [
+        { ...base, value: ADDRESS_OUT, changeMessage: '%@' },
+        {
+          key: 'address-link',
+          label: 'JUST FOR YOU',
+          value: addr.link,
+          attributedValue: `<a href="${addr.link}">SEE THE ADDRESS</a>`,
+        },
+      ];
     default:
-      return { ...base, value: `Not out yet. When it drops, this pass will tell you${ev.igHandle ? `, and so will ${ev.igHandle}` : ''}.` };
+      return [{ ...base, value: `Not out yet. When it drops, this pass will tell you${ev.igHandle ? `, and so will ${ev.igHandle}` : ''}.` }];
   }
 }
 
@@ -246,7 +248,7 @@ export function applePassJson(
         ...(g.camera
           ? [{ key: 'camera-note', label: 'YOUR CAMERA', value: 'A disposable camera comes with your ticket. The door hands it over when you scan in.' }]
           : []),
-        addressField(addr, ev),
+        ...addressFields(addr, ev),
       ],
     },
   };

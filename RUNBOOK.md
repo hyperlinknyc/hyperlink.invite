@@ -311,8 +311,9 @@ again). Google passes are still a snapshot of the day they were saved, so
 settle the details before the chain closes all the same.
 
 **The address alert (Apple).** The pass never contains the address. When
-ADDR DROP passes, every pass says "The address is out", on the lock screen,
-and its back (tap ⋯ on the pass) has a **SEE THE ADDRESS** link to a page
+ADDR DROP passes, every pass says "The address is out. See you in the
+dark." on the lock screen. Tapping that opens the pass; its back (tap ⋯)
+has a **SEE THE ADDRESS** link to a page
 just for that ticket: the address, with Apple Maps and Google Maps buttons.
 The page works only once the address is out, only for a paid ticket where
 tickets are sold, shows the demo world its stand-in address, and stops
@@ -325,17 +326,19 @@ or a phone checking its pass — usually within moments. `/admin` → **APPLE
 WALLET** shows whether it has gone, with three buttons:
 
 - **[SEND ADDRESS ALERT]** sends it again, to every pass. Only once the
-  address is out. To send it early, set ADDR DROP to now and save; saving
-  that sends it by itself.
+  address is out. Phones that already had it stay quiet; any that missed it
+  get it now. To send it early, set ADDR DROP to now and save; saving that
+  sends it by itself.
 - **[TEST ON DEMO PASSES]** sends it to demo passes only, any time, with the
   demo world's stand-in address. Nothing reaches a live guest. Add a demo
-  pass on your own phone first.
+  pass on your own phone first. Afterwards the button becomes **[RESET DEMO
+  PASSES]**, which quietly puts them back to "not out yet" so you can test
+  again.
 - **[SEND UPDATE NOW]** makes every pass fetch its latest details. Only what
   changed alerts.
 
-Wallet only puts an alert on the lock screen when the words change, so each
-address alert carries the time it was sent: pressing a button twice in the
-same minute shows once.
+Wallet only puts an alert on the lock screen when the words change, which
+is why a phone that has had the alert stays quiet the second time.
 
 ### Apple Wallet
 
