@@ -651,9 +651,9 @@ export function invitationLines(
 
 /**
  * Card 3b: the pitch. Straight after the invitation, before any terms: what
- * the night is and why it is worth a ticket, said with nothing on it that is
- * not true of the night — who is in the room, what nobody knows yet, what
- * nobody is doing. No head count: the capacity is only ever said beside the
+ * the night feels like and why it is worth a ticket. The feeling of the
+ * music, never its genres or its DJ, then who is in the room and what nobody
+ * is doing, with nothing on it that is not true of the night. No head count: the capacity is only ever said beside the
  * spots left (spotsLeftShown), on the card after this.
  *
  * It ends on the ticket where there is one to buy (the price as admin wrote
@@ -668,16 +668,15 @@ export function pitchLines(s: Settings): Line[] {
       ? `COVER: ${cover.toUpperCase()}.`
       : null;
   return [
-    L('WHAT THIS IS:', 'dim'),
-    L('ONE ROOM. ONE NIGHT. NO RANDOMS.'),
-    L('EVERYONE INSIDE WAS CHOSEN BY'),
-    L('SOMEONE ALREADY INSIDE.'),
+    L('IT STARTS SLOW AND GOLDEN.'),
+    L('THEN IT BUILDS, AND KEEPS BUILDING,'),
+    L('UNTIL NOBODY IN THE ROOM IS STILL.'),
     BLANK,
-    L('THE DJ: SECRET UNTIL WE POST IT.'),
-    L('THE ADDRESS: 48 HOURS BEFORE.'),
-    L('YOUR CAMERA: SEALED AT THE DOOR.'),
+    L('EVERYONE THERE WAS VOUCHED FOR.'),
+    L('CAMERAS SEALED AT THE DOOR.'),
     L('NOBODY FILMING. EVERYBODY THERE.', 'dim'),
     BLANK,
+    L('THE ADDRESS DROPS 48 HOURS BEFORE.'),
     ...(s.tickets
       ? [L('YOUR TICKET IS THE ONLY WAY IN.'), ...(price ? [L(price, 'dim')] : [])]
       : [L('THE CODE YOU HOLD IS THE WAY IN.')]),
@@ -690,7 +689,7 @@ export function planLines(spotsRemaining: number, capacity: number, s: Settings)
   return [
     L(`COVER: ${s.cover || FALLBACK.cover} // BAR: ${s.bar || FALLBACK.bar}`, 'dim'),
     ...(open === null ? [] : [L(`CAPACITY: ${capacity} // SPOTS OPEN: ${open}`, 'dim')]),
-    L('DJ + ADDRESS: REVEALED ON INSTAGRAM', 'dim'),
+    L('DJ: ON INSTAGRAM // ADDRESS: YOUR LINK', 'dim'),
     BLANK,
     ...agendaLines(spotsRemaining === 1, !!s.tickets, emailAtCheckout(s)),
   ];

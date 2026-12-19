@@ -63,6 +63,8 @@ const ADDRESS_SWAPS: [string, string][] = [
 const RULE_3_SWAPS: [string, string][] = [
   ['   INSTAGRAM STORIES, A FEW DAYS', '   PUBLIC INSTAGRAM STORIES, A FEW'],
   ['   AFTER THE PARTY.', '   DAYS AFTER THE PARTY.'],
+  // The plan card, likewise: the address reaches guests at their link now.
+  ['DJ + ADDRESS: REVEALED ON INSTAGRAM', 'DJ: ON INSTAGRAM // ADDRESS: YOUR LINK'],
 ];
 
 /** The ticket card, where the card form now asks for the address first. */
@@ -513,6 +515,10 @@ test('the Instagram link stays unlit until the handle is in', () => {
 test('the pitch says what the night is, and ends on the way in', () => {
   for (const [key, cfg] of Object.entries(SETTINGS)) {
     const t = text(C.pitchLines(cfg));
+    // The feeling, then the door: no genre, no DJ, no Instagram.
+    assert.equal(t[0], 'IT STARTS SLOW AND GOLDEN.', key);
+    assert.ok(t.includes('THE ADDRESS DROPS 48 HOURS BEFORE.'), key);
+    assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b/.test(l)), key);
     const last = t.filter(Boolean);
     if (cfg.tickets) {
       assert.ok(t.includes('YOUR TICKET IS THE ONLY WAY IN.'), key);
