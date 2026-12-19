@@ -651,10 +651,13 @@ export function invitationLines(
 
 /**
  * Card 3b: the pitch. Straight after the invitation, before any terms: what
- * the night feels like and why it is worth a ticket. The feeling of the
- * music, never its genres or its DJ, then who is in the room and what nobody
- * is doing, with nothing on it that is not true of the night. No head count: the capacity is only ever said beside the
- * spots left (spotsLeftShown), on the card after this.
+ * makes this night unlike any other, and so worth a ticket: how you get in
+ * (only by a code, which only a guest can send: the ticket intent refuses
+ * anything else, and rule 1 admits the code's holder alone), who that puts in
+ * the room, and what nobody is doing. Nothing about the music, which speaks
+ * for itself, and nothing on it that is not true of the night. No head
+ * count: the capacity is only ever said beside the spots left
+ * (spotsLeftShown), on the card after this.
  *
  * It ends on the ticket where there is one to buy (the price as admin wrote
  * it, or the sliding scale), and on the code where there is not.
@@ -668,15 +671,17 @@ export function pitchLines(s: Settings): Line[] {
       ? `COVER: ${cover.toUpperCase()}.`
       : null;
   return [
-    L('IT STARTS SLOW AND GOLDEN.'),
-    L('THEN IT BUILDS, AND KEEPS BUILDING,'),
-    L('UNTIL NOBODY IN THE ROOM IS STILL.'),
+    // A free night has no tickets to speak of, public or not.
+    L(s.tickets ? 'NO PUBLIC TICKETS. NO PLUS-ONES.' : 'NO OPEN DOOR. NO PLUS-ONES.'),
+    L('NO TALKING YOUR WAY IN.'),
     BLANK,
-    L('EVERYONE THERE WAS VOUCHED FOR.'),
-    L('CAMERAS SEALED AT THE DOOR.'),
+    L('EVERYONE INSIDE WAS CHOSEN BY'),
+    L('SOMEONE ALREADY INSIDE, SO NOBODY'),
+    L('THERE IS A STRANGER TO EVERYONE.'),
+    BLANK,
+    L('CAMERAS SEALED. DISPOSABLES ONLY.'),
     L('NOBODY FILMING. EVERYBODY THERE.', 'dim'),
     BLANK,
-    L('THE ADDRESS DROPS 48 HOURS BEFORE.'),
     ...(s.tickets
       ? [L('YOUR TICKET IS THE ONLY WAY IN.'), ...(price ? [L(price, 'dim')] : [])]
       : [L('THE CODE YOU HOLD IS THE WAY IN.')]),

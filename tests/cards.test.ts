@@ -515,9 +515,8 @@ test('the Instagram link stays unlit until the handle is in', () => {
 test('the pitch says what the night is, and ends on the way in', () => {
   for (const [key, cfg] of Object.entries(SETTINGS)) {
     const t = text(C.pitchLines(cfg));
-    // The feeling, then the door: no genre, no DJ, no Instagram.
-    assert.equal(t[0], 'IT STARTS SLOW AND GOLDEN.', key);
-    assert.ok(t.includes('THE ADDRESS DROPS 48 HOURS BEFORE.'), key);
+    // What sets the night apart, then the way in: nothing on the music.
+    assert.equal(t[0], cfg.tickets ? 'NO PUBLIC TICKETS. NO PLUS-ONES.' : 'NO OPEN DOOR. NO PLUS-ONES.', key);
     assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b/.test(l)), key);
     const last = t.filter(Boolean);
     if (cfg.tickets) {
