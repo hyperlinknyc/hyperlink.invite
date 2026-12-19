@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
 import type { Tier } from '@/lib/tierMath';
+import type { WalletSummary } from '@/lib/walletUpdates';
 import {
   type ChainIndex,
   cameInOn,
@@ -119,6 +120,8 @@ type State = {
   sales?: TierSales;
   /** Where the door password comes from. Never the password itself. */
   door: { source: 'admin' | 'env' | 'none'; changedAt: string | null };
+  /** Passes in Apple Wallet, and the address alert. */
+  wallet?: WalletSummary;
   palette: ChainColor[];
   /** Colours on a chain someone is still in, per world. */
   taken: { live: string[]; demo: string[] };
@@ -265,6 +268,10 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
  * charges a guest a hundred times the door price. The conversion lives at this
  * boundary and nowhere else: everything below the form stays in cents.
  */
+/** "DEC 19, 9:12 PM", in the admin's own time zone. */
+const fmtWhen = (iso: string) =>
+  new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).toUpperCase();
+
 function toForm(s: Settings): Settings {
   const shown = (v: number | string | undefined) => {
     const cents = Number(v ?? 0);
@@ -364,6 +371,9 @@ export default function Admin() {
   // What became of the last set or clear, shown under the field itself: the
   // page's message line is up top, out of sight from the door list.
   const [doorMsg, setDoorMsg] = useState<{ text: string; bad: boolean } | null>(null);
+  // What the last WALLET button did, shown under the buttons.
+  const [walletMsg, setWalletMsg] = useState<{ text: string; bad: boolean } | null>(null);
+  const [walletBusy, setWalletBusy] = useState(false);
   const chainRef = useRef<HTMLDivElement>(null);
   const [handoff, setHandoff] = useState<{
     code: string;
@@ -415,6 +425,52 @@ export default function Admin() {
       setDoorMsg({ text: 'AT LEAST 4 CHARACTERS.', bad: true });
     } else {
       setDoorMsg({ text: 'NOT SET. TRY AGAIN.', bad: true });
+    }
+  }
+
+  /** The WALLET buttons: the address alert, a test on demo passes, or a refresh. */
+  async function walletAction(action: 'address' | 'demo' | 'update') {
+    const w = state?.wallet;
+    if (!w) return;
+    const ask =
+      action === 'address'
+        ? `Send the address alert to every pass in Wallet (${w.livePasses + w.demoPasses})? It shows on their lock screen.`
+        : action === 'update'
+          ? 'Send every pass its latest details? Only what changed shows on lock screens.'
+          : null;
+    if (ask && !window.confirm(ask)) return;
+    setWalletBusy(true);
+    setWalletMsg(null);
+    try {
+      const r = await fetch('/api/admin/wallet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const res = await r.json().catch(() => ({}));
+      if (!r.ok || !res.ok) {
+        setWalletMsg({ text: String(res.error ?? 'DID NOT GO. TRY AGAIN.').toUpperCase(), bad: true });
+      } else if (!res.passes) {
+        setWalletMsg({
+          text:
+            action === 'demo'
+              ? 'NO DEMO PASSES IN WALLET YET. ADD ONE FROM A DEMO INVITE LINK, THEN TRY AGAIN.'
+              : 'NO PASSES IN WALLET YET.',
+          bad: true,
+        });
+      } else {
+        const n = (x: number, one: string) => `${x} ${one}${x === 1 ? '' : 'S'}`;
+        setWalletMsg({
+          text:
+            `SENT TO ${n(res.sent, 'PHONE')}.` +
+            (res.failed ? ` ${n(res.failed, 'PHONE')} DIDN'T TAKE IT: THEY'LL CATCH UP WHEN WALLET NEXT REFRESHES.` : '') +
+            (res.gone ? ` ${n(res.gone, 'PHONE')} NO LONGER HAVE THE PASS.` : ''),
+          bad: !res.sent,
+        });
+      }
+      refresh();
+    } finally {
+      setWalletBusy(false);
     }
   }
 
@@ -1514,6 +1570,68 @@ export default function Admin() {
             </span>
           </div>
         </div>
+
+        {/* ── APPLE WALLET ───────────────────────────────────────── */}
+        {/* Passes follow the settings on their own: edit DATE, TIME or WHERE
+            above, or colour a chain, and their phones update with an alert.
+            The address alert goes out at ADDR DROP, from the first visit
+            after it. These buttons are for testing, and for when that
+            doesn't happen. */}
+        {state?.wallet && (
+          <div className="admin-block">
+            <div className="line dim">── APPLE WALLET ─────────────────────</div>
+            {!state.wallet.apple ? (
+              <div className="line dim">NOT SET UP. SEE RUNBOOK → WALLET PASSES.</div>
+            ) : (
+              <>
+                <div className="line">
+                  {`${state.wallet.livePasses} PASS${state.wallet.livePasses === 1 ? '' : 'ES'} IN WALLET`}
+                  <span className="dim">
+                    {`  · ${state.wallet.demoPasses} DEMO · ON ${state.wallet.phones} PHONE${state.wallet.phones === 1 ? '' : 'S'}`}
+                  </span>
+                </div>
+                <div className="line dim">
+                  {state.wallet.pushedAt
+                    ? `LAST UPDATE SENT ${fmtWhen(state.wallet.pushedAt)} TO ${state.wallet.pushedTo} PHONE${state.wallet.pushedTo === 1 ? '' : 'S'}. `
+                    : 'NO UPDATES SENT YET. '}
+                  DATE, TIME, WHERE AND CHAIN COLOURS UPDATE PASSES ON THEIR OWN, WITH AN ALERT.
+                </div>
+                <div className="line">
+                  <span className="dim">ADDRESS ALERT  </span>
+                  {state.wallet.address === 'sealed'
+                    ? 'WAITING FOR ADDRESS AND ADDR DROP.'
+                    : state.wallet.address === 'due'
+                      ? `GOES OUT AT ${state.settings.addressAt.replace('T', ' ')} (NY), ON THE FIRST VISIT AFTER.`
+                      : state.wallet.alertedForThisDrop && state.wallet.dropAlertedAt
+                        ? `SENT ${fmtWhen(state.wallet.dropAlertedAt)}.`
+                        : 'ADDRESS IS OUT, ALERT NOT SENT YET: IT GOES WITH THE NEXT VISIT, OR SEND IT NOW.'}
+                </div>
+                <div className="line">
+                  <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('address')}>
+                    [SEND ADDRESS ALERT]
+                  </span>
+                  <span className="dim">{'  every pass. only once the address is out'}</span>
+                </div>
+                <div className="line">
+                  <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('demo')}>
+                    [TEST ON DEMO PASSES]
+                  </span>
+                  <span className="dim">
+                    {`  demo passes only, any time${state.wallet.demoAlertAt ? ` · last ${fmtWhen(state.wallet.demoAlertAt)}` : ''}`}
+                  </span>
+                </div>
+                <div className="line">
+                  <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('update')}>
+                    [SEND UPDATE NOW]
+                  </span>
+                  <span className="dim">{'  every pass refetches. only changes alert'}</span>
+                </div>
+                {walletBusy && <div className="line dim">SENDING…</div>}
+                {walletMsg && <div className={`line ${walletMsg.bad ? 'warn' : 'ok'}`}>{walletMsg.text}</div>}
+              </>
+            )}
+          </div>
+        )}
 
         {/* ── TICKET TIERS ───────────────────────────────────────── */}
         {state && (

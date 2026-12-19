@@ -1452,6 +1452,9 @@ export async function tokenForCode(code: string): Promise<string | null> {
 }
 
 /** What a node is allowed to know about where the party is. */
+/** What the demo world is told instead of the address. */
+export const DEMO_ADDRESS = 'DEMO WORLD — NOT A REAL ADDRESS';
+
 export type AddressState =
   | { state: 'invalid' }
   | { state: 'sealed' }
@@ -1489,8 +1492,27 @@ export async function addressFor(code: string): Promise<AddressState> {
     ),
     getSettings(),
   ]);
+  return addressGates(rows[0], settings);
+}
 
-  if (!rows.length || rows[0].status !== 'accepted') return { state: 'invalid' };
+/**
+ * The same four gates, for whoever holds a ticket's door token: the address
+ * page a Wallet pass links to (lib/passAddress.ts) has the ticket, not the
+ * code.
+ */
+export async function addressByDoorToken(token: string): Promise<AddressState> {
+  const [rows, settings] = await Promise.all([
+    q(`SELECT status, ticket_status, world FROM codes WHERE door_token = $1`, [token]),
+    getSettings(),
+  ]);
+  return addressGates(rows[0], settings);
+}
+
+function addressGates(
+  row: Record<string, unknown> | undefined,
+  settings: Awaited<ReturnType<typeof getSettings>>
+): AddressState {
+  if (!row || row.status !== 'accepted') return { state: 'invalid' };
   if (!settings.address.trim() || !settings.addressAt.trim()) {
     return { state: 'sealed' };
   }
@@ -1504,8 +1526,8 @@ export async function addressFor(code: string): Promise<AddressState> {
   // so a demo node can owe a ticket the live room does not sell. Asking the
   // live room's question here let an unpaid demo guest straight through.
   if (
-    ticketsOn(settings.ticketUrl, priceOf(settings), Number(rows[0].world)) &&
-    rows[0].ticket_status !== 'paid'
+    ticketsOn(settings.ticketUrl, priceOf(settings), Number(row.world)) &&
+    row.ticket_status !== 'paid'
   ) {
     return { state: 'unpaid' };
   }
@@ -1513,8 +1535,8 @@ export async function addressFor(code: string): Promise<AddressState> {
   return {
     state: 'open',
     address:
-      Number(rows[0].world) === WORLD_DEMO
-        ? 'DEMO WORLD — NOT A REAL ADDRESS'
+      Number(row.world) === WORLD_DEMO
+        ? DEMO_ADDRESS
         : settings.address,
   };
 }

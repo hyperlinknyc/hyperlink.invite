@@ -100,7 +100,18 @@ test('the Apple pass carries the name, the wristband and the same QR as the scre
     altText: 'NODE #012',
   });
   assert.deepEqual(j.eventTicket.primaryFields[0], { key: 'name', label: 'GUEST', value: 'RYAN PARK' });
-  assert.deepEqual(j.eventTicket.headerFields[0], { key: 'wristband', label: 'WRISTBAND', value: 'VIOLET' });
+  assert.deepEqual(j.eventTicket.headerFields[0], {
+    key: 'wristband',
+    label: 'WRISTBAND',
+    value: 'VIOLET',
+    // What a newly coloured chain says on the lock screen.
+    changeMessage: 'Your wristband: %@',
+  });
+  // Date, time and place changes say so on the lock screen too.
+  assert.deepEqual(
+    j.eventTicket.auxiliaryFields.map((f: any) => f.changeMessage),
+    ['Date changed: %@', 'Time changed: %@', 'Location changed: %@']
+  );
   assert.equal(j.relevantDate, '2027-03-07T03:00:00.000Z', '10pm New York');
   assert.equal(j.sharingProhibited, true);
   // Never the address: the pass outlives the drop and travels.
@@ -428,8 +439,11 @@ test('Wallet reporting a pass added, then deleted: only with that pass\u2019s to
     assert.equal(await inAppleWallet(token), true);
     assert.equal((await (await passRoute(post({ code: g.code }))).json()).inWallet.apple, true);
 
-    // Nothing pushed to passes yet; Wallet's log is taken and answered.
-    assert.equal((await call('GET', ['devices', device, 'registrations', 'pass.test'])).status, 204);
+    // Asked what changed, with no tag yet, the phone gets this pass
+    // (tests/walletUpdates.test.ts has the rest). Wallet's log is answered.
+    const listed = await call('GET', ['devices', device, 'registrations', 'pass.test']);
+    assert.equal(listed.status, 200);
+    assert.deepEqual((await listed.json()).serialNumbers, [serial]);
     assert.equal((await call('POST', ['log'], undefined, { logs: ['test entry'] })).status, 200);
     // A fresh copy of the pass needs the pass's token too.
     assert.equal((await call('GET', ['passes', 'pass.test', serial])).status, 401);

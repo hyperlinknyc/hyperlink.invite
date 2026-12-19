@@ -760,6 +760,26 @@ a.ticket-btn:active {
   padding: 24px 20px;
   letter-spacing: 0.14em;
 }
+/* /a/<ref>: the address a Wallet pass links to. */
+.address-page {
+  text-align: center;
+}
+.address-page .addr {
+  max-width: 26ch;
+  margin: 0.5em 0 0.7em;
+  font-size: 1.3em;
+  line-height: 1.45;
+  letter-spacing: 0.06em;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.address-maps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 1.2em;
+}
 /* Under it, the door password for staff who opened it with the camera app. */
 .door-unlock {
   display: flex;
