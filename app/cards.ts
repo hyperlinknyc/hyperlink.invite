@@ -726,8 +726,9 @@ export function rules34Lines(): Line[] {
     L('3. PHONE CAMERAS SEALED AT THE DOOR.'),
     L('   WE SHOOT ON DISPOSABLES.'),
     L("   THE PHOTOS GO UP ON HYPERLINK'S"),
-    L('   INSTAGRAM STORIES, A FEW DAYS'),
-    L('   AFTER THE PARTY.'),
+    // Public: said here, because the tap below is the agreement.
+    L('   PUBLIC INSTAGRAM STORIES, A FEW'),
+    L('   DAYS AFTER THE PARTY.'),
     L('   NOT INTO IT? LET THE DOOR KNOW.'),
     L('4. RESPECT THE SPACE AND EACH OTHER.'),
     L('   RACISM, SEXISM, HOMOPHOBIA AND'),
@@ -842,10 +843,11 @@ export function namePromptLines(
  * Why the follow is worth it, on the last card.
  *
  * It was mandatory: the story was where the address dropped, and the copy
- * said so with a warning. It is a suggestion now. The address reaches every
- * guest at their own invite link anyway (after the ticket, on a ticketed
- * night), so the card says that plainly and sells the follow on what really
- * is only there: the DJ reveal and the night's photos.
+ * said so with a warning. It is a suggestion now, and the account is public,
+ * so the address is never posted there: it reaches every guest at their own
+ * invite link (after the ticket, on a ticketed night), and the story only
+ * says when it is out. The card sells the follow on what really is there
+ * first: the DJ reveal and the night's photos.
  */
 export function instagramNote(cfg: Settings, locked = false): Line[] {
   return [
@@ -854,13 +856,13 @@ export function instagramNote(cfg: Settings, locked = false): Line[] {
         { t: 'THE ' },
         // Plain words until the handle is in: it is a way to Instagram too.
         locked ? { t: 'HYPERLINK INSTAGRAM' } : { t: 'HYPERLINK INSTAGRAM', href: cfg.igUrl },
-        { t: ' IS PRIVATE.' },
+        { t: ' GETS THE DJ' },
       ],
     },
-    L("THE DJ REVEAL AND THE NIGHT'S PHOTOS"),
-    L('GO UP THERE FIRST.'),
-    L('THE ADDRESS DROPS 48 HOURS BEFORE —', 'dim'),
-    L('ON THE STORY AND AT YOUR INVITE LINK.', 'dim'),
+    L("REVEAL AND THE NIGHT'S PHOTOS FIRST."),
+    L('THE ADDRESS DROPS 48 HOURS BEFORE,', 'dim'),
+    L('AT YOUR INVITE LINK. THE STORY SAYS', 'dim'),
+    L('WHEN IT IS OUT.', 'dim'),
   ];
 }
 
@@ -888,14 +890,14 @@ export function instagramLink(cfg: Settings, locked = false): Line[] {
 
 /**
  * The handle, asked for at the top of the card that suggests the follow,
- * before the link: the account is private and requests are approved against
- * the list, and a request from an account called something else cannot be
- * matched to a name. The input line and SKIP sit under these, and the follow
- * (followFoot) is pinned under them (app/page.tsx).
+ * before the link: it puts a face to the name on the list (the door list
+ * shows it beside them) now that the account is public and there are no
+ * follow requests to match it against. The input line and SKIP sit under
+ * these, and the follow (followFoot) is pinned under them (app/page.tsx).
  */
 export const HANDLE_ASK: Line[] = [
   L('YOUR INSTAGRAM HANDLE'),
-  L('SO WE CAN LET YOUR FOLLOW REQUEST IN.', 'dim'),
+  L('SO WE KNOW WHO YOU ARE ON THERE.', 'dim'),
 ];
 
 /**
@@ -926,7 +928,7 @@ export function handleConfirmLines(): Line[] {
 export function handleSavedLines(handle?: string | null): Line[] {
   return [
     L(handle ? `@${handle.toUpperCase()} IS ON OUR LIST.` : 'YOUR HANDLE IS ON OUR LIST.'),
-    L('REQUEST TO FOLLOW AND WE LET YOU IN.', 'dim'),
+    L('NOW FOLLOW US FOR THE DJ REVEAL.', 'dim'),
   ];
 }
 
@@ -936,16 +938,16 @@ export function handleSavedFoot(): Line[] {
 }
 
 /**
- * After SKIP, on a card of its own: how the address reaches them without the
- * story, where their link lives, and goodbye. The same words close the last
- * card of a guest who chose no Instagram on an earlier visit.
+ * After SKIP, on a card of its own: the address reaches them where it reaches
+ * everyone, at their invite link, only without the story to say it is out.
+ * Where that link lives, and goodbye. The same words close the last card of a
+ * guest who chose no Instagram on an earlier visit.
  */
 export function handleSkippedLines(cfg: Settings): Line[] {
   return [
-    L('NO INSTAGRAM, SO YOUR INVITE LINK IS'),
-    L('HOW THE ADDRESS REACHES YOU.'),
-    L('48 HOURS BEFORE, OPEN IT AGAIN AND'),
-    L('THE ADDRESS WILL BE THERE.'),
+    L('NO INSTAGRAM? NO PROBLEM.'),
+    L('48 HOURS BEFORE, OPEN YOUR INVITE'),
+    L('LINK AGAIN. THE ADDRESS WILL BE THERE.'),
     ...linkHomes(cfg),
     BLANK,
     SIGN_OFF,

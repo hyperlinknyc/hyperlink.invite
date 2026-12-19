@@ -93,8 +93,10 @@ invite screen. They will not know to unless you tell them.
 
 - `/admin` → **FREE SLOTS** lists everyone owed a replacement, with their
   chain colour and who turned them down. `[COPY DM]` writes the message.
-- Send it from the Instagram account. They already had to follow it, so it
-  lands somewhere they'll see, and it reads as a person rather than a system.
+- Send it from the Instagram account to their handle (it's on the door list).
+  It reads as a person rather than a system. Following is a suggestion, so
+  if they don't follow back it may sit in their message requests: text or
+  email them too if it goes unanswered.
   A guest marked `NO IG (CHOSE)` on the door list has no account to DM: text
   or email them the same message instead.
 - They reopen their invite link, tap `[GET A NEW CODE]`, and name someone new.
@@ -143,13 +145,16 @@ invite screen. They will not know to unless you tell them.
 ## Announcing the address
 
 The site shows the address only to an accepted (and, with tickets on, paid)
-guest, and only after ADDR DROP — see "The address" below. It tells every
-accepted guest to follow **@hyperlink_nyc** and that the address drops via
-that account's broadcast list; a guest with no Instagram is told to open
-their own link instead. Day-of:
+guest, at their own invite link, and only after ADDR DROP — see "The
+address" below. The Instagram account is public, so the address never goes
+on it: every guest is told it drops 48 hours before at their invite link,
+and that the story says when. Day-of:
 
 1. `/admin` → `[EXPORT CSV]` — the `email` column is the list.
-2. Post the address + door time to the Instagram broadcast channel.
+2. Post to the story that the address is out: *check the link in your
+   invite*. Never the address itself, and nothing that gives it away — a
+   street sign, the building, the view from the door. Broadcast channels
+   are open to any follower of a public account, so not there either.
 3. BCC the email list as backup — that's what it's for. Optional for
    everyone else, but **not for the guests with no Instagram**:
    `[COPY IG HANDLES]` lists them with their emails. The site already shows
@@ -406,54 +411,57 @@ Free, but Google approves the issuer before everyone can save.
 The pass logo is fetched by Google from `/api/pass/mark` on the live site,
 so test Google passes on the deployed site, not on localhost.
 
-## Instagram follow requests
+## Instagram
 
-Every guest leaves their Instagram handle on the same card as their email
-(pasting a profile link works too; it's cleaned to the bare handle). Guests
-who accepted before this existed are asked for it the next time they enter
-their code. When follow requests pile up:
+The account is public: anyone can follow it, see the DJ reveal and the
+photos, and want in. Getting in is still by invitation only. Nothing on it
+ever gives the address away (see "Announcing the address").
 
+Rule 3, which every guest agrees to before `[ACCEPT]`, says the disposable
+photos go up on the public stories a few days after. Anyone who tells the
+door they're not into it stays out of them.
+
+### Handles
+
+Every guest is asked for their handle on the last card, at the top, before
+the follow link: `YOUR INSTAGRAM HANDLE / SO WE KNOW WHO YOU ARE ON THERE.`
+Pasting a profile link works too; it's cleaned to the bare handle. It's
+read back with `[ CONFIRM ]` / `[ RETYPE ]` before it's saved.
+
+- `>> OPEN INSTAGRAM <<` sits under the ask, unlit, with `OPENS ONCE YOUR
+  HANDLE IS IN.` under it, until the handle is saved; then it lights up. A
+  tap on it while it's unlit only puts them in the handle field. A guest who
+  taps away to Instagram first may never come back to type it.
+- Following is suggested, not required.
+- The email is not on this card: on a paid night it's asked in the card
+  form, on a free night in the terminal after the name.
+- A returning guest whose handle is already on the list is shown it, not
+  asked again.
 - `/admin → [COPY IG HANDLES]` copies every handle, one `@handle` per line.
 - The door list shows each guest's handle as a link to their profile, or
   `NO IG` if they never left one.
 
 ### Guests with no Instagram
 
-The handle is asked for as the expected next answer, never as optional. The
-prompt sells it first ("THE DJ AND THE ADDRESS DROP ON OUR PRIVATE ACCOUNT —
-THIS LETS YOU IN."), and there is no visible way past it at the start.
-
-- Only if the prompt sits empty for **5 seconds** does a small grey
-  `NO ACCOUNT?` appear under it, and it goes again as soon as they type a
-  letter. Most people with an account have started typing theirs by then
-  and never see it. Typing something like `none`, `n/a` or
-  `i don't have one` gets the same card straight away — they've said so.
-- That card is a confirmation: `ARE YOU SURE YOU WANT TO OPT OUT OF
-  INSTAGRAM?`, then that the DJ reveal and the night's photos are only
-  posted on Instagram. It offers no other way to have an account and never
-  suggests making one. The one lit button is `[ ADD MY HANDLE ]`. Going
-  without is a grey `CONTINUE WITHOUT` under the note: open your invite
-  link 48 hours before to see the address (once the ticket is paid, on a
-  ticketed night), and the link is in the calendar invite.
-- **Set ADDR DROP to 48 hours before, before the invites go out** — that
-  card tells them 48 hours, and their calendar alert for the drop is
-  written when they save the event. If they open their link early anyway,
-  they're shown when it really drops (or that it isn't set yet) before
-  anything else.
-- It stays honest on purpose. Tell people there's no way in without an
-  account and they type a stranger's handle to get past — that is how
-  `@none` ended up on the list before.
-- Going without still needs the email, read back once.
+- `NOT ON INSTAGRAM? SKIP` sits under the handle field, small and grey.
+  Typing `none`, `n/a`, `i don't have one` and the like does the same.
+  There is no "are you sure": following is a suggestion.
+- Skipping shows one short card: the address will be at their invite link
+  48 hours before, where that link lives, and goodbye. It's recorded, so a
+  return visit doesn't ask again.
+- **Set ADDR DROP to 48 hours before, before the invites go out** — the
+  cards, the email and the calendar event all say 48 hours, and the
+  calendar alert for the drop is written when the event is saved.
 - Door list: `NO IG (CHOSE)` with their email, apart from plain `NO IG`
   (never asked, or left before answering). The CSV says `NONE` in the
   instagram column for them.
-- `[COPY IG HANDLES]` lists them in their own block with emails — that's
-  who to email the address to on the day (see "Announcing the address").
-- Their last card swaps `>> OPEN INSTAGRAM <<` for `>> ADD TO CALENDAR <<`,
-  and their calendar event says the address is at their link rather than
-  telling them to follow.
-- `none`, `na`, `x`, `idk` and the like are no longer accepted as handles.
-  Before this, `none` went on the list as `@none`.
+- `[COPY IG HANDLES]` lists them in their own block with emails. They won't
+  see the story, so they're the ones to email when the address is out (see
+  "Announcing the address").
+- On a return visit their last card swaps `>> OPEN INSTAGRAM <<` for
+  `>> ADD TO CALENDAR <<`, and their calendar event doesn't mention the
+  story.
+- `none`, `na`, `x`, `idk` and the like are not accepted as handles.
 
 ## Calendar file
 
@@ -709,14 +717,14 @@ Two settings in `/admin`:
 - **ADDR DROP** — `2026-08-22T18:00`, New York time. Blank keeps it sealed.
 
 After that, a guest who enters their own code on the site gets it. That is
-what the link in the Instagram bio is for: someone who lost the story, got a
-new phone or never saw the post can still find out where to go.
+what the link in the Instagram bio is for: someone who lost their invite
+text, got a new phone or never saw the post can still find out where to go.
 
 Opening their own link on the phone they accepted on gets it too — the
 calendar event and the acceptance email both carry that link. (It used to
 replay their board and the closing cards instead; only a fresh browser got
-the address.) For a guest with no Instagram, that link is how the address
-reaches them.
+the address.) That link is how the address reaches every guest; the story
+only says when it is out.
 
 Four answers, kept apart so each one tells a guest what to do:
 

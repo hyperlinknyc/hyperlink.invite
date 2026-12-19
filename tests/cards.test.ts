@@ -58,6 +58,13 @@ const ADDRESS_SWAPS: [string, string][] = [
   ['ONLY BY PEOPLE WE APPROVED', 'APPROVED TICKETHOLDERS ONLY.'],
 ];
 
+/** Rule 3, as agreed since: the Instagram is public, and the rule the tap
+ *  agrees to says so. Rewrapped to keep the column. */
+const RULE_3_SWAPS: [string, string][] = [
+  ['   INSTAGRAM STORIES, A FEW DAYS', '   PUBLIC INSTAGRAM STORIES, A FEW'],
+  ['   AFTER THE PARTY.', '   DAYS AFTER THE PARTY.'],
+];
+
 /** The ticket card, where the card form now asks for the address first. */
 const FORM_LINE: [string, string] = ['CARD DETAILS BELOW.', 'EMAIL AND CARD DETAILS BELOW.'];
 
@@ -88,7 +95,8 @@ function agreed(old: string[], tickets: boolean, emailInForm = false): string[] 
   const kept = words(old)
     .filter((t) => !gone.has(t))
     .map((t) => t.replace(QUIET_SEAT, '$1'))
-    .map((t) => (t === FORM_LINE[0] ? FORM_LINE[1] : t));
+    .map((t) => (t === FORM_LINE[0] ? FORM_LINE[1] : t))
+    .map((t) => RULE_3_SWAPS.find(([from]) => from === t)?.[1] ?? t);
   const out = agenda(kept, emailInForm)
     .map((t) => {
       if (!tickets) return t;
@@ -105,20 +113,21 @@ function agreed(old: string[], tickets: boolean, emailInForm = false): string[] 
 
 /** The last card as agreed now: the handle first, before the link (a guest
  *  who taps away to Instagram may not be back to type it), then the follow,
- *  suggested, what it is for, and that the address reaches them at their link
- *  either way. The goodbye follows once the handle is in or skipped. */
+ *  suggested, and what it is for. The account is public, so the address is
+ *  at their link and the story only says when. The goodbye follows once the
+ *  handle is in or skipped. */
 const FOLLOW_CARD = [
   'YOUR INSTAGRAM HANDLE',
-  'SO WE CAN LET YOUR FOLLOW REQUEST IN.',
+  'SO WE KNOW WHO YOU ARE ON THERE.',
   'SUGGESTED: FOLLOW US ON INSTAGRAM',
   '>> OPEN INSTAGRAM <<',
   // Unlit until the handle is in.
   'OPENS ONCE YOUR HANDLE IS IN.',
-  'THE HYPERLINK INSTAGRAM IS PRIVATE.',
-  "THE DJ REVEAL AND THE NIGHT'S PHOTOS",
-  'GO UP THERE FIRST.',
-  'THE ADDRESS DROPS 48 HOURS BEFORE —',
-  'ON THE STORY AND AT YOUR INVITE LINK.',
+  'THE HYPERLINK INSTAGRAM GETS THE DJ',
+  "REVEAL AND THE NIGHT'S PHOTOS FIRST.",
+  'THE ADDRESS DROPS 48 HOURS BEFORE,',
+  'AT YOUR INVITE LINK. THE STORY SAYS',
+  'WHEN IT IS OUT.',
 ];
 
 /** Agreed since: the goodbye moved off the colour card, and the colour card
@@ -183,6 +192,9 @@ for (const [key, s] of Object.entries(SETTINGS)) {
     const note = text(C.instagramNote(s)).join(' ');
     assert.doesNotMatch(note, /MANDATORY|REQUIRED|YOU WILL NOT KNOW/);
     assert.match(note, /AT YOUR INVITE LINK/);
+    // The account is public: nothing says private, or that the address is
+    // posted there — the story only says when it is out.
+    assert.doesNotMatch(note, /PRIVATE|ON THE STORY/);
     if (tickets) {
       const all = [...text(C.ticketLines(s)), note].join(' ');
       assert.match(all, /TICKETHOLDERS/);
@@ -523,7 +535,7 @@ test('the pitch says what the night is, and ends on the way in', () => {
 
 test('skipping says where the address reaches them, and goodbye', () => {
   const t = text(C.handleSkippedLines(s));
-  assert.ok(t.includes('HOW THE ADDRESS REACHES YOU.'));
+  assert.ok(t.includes('LINK AGAIN. THE ADDRESS WILL BE THERE.'));
   assert.equal(t[t.length - 1], 'SEE YOU IN THE DARK.');
   // No calendar link of its own: the Done card before it carried it.
   assert.ok(!C.handleSkippedLines(s).flatMap((l) => l.spans).some((sp) => sp.href));
