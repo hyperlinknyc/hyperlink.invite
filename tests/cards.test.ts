@@ -519,13 +519,16 @@ test('the pitch says what the night is, and ends on the way in', () => {
     assert.equal(t[0], cfg.tickets ? 'NO PUBLIC TICKETS. NO PLUS-ONES.' : 'NO OPEN DOOR. NO PLUS-ONES.', key);
     assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b/.test(l)), key);
     const last = t.filter(Boolean);
+    assert.ok(t.includes('YOUR INVITE IS THE ONLY WAY IN.'), key);
     if (cfg.tickets) {
-      assert.ok(t.includes('YOUR TICKET IS THE ONLY WAY IN.'), key);
       assert.equal(last[last.length - 1], 'COVER: $20.', key);
     } else {
-      assert.equal(last[last.length - 1], 'THE CODE YOU HOLD IS THE WAY IN.', key);
+      assert.equal(last[last.length - 1], 'YOUR INVITE IS THE ONLY WAY IN.', key);
       assert.ok(!t.some((l) => /TICKET|COVER/.test(l)), key);
     }
+    // The disposables are cameras too: the pitch never says nobody films.
+    assert.ok(t.includes('THE ONLY CAMERAS ARE DISPOSABLES.'), key);
+    assert.ok(!t.some((l) => /FILMING|NO CAMERAS/.test(l)), key);
     // No head count: the capacity is only said beside the spots left.
     assert.ok(!t.some((l) => /\d/.test(l) && !/48 HOURS|COVER/.test(l)), key);
   }

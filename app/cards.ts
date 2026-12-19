@@ -659,8 +659,8 @@ export function invitationLines(
  * count: the capacity is only ever said beside the spots left
  * (spotsLeftShown), on the card after this.
  *
- * It ends on the ticket where there is one to buy (the price as admin wrote
- * it, or the sliding scale), and on the code where there is not.
+ * It ends on the invite, the one way in either way, then the price where
+ * there is a ticket to buy (as admin wrote it, or the sliding scale).
  */
 export function pitchLines(s: Settings): Line[] {
   const tiered = s.ticketMode !== 'link' && !!s.ticketTiers;
@@ -679,12 +679,12 @@ export function pitchLines(s: Settings): Line[] {
     L('SOMEONE ALREADY INSIDE, SO NOBODY'),
     L('THERE IS A STRANGER TO EVERYONE.'),
     BLANK,
-    L('CAMERAS SEALED. DISPOSABLES ONLY.'),
-    L('NOBODY FILMING. EVERYBODY THERE.', 'dim'),
+    // Rule 3's own words: the phones are sealed, the disposables are not.
+    L('PHONE CAMERAS SEALED AT THE DOOR.'),
+    L('THE ONLY CAMERAS ARE DISPOSABLES.'),
     BLANK,
-    ...(s.tickets
-      ? [L('YOUR TICKET IS THE ONLY WAY IN.'), ...(price ? [L(price, 'dim')] : [])]
-      : [L('THE CODE YOU HOLD IS THE WAY IN.')]),
+    L('YOUR INVITE IS THE ONLY WAY IN.'),
+    ...(s.tickets && price ? [L(price, 'dim')] : []),
   ];
 }
 
