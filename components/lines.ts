@@ -18,6 +18,8 @@ export type TicketView = {
   hex: string;
   demo: boolean;
   wallet: { apple: boolean; google: boolean };
+  /** Already in Apple Wallet on a phone, as Wallet reported it. */
+  appleAdded?: boolean;
 };
 /** `logo: true` renders the mark instead of text — it has no characters, so
  *  it appears at once and takes the paragraph beat that follows a blank. */

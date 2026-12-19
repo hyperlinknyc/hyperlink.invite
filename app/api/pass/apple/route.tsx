@@ -1,7 +1,6 @@
-import { doorUrl } from '@/lib/door';
-import { applePassImages, BRAND } from '@/lib/passArt';
-import { noTicket, passEvent, ticketFromRef } from '@/lib/ticketRequest';
-import { appleWalletConfigured, buildApplePass } from '@/lib/wallet';
+import { applePassFor, PKPASS_HEADERS } from '@/lib/applePassFile';
+import { noTicket, ticketFromRef } from '@/lib/ticketRequest';
+import { appleWalletConfigured } from '@/lib/wallet';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,17 +17,9 @@ export async function GET(req: Request) {
   const t = await ticketFromRef(url.searchParams.get('t'));
   if (!t.ok) return noTicket(t.reason);
   try {
-    const [ev, images] = await Promise.all([
-      passEvent(),
-      applePassImages(t.guest.chain?.hex ?? BRAND),
-    ]);
-    const pass = await buildApplePass(t.guest, ev, doorUrl(url.origin, t.guest.token), images);
+    const pass = await applePassFor(t.guest, url.origin);
     return new Response(new Uint8Array(pass), {
-      headers: {
-        'Content-Type': 'application/vnd.apple.pkpass',
-        'Content-Disposition': 'attachment; filename="hyperlink.pkpass"',
-        'Cache-Control': 'private, no-store',
-      },
+      headers: { ...PKPASS_HEADERS, 'Content-Disposition': 'attachment; filename="hyperlink.pkpass"' },
     });
   } catch (e) {
     // A certificate that is wrong, expired or for another pass type. The

@@ -272,6 +272,17 @@ The pass shows the guest's name, wristband colour, node number, date and
 time, and `CAMERA: INCLUDED` if they bought one. On the night, Wallet can
 offer it on the lock screen around the start time.
 
+**Confirmation (Apple).** Safari's add sheet closes without telling the page
+anything, so the iPhone itself confirms: a few seconds after the guest taps
+Add, Wallet reports the pass to the site, and the button on the ticket card
+turns into `✓ ADDED TO APPLE WALLET`. It stays that way when they come back
+to their link, and turns back into `ADD TO APPLE WALLET` if they delete the
+pass. It needs signal on the phone at that moment. Passes added before this
+went live (19 Dec 2026) never report: delete one from Wallet and add it again
+to see the confirmation. For this the site keeps, per pass, the Wallet
+device ID and push token the phone sends, and nothing else; a purge deletes
+them with the codes. Google shows its own "added" screen.
+
 Guests who open their invite inside Instagram (or Facebook, TikTok) may find
 the wallet button does nothing: some in-app browsers can't hand a pass to
 the wallet. The card tells them to save the QR instead, and their own link

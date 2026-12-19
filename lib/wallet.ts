@@ -21,6 +21,7 @@
 import { createSign } from 'node:crypto';
 import type { DoorGuest } from './door';
 import { nyLocalToUtc } from './ical';
+import { passSerial, walletAuthToken } from './walletService';
 
 const EVENT_NAME = 'HYPERLINK';
 
@@ -115,12 +116,19 @@ export function applePassJson(
   const color = g.chain?.hex ?? BRAND;
   const node = nodeLabel(g.position);
   const { start, end } = times(ev);
+  const serial = passSerial(g.token, g.demo);
+  // Where the phone reports the pass added or deleted (lib/walletService.ts).
+  // Wallet only talks to https, so a pass made on localhost goes without.
+  const origin = new URL(doorLink).origin;
   return {
     formatVersion: 1,
     ...ids,
     // One pass per ticket. Saving it twice replaces it rather than adding a
     // second copy to the wallet.
-    serialNumber: `${g.demo ? 'demo-' : ''}${g.token}`,
+    serialNumber: serial,
+    ...(origin.startsWith('https://')
+      ? { webServiceURL: `${origin}/api/wallet`, authenticationToken: walletAuthToken(serial) }
+      : {}),
     organizationName: EVENT_NAME,
     description: `${EVENT_NAME} — ${ev.edition}`,
     logoText: EVENT_NAME,

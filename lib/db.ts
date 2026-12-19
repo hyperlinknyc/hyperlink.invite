@@ -315,6 +315,17 @@ const SCHEMA: Stmt[] = [
     pass_hash TEXT NOT NULL,
     changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  // Phones that have a ticket in Apple Wallet. Wallet reports a pass to the
+  // pass's web service when it is added and again when it is deleted
+  // (lib/walletService.ts), which is how the ticket card can say it's in.
+  // Goes with its code: a purge takes these rows along.
+  `CREATE TABLE IF NOT EXISTS wallet_passes (
+    door_token TEXT NOT NULL REFERENCES codes (door_token) ON DELETE CASCADE ON UPDATE CASCADE,
+    device_id TEXT NOT NULL,
+    push_token TEXT NOT NULL DEFAULT '',
+    added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (door_token, device_id)
+  )`,
 
   // ── expiry ─────────────────────────────────────────────────────────────
   // A code nobody passes on is worth less than one back in the inviter's hands:

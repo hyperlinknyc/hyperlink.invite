@@ -710,6 +710,24 @@ a.ticket-btn.wallet {
   border-color: var(--chain);
   box-shadow: 0 0 18px color-mix(in srgb, var(--chain) 40%, transparent);
 }
+/* In Apple Wallet: the button turns into the confirmation, an outline with a
+   tick. It flashes filled once when the phone's report comes in. */
+a.ticket-btn.wallet.added {
+  color: var(--chain);
+  background: transparent;
+  box-shadow: none;
+}
+a.ticket-btn.wallet.added.just {
+  animation: wallet-added 700ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes wallet-added {
+  0% { transform: scale(0.94); color: #08090b; background: var(--chain); }
+  45% { transform: scale(1.04); color: #08090b; background: var(--chain); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  a.ticket-btn.wallet.added.just { animation: none; }
+}
 .ticket-wallets .ticket-note {
   margin-top: 0.2em;
 }
