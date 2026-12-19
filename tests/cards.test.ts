@@ -11,7 +11,12 @@
 //     the agenda names both. And the spots-left count, with the capacity
 //     beside it, is said only once it is low (SHOW LEFT in /admin): the
 //     fixture guest — number 7 of 40, 33 behind them — keeps their number
-//     but not the rest of the line. Everything else is checked
+//     but not the rest of the line. Since then, too: following on Instagram
+//     is a suggestion, not a requirement, and the handle is asked on the
+//     last card under it, not on the contact card — so the contact step is
+//     LEAVE AN EMAIL again, the follow step says (SUGGESTED), and where the
+//     card form asks for the address (embedded sales) there is no contact
+//     step at all and the steps after it move up one. Everything else is checked
 //     against tests/fixtures/copy-before.json, taken from the builders as
 //     they stood before the split.
 //  2. A card fits a phone. Cards are counted in rows at a 360px screen's
@@ -53,8 +58,24 @@ const ADDRESS_SWAPS: [string, string][] = [
   ['ONLY BY PEOPLE WE APPROVED', 'APPROVED TICKETHOLDERS ONLY.'],
 ];
 
-/** The contact step's agenda line, before → after: it asks for the handle too. */
-const EMAIL_STEP: [string, string] = ['LEAVE AN EMAIL', 'LEAVE YOUR EMAIL + INSTAGRAM'];
+/** The ticket card, where the card form now asks for the address first. */
+const FORM_LINE: [string, string] = ['CARD DETAILS BELOW.', 'EMAIL AND CARD DETAILS BELOW.'];
+
+/** The agenda, as agreed since: the follow is a suggestion, and where the card
+ *  form asks for the address the contact step goes and the rest move up. */
+function agenda(lines: string[], emailInForm: boolean): string[] {
+  const step = /^(\s+)(\d+)(\s+)/;
+  let out = lines.map((t) => (step.test(t) && t.endsWith('FOLLOW US ON INSTAGRAM') ? `${t} (SUGGESTED)` : t));
+  if (!emailInForm) return out;
+  const at = out.findIndex((t) => step.test(t) && t.endsWith('LEAVE AN EMAIL'));
+  if (at < 0) return out;
+  out.splice(at, 1);
+  for (let j = at; j < out.length && step.test(out[j]); j++) {
+    out[j] = out[j].replace(step, (_, a, n, b) => `${a}${Number(n) - 1}${b}`);
+  }
+  out = out.map((t) => t.replace(/^(\d+) STEPS —/, (_, n) => `${Number(n) - 1} STEPS —`));
+  return out;
+}
 
 /** The guest-number line, before → after, for the fixture's 33 left of 40:
  *  over the default SHOW LEFT of 25, so the count behind them goes, and the
@@ -62,12 +83,13 @@ const EMAIL_STEP: [string, string] = ['LEAVE AN EMAIL', 'LEAVE YOUR EMAIL + INST
 const QUIET_SEAT = /^(GUEST \d+) OF \d+ — \d+ SPOTS REMAIN BEHIND YOU$/;
 
 /** The old copy with exactly the agreed changes applied. */
-function agreed(old: string[], tickets: boolean): string[] {
+function agreed(old: string[], tickets: boolean, emailInForm = false): string[] {
   const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS]);
-  const out = words(old)
+  const kept = words(old)
     .filter((t) => !gone.has(t))
     .map((t) => t.replace(QUIET_SEAT, '$1'))
-    .map((t) => (t.endsWith(EMAIL_STEP[0]) ? t.slice(0, -EMAIL_STEP[0].length) + EMAIL_STEP[1] : t))
+    .map((t) => (t === FORM_LINE[0] ? FORM_LINE[1] : t));
+  const out = agenda(kept, emailInForm)
     .map((t) => {
       if (!tickets) return t;
       const swap = ADDRESS_SWAPS.find(([from]) => from === t);
@@ -81,18 +103,42 @@ function agreed(old: string[], tickets: boolean): string[] {
   return out;
 }
 
-/** Agreed since: the goodbye moved from the colour card to the end of the
- *  Instagram card, and both cards say a step is left, because guests read
- *  SEE YOU IN THE DARK as the end and closed the page before Instagram. */
-function lastStep(old: string[]): string[] {
-  const out = old.filter((t) => t !== 'SEE YOU IN THE DARK.');
+/** The last card as agreed now: the follow is suggested, says what it is
+ *  for, says the address reaches them at their link either way, and asks for
+ *  the handle under it. The goodbye follows once the handle is in or skipped. */
+const FOLLOW_CARD = [
+  'SUGGESTED: FOLLOW US ON INSTAGRAM',
+  '>> OPEN INSTAGRAM <<',
+  'THE HYPERLINK INSTAGRAM IS PRIVATE.',
+  "THE DJ REVEAL AND THE NIGHT'S PHOTOS",
+  'GO UP THERE FIRST.',
+  'THE ADDRESS DROPS 48 HOURS BEFORE —',
+  'ON THE STORY AND AT YOUR INVITE LINK.',
+  "YOUR HANDLE, SO WE KNOW IT'S YOU",
+  'WHEN YOUR REQUEST COMES IN.',
+];
+
+/** Agreed since: the goodbye moved off the colour card, and the colour card
+ *  says a step is left, because guests read SEE YOU IN THE DARK as the end and
+ *  closed the page before Instagram. The Instagram card itself is FOLLOW_CARD. */
+function lastStep(old: string[], key: string): string[] {
+  // The old Instagram card: its instruction, its link and its note.
+  // (With tickets on, its note had the ticketholder wording swapped in.)
+  const oldCard = new Set([
+    'TAP THE GREEN LINK TO FOLLOW',
+    '>> OPEN INSTAGRAM <<',
+    ...words(before[`ig.${key}`]),
+    ...ADDRESS_SWAPS.slice(1).map(([, to]) => to),
+  ]);
+  const tap = old.indexOf('TAP THE GREEN LINK TO FOLLOW');
+  const out = old.filter((t, i) => t !== 'SEE YOU IN THE DARK.' && (i === tap || !oldCard.has(t)));
   const label = out.findIndex((t) => t.startsWith('// ') && t.endsWith(' CHAIN'));
   if (label >= 0) out.splice(label + 1, 0, 'ONE LAST STEP ›');
-  const tap = out.indexOf('TAP THE GREEN LINK TO FOLLOW');
-  if (tap >= 0) out[tap] = 'LAST STEP: TAP THE GREEN LINK';
+  const at = out.indexOf('TAP THE GREEN LINK TO FOLLOW');
+  if (at >= 0) out.splice(at, 1, ...FOLLOW_CARD);
   const cal = out.indexOf('>> ADD TO CALENDAR <<');
   if (cal >= 0) out.splice(cal, 0, 'SAVE THE DATE: TAP THE GREEN LINK');
-  return [...out, 'SEE YOU IN THE DARK.'];
+  return out;
 }
 
 for (const [key, s] of Object.entries(SETTINGS)) {
@@ -111,7 +157,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
             ...C.rules34Lines(),
             ...C.acceptLines(),
           ];
-          assert.deepEqual(words(text(now)), agreed(old, tickets));
+          assert.deepEqual(words(text(now)), agreed(old, tickets, C.emailAtCheckout(s)));
         }
       }
     }
@@ -129,9 +175,13 @@ for (const [key, s] of Object.entries(SETTINGS)) {
   test(`ticket and Instagram copy tell one story (${key})`, () => {
     // The ticket card only ever shows with tickets on.
     assert.deepEqual(words(text(C.ticketLines(s))), agreed(before[`ticket.${key}`], true));
-    assert.deepEqual(words(text(C.instagramNote(s))), agreed(before[`ig.${key}`], tickets));
+    // The follow is a suggestion: nothing on the card says it is required,
+    // and the address is said to reach them at their link as well.
+    const note = text(C.instagramNote(s)).join(' ');
+    assert.doesNotMatch(note, /MANDATORY|REQUIRED|YOU WILL NOT KNOW/);
+    assert.match(note, /AT YOUR INVITE LINK/);
     if (tickets) {
-      const all = [...text(C.ticketLines(s)), ...text(C.instagramNote(s))].join(' ');
+      const all = [...text(C.ticketLines(s)), note].join(' ');
       assert.match(all, /TICKETHOLDERS/);
       assert.doesNotMatch(all, /PEOPLE WE APPROVED/);
     }
@@ -143,7 +193,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
       ...C.signOff(CHAIN, false),
       ...C.instagramLines(s),
     ];
-    assert.deepEqual(words(text(cards)), lastStep(agreed(before[`after.${key}`], tickets)));
+    assert.deepEqual(words(text(cards)), lastStep(agreed(before[`after.${key}`], tickets), key));
 
     // Paid: the confirmation moved up onto the ticket card, so the same
     // lines arrive in a different order.
@@ -153,7 +203,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
     ];
     assert.deepEqual(
       [...words(text(paid))].sort(),
-      [...lastStep(agreed(before[`after.${key}.paid`], tickets))].sort()
+      [...lastStep(agreed(before[`after.${key}.paid`], tickets), key)].sort()
     );
   });
 
@@ -168,7 +218,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
       ];
       assert.deepEqual(
         words(text(cards)),
-        lastStep(agreed(before[`final.${key}${restored ? '.restored' : ''}`], tickets))
+        lastStep(agreed(before[`final.${key}${restored ? '.restored' : ''}`], tickets), key)
       );
     }
   });
@@ -285,10 +335,11 @@ const CARDS: [string, Line[], number][] = [
   // is above it, so the colour still reads with the card scrolled.
   ['ticket', C.ticketCardLines(TICKET, { name: 'Alexandria Rivera', chain: CHAIN }), BUDGET + 6],
   ['ticket, on its own', C.ticketCardLines(TICKET, { name: 'Sam', chain: CHAIN }, 'alone'), BUDGET + 4],
-  // Known: one over. The goodbye closes this card now, so it is not
-  // mistaken for the end one card early.
-  ['instagram', C.instagramLines(s), BUDGET + 1],
-  ['instagram, no mail', C.instagramLines(SETTINGS.ticketsNomail), BUDGET + 2],
+  // Known: one over, with its input line and SKIP under the ask. The follow,
+  // what it is for and the handle are agreed as one card.
+  ['instagram', [...C.instagramLines(s), L('INSTAGRAM > @'), L('NOT ON INSTAGRAM? SKIP')], BUDGET + 1],
+  ['instagram, handle in', C.instagramLines(s, { handle: 'sam.rivera' }), BUDGET + 1],
+  ['instagram, skipped', C.handleSkippedLines(s), BUDGET],
   ['address, open', C.addressLines({ state: 'open', address: '123 MAIN ST\nBROOKLYN' }), BUDGET],
   ['full', C.FULL_LINES, BUDGET],
   ['dead', [...C.DEAD_LINES, ...C.accessPrompt(s)], BUDGET - 1],
@@ -332,11 +383,25 @@ test('the step plan is unchanged by the cards', () => {
   assert.equal(C.stepNumber('follow', false, true), 6);
 });
 
+test('where the card form asks for the address, there is no contact step', () => {
+  const plan = C.stepPlan(false, true, true);
+  assert.equal(plan.length, 5);
+  assert.ok(!plan.some((st) => st.key === 'email'));
+  assert.equal(C.stepNumber('email', false, true, true), 0);
+  assert.equal(C.stepNumber('ticket', false, true, true), 4);
+  assert.equal(C.stepNumber('follow', false, true, true), 5);
+  // Only an embedded sale has a form here to carry it.
+  assert.equal(C.emailAtCheckout(SETTINGS.embedded), true);
+  assert.equal(C.emailAtCheckout(SETTINGS.link), false);
+  assert.equal(C.emailAtCheckout(SETTINGS.off), false);
+  // And the plan card says so.
+  const t = text(C.planLines(12, 40, SETTINGS.embedded));
+  assert.ok(!t.some((l) => l.includes('EMAIL')));
+  assert.ok(t.includes('5 STEPS — ABOUT TWO MINUTES'));
+});
+
 test('a card has no blank edges', () => {
-  assert.deepEqual(text(C.trimBlank(C.emailPrompt(SETTINGS.off))), [
-    'THIS IS HOW YOU GET BACK IN.',
-    'THEN YOUR INSTAGRAM HANDLE.',
-  ]);
+  assert.deepEqual(text(C.trimBlank(C.emailPrompt(SETTINGS.off))), ['THIS IS HOW YOU GET BACK IN.']);
 });
 
 // ── buttons, not swipes ──────────────────────────────────────────────
@@ -353,6 +418,7 @@ test('every decision is a button you can see', () => {
     'email-confirm': 'cta',
     'email-retype': 'btn2',
   });
+  assert.deepEqual(acts(C.handleConfirmLines()), { 'ig-confirm': 'cta', 'ig-retype': 'btn2' });
   // Nothing is left styled as the swipe's quiet fallback.
   const all = [
     ...C.acceptLines(),
@@ -374,12 +440,33 @@ test('the contact card reads both answers back, or only the one asked', () => {
   assert.ok(igOnly.includes('  INSTAGRAM  @SAM.R'));
 });
 
-test('the contact card says the handle is coming, and why it is asked', () => {
+test('the contact card asks for the address alone; the handle is on the last card', () => {
   for (const s of Object.values(SETTINGS)) {
-    assert.ok(text(C.emailPrompt(s)).includes('THEN YOUR INSTAGRAM HANDLE.'));
+    assert.doesNotMatch(text(C.emailPrompt(s)).join(' '), /INSTAGRAM|HANDLE/);
   }
-  assert.match(text(C.INSTAGRAM_ASK).join(' '), /PRIVATE ACCOUNT — THIS LETS YOU IN\./);
-  assert.equal(C.stepPlan(false, false)[2].label, 'LEAVE YOUR EMAIL + INSTAGRAM');
+  assert.equal(C.stepPlan(false, false)[2].label, 'LEAVE AN EMAIL');
+  // The ask is the last thing on the follow card, so it can give way to
+  // the goodbye once the handle is in.
+  const card = text(C.instagramLines(s));
+  assert.deepEqual(card.slice(-C.HANDLE_ASK.length), text(C.HANDLE_ASK));
+  assert.ok(!card.includes('SEE YOU IN THE DARK.'), 'the goodbye waits for the handle');
+});
+
+test('a handle already in is said back, with the goodbye, and not asked again', () => {
+  const t = text(C.instagramLines(s, { handle: 'sam.r' }));
+  assert.ok(t.includes('@SAM.R IS ON OUR LIST.'));
+  assert.equal(t[t.length - 1], 'SEE YOU IN THE DARK.');
+  assert.ok(!t.some((l) => l.includes("YOUR HANDLE, SO WE KNOW")));
+  // Known to the node but not to this device: said without naming it.
+  assert.ok(text(C.instagramLines(s, { onFile: true })).includes('YOUR HANDLE IS ON OUR LIST.'));
+});
+
+test('skipping says where the address reaches them, and goodbye', () => {
+  const t = text(C.handleSkippedLines(s));
+  assert.ok(t.includes('HOW THE ADDRESS REACHES YOU.'));
+  assert.equal(t[t.length - 1], 'SEE YOU IN THE DARK.');
+  // No calendar link of its own: the Done card before it carried it.
+  assert.ok(!C.handleSkippedLines(s).flatMap((l) => l.spans).some((sp) => sp.href));
 });
 
 // ── the calendar carries the code ────────────────────────────────────
@@ -440,18 +527,11 @@ test('a paid tiered ticket says which tier', () => {
 for (const [name, lines, allowed] of [
   ['ticket, tiered', C.ticketLines(tiered), BUDGET],
   ['ticket, tiered, own code', C.unpaidTicketLines(tiered), BUDGET],
-  ['instagram, on return', [...C.resumeInstagramLead('Rivera Sam'), ...C.INSTAGRAM_ASK, ...C.NO_INSTAGRAM_OFFER], BUDGET - 2],
-  // The input line sits under the offer.
-  ['contact, asking the handle', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, ...C.NO_INSTAGRAM_OFFER], BUDGET - 1],
-  ['contact, confirming no instagram', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test', noInstagram: true })], BUDGET],
-  // Known: one over with a ticket and a calendar both on. The ticket line
-  // keeps the address promise true, and the calendar line says where the
-  // link is; neither can go.
-  ['no instagram', C.noInstagramLines(s), BUDGET + 1],
-  ['no instagram, no ticket', C.noInstagramLines(SETTINGS.off), BUDGET],
   ['no instagram, last card', C.noInstagramClosingLines(s, 'ABC123'), BUDGET],
   ['no instagram, last card, no calendar', C.noInstagramClosingLines({ ...s, hasCalendar: false }), BUDGET],
-  ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.INSTAGRAM_ASK, L('> @sam'), ...C.contactConfirmLines({ email: 'sam@x.test', instagram: 'sam' })], BUDGET + 4],
+  ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test' })], BUDGET],
+  // Known: over while the typed handle is read back; it goes again at once.
+  ['instagram, confirming', [...C.instagramLines(s), L('> @sam'), ...C.handleConfirmLines()], BUDGET + 2],
   ['ticket, paid, tiered', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'HONOR SYSTEM — NEEDS BASED', price: 500 } }), BUDGET],
   // Everything at once: the top tier, a camera and the extra invitation.
   ['ticket, paid, everything', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'PAY IT FORWARD', price: 3500 }, camera: 1500, extraInvites: 1 }), BUDGET],
@@ -465,47 +545,6 @@ for (const [name, lines, allowed] of [
 }
 
 // ── no instagram ─────────────────────────────────────────────────────
-
-test('the way past the handle prompt is quiet: grey, unbracketed, no "Instagram"', () => {
-  assert.deepEqual(acts(C.NO_INSTAGRAM_OFFER), { 'no-instagram': 'quiet' });
-  assert.deepEqual(words(text(C.NO_INSTAGRAM_OFFER)), ['NO ACCOUNT?']);
-  // The ask itself offers no way out: the offer prints under it only after
-  // the prompt has sat empty (app/page.tsx), and goes with the echo.
-  assert.deepEqual(acts(C.INSTAGRAM_ASK), {});
-});
-
-test('the handle is sold before it is asked for', () => {
-  const t = words(text(C.INSTAGRAM_ASK)).join(' ');
-  assert.match(t, /THE DJ AND THE ADDRESS DROP ON OUR/);
-  assert.match(t, /PRIVATE ACCOUNT/);
-});
-
-test('the no-account card asks for confirmation and lights only ADD MY HANDLE', () => {
-  const ls = C.noInstagramLines(s);
-  const t = text(ls);
-  assert.deepEqual(t.slice(0, 2), ['ARE YOU SURE YOU WANT TO', 'OPT OUT OF INSTAGRAM?']);
-  assert.ok(t.includes("THE DJ REVEAL AND THE NIGHT'S PHOTOS"));
-  assert.ok(t.includes('ARE ONLY POSTED ON INSTAGRAM.'));
-  // One lit button, and it is the handle. Going without is a quiet link.
-  assert.deepEqual(acts(ls), { 'no-ig-back': 'cta', 'no-ig-confirm': 'quiet' });
-  const at = (a: string) => ls.findIndex((l) => l.spans.some((sp) => sp.act === a));
-  assert.ok(at('no-ig-back') < at('no-ig-confirm'), 'the handle comes first');
-  // No other way to have an account is offered, and making one is never suggested.
-  assert.ok(!t.some((l) => /ANY ACCOUNT|PRIVATE ONE|MAIN ONE|TAKES A|MAKE|CREATE|SIGN UP/.test(l)), 'no out, no nudge');
-  for (const line of t) assert.ok(line.length <= 38, line);
-});
-
-test('going without is said as something they do, with the link and the ticket where they apply', () => {
-  const free = text(C.noInstagramLines(SETTINGS.off));
-  assert.ok(free.includes('WITHOUT ONE, OPEN YOUR INVITE LINK'));
-  assert.ok(free.includes('48 HOURS BEFORE TO SEE THE ADDRESS.'));
-  assert.ok(free.includes('THE LINK IS IN THE CALENDAR INVITE.'));
-  assert.ok(!free.some((l) => l.includes('TICKET')));
-  // The address waits for the ticket on a ticketed night.
-  assert.ok(text(C.noInstagramLines(SETTINGS.embedded)).includes('ONCE YOUR TICKET IS PAID.'));
-  // No calendar, no claim that the link is in one.
-  assert.ok(!text(C.noInstagramLines({ ...SETTINGS.off, hasCalendar: false })).some((l) => l.includes('CALENDAR')));
-});
 
 test('their last card names only the places their link really is', () => {
   const both = text(C.noInstagramClosingLines(SETTINGS.off));

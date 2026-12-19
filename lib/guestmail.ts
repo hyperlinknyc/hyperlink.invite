@@ -80,9 +80,11 @@ export function acceptanceMail(opts: {
     'KEEP IT. YOUR CODE ONLY OPENS ONCE.',
     '',
     'THE ADDRESS DROPS 48 HOURS BEFORE,',
+    // At this link for everyone: following is a suggestion now, so the story
+    // is named as a second place, never the only one.
     ...(opts.noInstagram
       ? ['AT THIS LINK. OPEN IT THEN.']
-      : ['ON THE STORY FIRST.']),
+      : ['AT THIS LINK AND ON OUR STORY.']),
   ];
   if (opts.ticketUnpaid) {
     lines.push('', 'YOUR SPOT IS NOT HELD UNTIL THE', 'TICKET IS PAID FOR.');

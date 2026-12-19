@@ -133,87 +133,115 @@ function ProgressStrip({ step, total }: Progress) {
   );
 }
 
+/**
+ * How a card's lines reach the screen. There is no typing any more: the card
+ * glows in whole, and its paragraphs settle one after another, a beat apart.
+ * Character-by-character typing turned fifteen cards into a lot of waiting,
+ * and a whole card at once with nothing to soften it read as a slide deck.
+ * A soft glow, no movement, is the middle: it still feels lit from behind,
+ * like the screen it is, and it is never fast or swimmy.
+ */
+/** Between one paragraph's glow and the next. */
+const PARA_STEP_MS = 90;
+/** Paragraphs after this many come in with the last one, so a long card is
+ *  never still arriving while the guest is reading it. */
+const PARA_STEPS_MAX = 5;
+/** How long after the last paragraph starts the card counts as up: the
+ *  CONTINUE button and the input line wait this long, so they arrive with
+ *  the copy rather than ahead of it. */
+const SETTLE_MS = 260;
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 export function useTypewriter() {
   const [done, setDoneState] = useState<Line[]>([]);
-  const [current, setCurrent] = useState<{ line: Line; n: number } | null>(null);
   const [busy, setBusy] = useState(false);
   /** Bumped by clear(). The Screen keys the card on it, so a new card is a
-   *  fresh mount — its fade-in plays, and nothing (a logo mid-animation
+   *  fresh mount — its glow plays, and nothing (a logo mid-animation
    *  included) carries over from the card before. */
   const [cardId, setCardId] = useState(0);
   const skipRef = useRef(false);
-  /** Which card a typing loop belongs to. A loop whose card has been cleared
-   *  stops where it is rather than typing onto the next one. */
+  /** Which card a reveal belongs to. One whose card has been cleared stops
+   *  where it is rather than landing on the next one. */
   const genRef = useRef(0);
   /** `done` as of the last update, readable outside a render. */
   const doneRef = useRef<Line[]>([]);
+  /** Keys for revealed lines; see Line.uid. */
+  const uidRef = useRef(0);
 
   const setDone = useCallback((next: (d: Line[]) => Line[]) => {
     doneRef.current = next(doneRef.current);
     setDoneState(doneRef.current);
   }, []);
 
-  const sleep = (ms: number) =>
-    new Promise<void>((r) => setTimeout(r, ms));
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
   /**
-   * Pacing. Characters land quickly — the reveal should feel like a machine
-   * printing, not like waiting on someone to type. The rhythm comes instead
-   * from a real beat at each blank line, which gives the eye somewhere to
-   * rest and lets a paragraph be read before the next one starts.
+   * Bring lines onto the card. Everything up to a `wait` lands at once, each
+   * paragraph a beat after the one before; a `wait` (the mark settling on the
+   * chain's colour) holds the rest back until it resolves, and they glow in
+   * after it. Resolves once the lines have settled, or as soon as the card
+   * has been cleared. A tap (skip) ends the settle early, never a wait.
+   *
+   * Still called typeLines: every step in the flow says what to show through
+   * it, and none of them cares how it arrives.
    */
-  const CHAR_MS = 5; // base per character
-  const CHAR_JITTER_MS = 7; // keeps it from sounding mechanical
-  const LINE_PAUSE_MS = 22; // between lines inside a paragraph
-  const PARA_PAUSE_MS = 480; // at a blank line: one paragraph, one breath
-
-  /** Append lines with a typewriter reveal. Resolves when finished, or as
-   *  soon as the card it was typing onto has been cleared. */
   const typeLines = useCallback(async (lines: Line[]) => {
     const gen = genRef.current;
     const stale = () => genRef.current !== gen;
     setBusy(true);
     skipRef.current = false;
+    let batch: Line[] = [];
+    let para = 0;
+    let last = 0;
+    const flush = () => {
+      if (!batch.length) return;
+      const out = batch;
+      batch = [];
+      setDone((d) => [...d, ...out]);
+    };
     for (const line of lines) {
       if (stale()) return;
       if (line.wait) {
+        flush();
         await line.wait;
+        if (stale()) return;
+        // What follows the wait is its own moment: it starts from the top.
+        para = 0;
         continue;
       }
-      const total = line.spans.reduce((a, s) => a + s.t.length, 0);
-      if (total > 0 && !skipRef.current) {
-        for (let n = 1; n <= total; n++) {
-          if (skipRef.current || stale()) break;
-          setCurrent({ line, n });
-          await sleep(CHAR_MS + Math.random() * CHAR_JITTER_MS);
-        }
-      }
-      if (stale()) return;
-      setCurrent(null);
-      setDone((d) => [...d, line]);
-      if (!skipRef.current) {
-        // A blank line is a paragraph break; hold there, not on every line.
-        await sleep(total === 0 ? PARA_PAUSE_MS : LINE_PAUSE_MS);
-      }
+      const blank = !line.logo && !line.ticket && line.spans.every((sp) => sp.t === '');
+      // The mark and the ticket bring their own entrance; text glows in.
+      const enter = line.logo || line.ticket ? undefined : Math.min(para, PARA_STEPS_MAX) * PARA_STEP_MS;
+      if (enter !== undefined) last = Math.max(last, enter);
+      batch.push({ ...line, enter, uid: ++uidRef.current });
+      if (blank) para++;
+    }
+    flush();
+    if (!skipRef.current && !prefersReducedMotion()) {
+      const until = Date.now() + last + SETTLE_MS;
+      while (Date.now() < until && !skipRef.current && !stale()) await sleep(30);
     }
     if (!stale()) setBusy(false);
   }, [setDone]);
 
   /** Append lines instantly (no animation). */
   const print = useCallback(
-    (lines: Line[]) => setDone((d) => [...d, ...lines]),
+    (lines: Line[]) =>
+      setDone((d) => [...d, ...lines.map((l) => ({ ...l, enter: undefined, uid: ++uidRef.current }))]),
     [setDone]
   );
-  /** Fast-forward the current batch (tap-to-skip). */
+  /** Cut the settle short (tap-to-skip). */
   const skip = useCallback(() => {
     skipRef.current = true;
   }, []);
-  /** Empty the screen for the next card, stopping anything still typing. */
+  /** Empty the screen for the next card, stopping anything still arriving. */
   const clear = useCallback(() => {
     genRef.current++;
     skipRef.current = false;
     setDone(() => []);
-    setCurrent(null);
     setBusy(false);
     setCardId((c) => c + 1);
   }, [setDone]);
@@ -225,7 +253,7 @@ export function useTypewriter() {
   /** How many lines the card holds right now. */
   const count = useCallback(() => doneRef.current.length, []);
 
-  return { done, current, busy, cardId, typeLines, print, skip, clear, truncate, count };
+  return { done, busy, cardId, typeLines, print, skip, clear, truncate, count };
 }
 
 function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
@@ -264,29 +292,27 @@ function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
 
 function LineView({
   line,
-  upto,
   cursor,
   onAct,
 }: {
   line: Line;
-  upto?: number;
   cursor?: boolean;
   onAct?: (act: string) => void;
 }) {
-  const spans: React.ReactNode[] = [];
-  let left = upto ?? Infinity;
-  for (let i = 0; i < line.spans.length && left > 0; i++) {
-    const s = line.spans[i];
-    const t = s.t.slice(0, left);
-    left -= t.length;
-    spans.push(<SpanView key={i} s={{ ...s, t }} onAct={onAct} />);
-  }
+  // Revealed lines glow in, a paragraph at a time (see useTypewriter); the
+  // delay rides in a custom property so the CSS keeps the whole animation.
+  const glow = line.enter !== undefined;
+  const style: React.CSSProperties & { '--enter'?: string } = {};
+  if (line.color) style.color = line.color;
+  if (glow) style['--enter'] = `${line.enter}ms`;
   return (
     <div
-      className={`line ${line.cls ?? ''}`}
-      style={line.color ? { color: line.color } : undefined}
+      className={`line ${line.cls ?? ''}${glow ? ' in' : ''}`}
+      style={line.color || glow ? style : undefined}
     >
-      {spans}
+      {line.spans.map((s, i) => (
+        <SpanView key={i} s={s} onAct={onAct} />
+      ))}
       {cursor && <span className="cursor" />}
     </div>
   );
@@ -490,7 +516,6 @@ function NavButton({
 
 export function Screen({
   done,
-  current,
   cardId,
   inputLine,
   hint,
@@ -512,7 +537,6 @@ export function Screen({
   banner,
 }: {
   done: Line[];
-  current: { line: Line; n: number } | null;
   /** Changes once per card. Keys the card, so each one mounts fresh. */
   cardId: number;
   /** When non-null, render an input line: prompt + typed value + cursor. */
@@ -688,12 +712,13 @@ export function Screen({
         {cardId > 0 && (
           <div className="deck">
             <div key={cardId} className={`card arrive-${arrive}${exitCls}`}>
-              {done.map((line, i) =>
-                line.ticket ? (
-                  <TicketBlock key={i} t={line.ticket} />
+              {done.map((line, i) => {
+                const key = line.uid ?? `i${i}`;
+                return line.ticket ? (
+                  <TicketBlock key={key} t={line.ticket} />
                 ) : line.logo ? (
                   <Logo
-                    key={i}
+                    key={key}
                     chain={line.chain}
                     animate={line.animate}
                     hold={line.hold}
@@ -701,14 +726,9 @@ export function Screen({
                     onSettled={line.onSettled}
                   />
                 ) : (
-                  <LineView key={i} line={line} onAct={onAct} />
-                )
-              )}
-              {/* Its buttons answer too: one that is half typed already looks
-                  tappable, and the page holds the tap until its step is up. */}
-              {current && (
-                <LineView line={current.line} upto={current.n} cursor onAct={onAct} />
-              )}
+                  <LineView key={key} line={line} onAct={onAct} />
+                );
+              })}
               {inputLine && (
                 <div className="line live">
                   <span>{inputLine.prompt}</span>

@@ -136,7 +136,9 @@ const MAIL = {
 };
 
 test('the acceptance mail points a guest with no Instagram at the link, not the story', () => {
-  assert.match(acceptanceMail(MAIL).text, /ON THE STORY FIRST\./);
+  // At their link for everyone; the story is a second place, now the follow
+  // is a suggestion.
+  assert.match(acceptanceMail(MAIL).text, /AT THIS LINK AND ON OUR STORY\./);
   const theirs = acceptanceMail({ ...MAIL, noInstagram: true }).text;
   assert.doesNotMatch(theirs, /STORY/);
   assert.match(theirs, /AT THIS LINK\. OPEN IT THEN\./);

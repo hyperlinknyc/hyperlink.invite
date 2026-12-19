@@ -45,6 +45,14 @@ export type Line = {
   /** Not a line: hold here until this resolves. Tapping does not cut it short
    *  — it is the logo's moment, and the label must not land before it ends. */
   wait?: Promise<void>;
+  /** Set by the reveal, never by the copy: ms after the card lands that this
+   *  line glows in. Lines printed outright (a card already read) have none
+   *  and simply appear. */
+  enter?: number;
+  /** Set by the reveal: a key of its own, so a line that takes the place of
+   *  another (a second error where the first was) mounts fresh and glows in
+   *  too, instead of quietly changing its words. */
+  uid?: number;
 };
 
 export const L = (t: string, cls?: string): Line => ({ spans: [{ t }], cls });

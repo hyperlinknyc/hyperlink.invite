@@ -7,6 +7,7 @@ import { BONUS_META, CAMERA_META, bonusInvitesOf, priceOf, splitCharge, ticketMo
 import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
+import { inBackground, welcomeOnPaid } from '@/lib/welcome';
 
 export const dynamic = 'force-dynamic';
 
@@ -124,7 +125,9 @@ export async function POST(req: Request) {
     const existing = await s.paymentIntents.retrieve(node.intentId).catch(() => null);
     if (existing && existing.status === 'succeeded') {
       const paid = splitCharge(existing.amount, existing.metadata);
-      await markTicketPaid(code, existing.id, paid.ticket, paid.camera, bonusInvitesOf(existing.metadata));
+      const first = await markTicketPaid(code, existing.id, paid.ticket, paid.camera, bonusInvitesOf(existing.metadata));
+      const origin = new URL(req.url).origin;
+      if (first) inBackground(() => welcomeOnPaid(code, origin));
       return NextResponse.json({ result: 'paid' });
     }
     if (existing && existing.client_secret && UPDATABLE.has(existing.status)) {
