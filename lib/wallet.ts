@@ -25,6 +25,15 @@ import { passSerial, walletAuthToken } from './walletService';
 
 const EVENT_NAME = 'HYPERLINK';
 
+export const TAGLINE = 'EVERY LINK LEADS TO ANOTHER';
+
+/**
+ * Whether an Apple pass carries TAGLINE, as a row of its own under DATE ·
+ * TIME · WHERE. Demo passes first, to see how Wallet lays it out on a real
+ * phone; to give it to everyone, return true.
+ */
+export const passHasTagline = (g: DoorGuest) => g.demo;
+
 /** What a pass needs from the settings. */
 export type PassEvent = {
   edition: string;
@@ -162,6 +171,10 @@ export function applePassJson(
         { key: 'date', label: 'DATE', value: ev.eventDate },
         { key: 'time', label: 'TIME', value: ev.eventTime },
         { key: 'hood', label: 'WHERE', value: ev.hood },
+        // Wallet's second row (row 1): centred, no label, the size of the date.
+        ...(passHasTagline(g)
+          ? [{ key: 'tagline', value: TAGLINE, row: 1, textAlignment: 'PKTextAlignmentCenter' }]
+          : []),
       ],
       backFields: [
         {

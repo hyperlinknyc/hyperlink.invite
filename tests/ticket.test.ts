@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash, createVerify, generateKeyPairSync } from 'node:crypto';
 import forge from 'node-forge';
 import jsQR from 'jsqr';
-import * as React from 'react';
 
 import { qrShape, qrSvg, QUIET } from '../lib/qr';
 import { doorUrl, ticketRef, tokenFromRef, type DoorGuest } from '../lib/door';
@@ -24,14 +23,10 @@ import { GET as googleRoute } from '../app/api/pass/google/route';
 import { GET as statusRoute } from '../app/api/pass/status/route';
 import { DELETE as walletDelete, GET as walletGet, POST as walletPost } from '../app/api/wallet/v1/[...path]/route';
 import { inAppleWallet, passSerial, walletAuthToken } from '../lib/walletService';
-import { applePassStrip } from '../lib/passArt';
-import { passHasStrip } from '../lib/applePassFile';
 import { reset, guest } from './helpers';
 import { q } from '../lib/db';
 
 process.env.SESSION_SECRET ??= 'test-secret';
-// tsx compiles the artwork's JSX to React.createElement; Next does this itself.
-(globalThis as { React?: typeof React }).React = React;
 
 const GUEST: DoorGuest = {
   token: '0123456789abcdef',
@@ -157,17 +152,17 @@ function unzip(buf: Buffer): Map<string, Buffer> {
   return out;
 }
 
-test('the chain artwork behind the name comes in Apple\u2019s three strip sizes, on demo passes first', async () => {
-  const strip = await applePassStrip('#bb9af4');
-  const size = (png: Buffer) => [png.readUInt32BE(16), png.readUInt32BE(20)];
-  assert.deepEqual(Object.keys(strip).sort(), ['strip.png', 'strip@2x.png', 'strip@3x.png']);
-  assert.deepEqual(size(strip['strip.png']), [375, 98]);
-  assert.deepEqual(size(strip['strip@2x.png']), [750, 196]);
-  assert.deepEqual(size(strip['strip@3x.png']), [1125, 294]);
-  // Rendered once per colour.
-  assert.equal(await applePassStrip('#bb9af4'), strip);
-  assert.equal(passHasStrip({ ...GUEST, demo: true }), true);
-  assert.equal(passHasStrip(GUEST), false);
+test('demo passes carry the tagline, on a row of its own under DATE · TIME · WHERE', () => {
+  const ids = { passTypeIdentifier: 'p', teamIdentifier: 't' };
+  const aux = (j: any) => j.eventTicket.auxiliaryFields as any[];
+  const demo = applePassJson({ ...GUEST, demo: true }, EVENT, LINK, ids) as any;
+  assert.deepEqual(
+    aux(demo).find((f) => f.key === 'tagline'),
+    { key: 'tagline', value: 'EVERY LINK LEADS TO ANOTHER', row: 1, textAlignment: 'PKTextAlignmentCenter' }
+  );
+  // The date row stays as it was, first.
+  assert.deepEqual(aux(demo).filter((f) => f.row !== 1).map((f) => f.key), ['date', 'time', 'hood']);
+  assert.equal(aux(applePassJson(GUEST, EVENT, LINK, ids) as any).find((f) => f.key === 'tagline'), undefined);
 });
 
 test('a signed .pkpass: every file in the manifest, and a signature over it from the pass certificate', async () => {
@@ -192,6 +187,10 @@ test('a signed .pkpass: every file in the manifest, and a signature over it from
     assert.equal(pass.teamIdentifier, 'TEAM123456');
     assert.equal(pass.eventTicket.primaryFields[0].value, 'RYAN PARK');
     assert.equal(pass.barcodes[0].message, LINK);
+    // The tagline's second row gets through the builder's checks.
+    const demo = unzip(await buildApplePass({ ...GUEST, demo: true }, EVENT, LINK, { 'icon.png': icon }));
+    const tagline = JSON.parse(demo.get('pass.json')!.toString()).eventTicket.auxiliaryFields.find((f: any) => f.key === 'tagline');
+    assert.equal(tagline?.row, 1);
 
     const manifest = JSON.parse(files.get('manifest.json')!.toString());
     for (const [name, data] of files) {
