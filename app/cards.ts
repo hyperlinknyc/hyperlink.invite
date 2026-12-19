@@ -659,22 +659,14 @@ export function invitationLines(
  * count: the capacity is only ever said beside the spots left
  * (spotsLeftShown), on the card after this.
  *
- * It ends on the invite, the one way in either way, then the price where
- * there is a ticket to buy (as admin wrote it, or the sliding scale).
+ * It ends on the invite, the one way in either way. No price: the plan card
+ * straight after says the cover, and the ticket card shows the scale, so a
+ * price here would only be said three times.
  */
 export function pitchLines(s: Settings): Line[] {
-  const tiered = s.ticketMode !== 'link' && !!s.ticketTiers;
-  const cover = (s.cover ?? '').trim();
-  const price = tiered
-    ? 'PAY WHAT YOU CAN.'
-    : cover && cover.toUpperCase() !== 'NONE'
-      ? `COVER: ${cover.toUpperCase()}.`
-      : null;
   return [
     // A free night has no tickets to speak of, public or not.
-    L(s.tickets ? 'NO PUBLIC TICKETS. NO PLUS-ONES.' : 'NO OPEN DOOR. NO PLUS-ONES.'),
-    L('NO TALKING YOUR WAY IN.'),
-    BLANK,
+    ...(s.tickets ? [L('NO PUBLIC TICKETS.')] : []),
     L('EVERYONE INSIDE WAS CHOSEN BY'),
     L('SOMEONE ALREADY INSIDE, SO NOBODY'),
     L('THERE IS A STRANGER TO EVERYONE.'),
@@ -684,7 +676,6 @@ export function pitchLines(s: Settings): Line[] {
     L('THE ONLY CAMERAS ARE DISPOSABLES.'),
     BLANK,
     L('YOUR INVITE IS THE ONLY WAY IN.'),
-    ...(s.tickets && price ? [L(price, 'dim')] : []),
   ];
 }
 

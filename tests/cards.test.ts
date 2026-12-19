@@ -515,30 +515,22 @@ test('the Instagram link stays unlit until the handle is in', () => {
 test('the pitch says what the night is, and ends on the way in', () => {
   for (const [key, cfg] of Object.entries(SETTINGS)) {
     const t = text(C.pitchLines(cfg));
-    // What sets the night apart, then the way in: nothing on the music.
-    assert.equal(t[0], cfg.tickets ? 'NO PUBLIC TICKETS. NO PLUS-ONES.' : 'NO OPEN DOOR. NO PLUS-ONES.', key);
-    assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b/.test(l)), key);
     const last = t.filter(Boolean);
-    assert.ok(t.includes('YOUR INVITE IS THE ONLY WAY IN.'), key);
-    if (cfg.tickets) {
-      assert.equal(last[last.length - 1], 'COVER: $20.', key);
-    } else {
-      assert.equal(last[last.length - 1], 'YOUR INVITE IS THE ONLY WAY IN.', key);
-      assert.ok(!t.some((l) => /TICKET|COVER/.test(l)), key);
-    }
+    // What sets the night apart, then the way in: nothing on the music.
+    assert.equal(t[0], cfg.tickets ? 'NO PUBLIC TICKETS.' : 'EVERYONE INSIDE WAS CHOSEN BY', key);
+    assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b/.test(l)), key);
+    assert.equal(last[last.length - 1], 'YOUR INVITE IS THE ONLY WAY IN.', key);
+    if (!cfg.tickets) assert.ok(!t.some((l) => /TICKET/.test(l)), key);
+    // No price, set or sliding: the plan card and the ticket card say it.
+    assert.ok(!t.some((l) => /COVER|PAY WHAT|\$/.test(l)), key);
     // The disposables are cameras too: the pitch never says nobody films.
     assert.ok(t.includes('THE ONLY CAMERAS ARE DISPOSABLES.'), key);
     assert.ok(!t.some((l) => /FILMING|NO CAMERAS/.test(l)), key);
     // No head count: the capacity is only said beside the spots left.
-    assert.ok(!t.some((l) => /\d/.test(l) && !/48 HOURS|COVER/.test(l)), key);
+    assert.ok(!t.some((l) => /\d/.test(l)), key);
   }
-  // A sliding scale has no one price to say.
-  const scale = text(C.pitchLines({ ...s, ticketTiers: true }));
-  assert.ok(scale.includes('PAY WHAT YOU CAN.'));
-  assert.ok(!scale.some((l) => l.startsWith('COVER')));
-  // No price written down yet: the ticket line alone.
-  const unpriced = text(C.pitchLines({ ...s, cover: 'NONE' }));
-  assert.ok(!unpriced.some((l) => l.startsWith('COVER')));
+  // A sliding scale changes nothing here.
+  assert.deepEqual(text(C.pitchLines({ ...s, ticketTiers: true })), text(C.pitchLines(s)));
 });
 
 test('skipping says where the address reaches them, and goodbye', () => {
