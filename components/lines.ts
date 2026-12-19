@@ -21,8 +21,8 @@ export type TicketView = {
   /** Already in Apple Wallet on a phone, as Wallet reported it. */
   appleAdded?: boolean;
 };
-/** `logo: true` renders the mark instead of text — it has no characters, so
- *  it appears at once and takes the paragraph beat that follows a blank. */
+/** `logo: true` renders the mark instead of text. It lands with the rest of
+ *  its card and plays its own animation. */
 export type Line = {
   spans: Span[];
   cls?: string;
@@ -45,9 +45,24 @@ export type Line = {
   /** Not a line: hold here until this resolves. Tapping does not cut it short
    *  — it is the logo's moment, and the label must not land before it ends. */
   wait?: Promise<void>;
+  /** Typed out a letter at a time, where everything else on a card lands at
+   *  once. Kept for what the node is doing right now (CHECKING ...): typing
+   *  there says it is working. See `working`. */
+  typed?: boolean;
+  /** A story beat: hold this many ms once the line is on screen, before the
+   *  rest of the card comes in. Tapping cuts it short. */
+  pause?: number;
+  /** Set by the typewriter, never by the copy: a serial for a line it brought
+   *  in, so the line mounts fresh (and its phosphor flash plays) even where
+   *  an earlier line stood in the same place. */
+  fresh?: number;
 };
 
 export const L = (t: string, cls?: string): Line => ({ spans: [{ t }], cls });
+/** A status line, typed out: what the node is doing at this moment. */
+export const working = (t: string): Line => ({ spans: [{ t }], cls: 'dim', typed: true });
+/** The pause at a story beat — the one or two places a card holds its breath. */
+export const BEAT_MS = 400;
 export const BLANK: Line = { spans: [{ t: '' }] };
 export const LOGO: Line = { spans: [{ t: '' }], logo: true };
 export const GLITCH_LOGO: Line = { spans: [{ t: '' }], logo: true, glitch: true };

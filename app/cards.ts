@@ -1,6 +1,6 @@
 // Every screen's copy, as pure line builders. Nothing here touches React or
 // the browser at import time, so the tests can read the copy directly.
-import { BLANK, L, LOGO, type Line, type TicketView } from '@/components/lines';
+import { BEAT_MS, BLANK, L, LOGO, working, type Line, type TicketView } from '@/components/lines';
 import { DEFAULTS } from '@/lib/defaults';
 import { INVITES_PER_GUEST, type ChainColor } from '@/lib/config';
 import { dollars } from '@/lib/tierMath';
@@ -593,7 +593,8 @@ export function nodeRevealLines(
       : lineageLine(lineage);
   return [
     BLANK,
-    L('> VERIFYING ············ OK', 'dim'),
+    // Typed: the node checking the code, live. The trace lands after it.
+    working('> VERIFYING ············ OK'),
     BLANK,
     L('  TRACING THIS LINK'),
     BLANK,
@@ -729,7 +730,9 @@ export function invitationLines(
     ? `${sender.toUpperCase().slice(0, 20)} SAVED YOU A SPOT.`
     : 'SOMEONE SAVED YOU A SPOT.';
   return [
-    L('KEY ACCEPTED, DECRYPTING INVITATION ...', 'dim'),
+    // Typed, then a beat before the invitation itself lands: the one
+    // moment on the way in that is worth holding.
+    { ...working('KEY ACCEPTED, DECRYPTING INVITATION ...'), pause: BEAT_MS },
     BLANK,
     // Named by whoever sent it, so the recipient can tell at a glance
     // whether this was meant for them or reached them by accident.
@@ -884,8 +887,9 @@ export function namePromptLines(
     // The one moment the terminal drops its register. Everything up to here
     // has been withholding and formal on purpose; answering the commitment
     // with 'COMMITMENT LOGGED.' met the warmest beat in the flow with a filing
-    // receipt. Three plain words are the payoff for the cold gate.
-    L('YOU ARE IN.'),
+    // receipt. Three plain words are the payoff for the cold gate, so they
+    // land alone, and the ask waits a beat behind them.
+    { ...L('YOU ARE IN.'), pause: BEAT_MS },
     BLANK,
     // Whoever invited them already typed a first name. Asking for the whole
     // name again wastes the one fact we have — and echoing it back doubles

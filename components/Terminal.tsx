@@ -8,15 +8,16 @@ import {
   GLITCH_LOGO,
   L,
   LOGO,
+  working,
   type ChainBar,
   type Line,
   type Progress,
   type Span,
   type TicketView,
 } from './lines';
-import { chainBarLabel, countdown } from '@/app/cards';
+import { chainBarLabel, countdown, reducedMotion } from '@/app/cards';
 
-export { BLANK, GLITCH_LOGO, L, LOGO };
+export { BLANK, GLITCH_LOGO, L, LOGO, working };
 export type { ChainBar, Line, Progress, Span, TicketView };
 
 /** Seconds until `deadline`, ticking once a second while there is one. */
@@ -147,6 +148,10 @@ export function useTypewriter() {
   const genRef = useRef(0);
   /** `done` as of the last update, readable outside a render. */
   const doneRef = useRef<Line[]>([]);
+  /** Ends the hold in progress early: a tap, or the card being cleared. */
+  const wakeRef = useRef<(() => void) | null>(null);
+  /** Serial for the lines brought in, so each mounts fresh (see Line.fresh). */
+  const freshRef = useRef(0);
 
   const setDone = useCallback((next: (d: Line[]) => Line[]) => {
     doneRef.current = next(doneRef.current);
@@ -156,46 +161,87 @@ export function useTypewriter() {
   const sleep = (ms: number) =>
     new Promise<void>((r) => setTimeout(r, ms));
 
-  /**
-   * Pacing. Characters land quickly — the reveal should feel like a machine
-   * printing, not like waiting on someone to type. The rhythm comes instead
-   * from a real beat at each blank line, which gives the eye somewhere to
-   * rest and lets a paragraph be read before the next one starts.
-   */
-  const CHAR_MS = 5; // base per character
-  const CHAR_JITTER_MS = 7; // keeps it from sounding mechanical
-  const LINE_PAUSE_MS = 22; // between lines inside a paragraph
-  const PARA_PAUSE_MS = 480; // at a blank line: one paragraph, one breath
+  /** A wait that a tap (or a new card) cuts short. */
+  const hold = (ms: number) =>
+    new Promise<void>((resolve) => {
+      if (skipRef.current || ms <= 0) return resolve();
+      const wake = () => {
+        clearTimeout(t);
+        if (wakeRef.current === wake) wakeRef.current = null;
+        resolve();
+      };
+      const t = setTimeout(wake, ms);
+      wakeRef.current = wake;
+    });
 
-  /** Append lines with a typewriter reveal. Resolves when finished, or as
-   *  soon as the card it was typing onto has been cleared. */
+  /**
+   * Pacing. A card is not typed: everything written ahead of time lands at
+   * once, in a phosphor flash (white-hot, cooling to its own colour — see
+   * .line.ph), so the card is its full size from the first frame and nothing
+   * on it moves. Typing it letter by letter took over half a minute across
+   * the flow, and a centred card creeping up a line at a time made guests
+   * dizzy.
+   *
+   * What still types is what the node is doing at that moment — CHECKING
+   * ..., TRANSMITTING ... (`working` lines) — where typing says it is busy.
+   * And a line can hold a story beat (`pause`) before the rest comes in.
+   */
+  const CHAR_MS = 5; // base per character, typed lines only
+  const CHAR_JITTER_MS = 7; // keeps it from sounding mechanical
+  /** How long a flash takes to read as there. The glow cools for a while
+   *  after, but CONTINUE need not wait for it. */
+  const FLASH_MS = 160;
+
+  /** Append lines: the card's copy in one flash, typed lines letter by
+   *  letter. Resolves when finished, or as soon as the card it was writing
+   *  onto has been cleared. */
   const typeLines = useCallback(async (lines: Line[]) => {
     const gen = genRef.current;
     const stale = () => genRef.current !== gen;
+    // Nothing moves for a guest who asked for less motion: no glow (the CSS
+    // drops it), no typing, no wait for a flash that is not there.
+    const still = reducedMotion();
     setBusy(true);
     skipRef.current = false;
+    let batch: Line[] = [];
+    /** Everything gathered so far lands, together. */
+    const flush = async () => {
+      if (!batch.length) return;
+      const landed = batch.map((l) => ({ ...l, fresh: ++freshRef.current }));
+      batch = [];
+      setDone((d) => [...d, ...landed]);
+      if (!still) await hold(FLASH_MS);
+    };
     for (const line of lines) {
       if (stale()) return;
       if (line.wait) {
+        // The logo's moment: what came before it is on screen first.
+        await flush();
+        if (stale()) return;
         await line.wait;
         continue;
       }
-      const total = line.spans.reduce((a, s) => a + s.t.length, 0);
-      if (total > 0 && !skipRef.current) {
+      if (line.typed && !still && !skipRef.current) {
+        await flush();
+        const total = line.spans.reduce((a, s) => a + s.t.length, 0);
         for (let n = 1; n <= total; n++) {
           if (skipRef.current || stale()) break;
           setCurrent({ line, n });
           await sleep(CHAR_MS + Math.random() * CHAR_JITTER_MS);
         }
+        if (stale()) return;
+        setCurrent(null);
+        setDone((d) => [...d, line]);
+      } else {
+        batch.push(line);
       }
-      if (stale()) return;
-      setCurrent(null);
-      setDone((d) => [...d, line]);
-      if (!skipRef.current) {
-        // A blank line is a paragraph break; hold there, not on every line.
-        await sleep(total === 0 ? PARA_PAUSE_MS : LINE_PAUSE_MS);
+      if (line.pause) {
+        await flush();
+        if (stale()) return;
+        await hold(line.pause);
       }
     }
+    await flush();
     if (!stale()) setBusy(false);
   }, [setDone]);
 
@@ -207,10 +253,12 @@ export function useTypewriter() {
   /** Fast-forward the current batch (tap-to-skip). */
   const skip = useCallback(() => {
     skipRef.current = true;
+    wakeRef.current?.();
   }, []);
   /** Empty the screen for the next card, stopping anything still typing. */
   const clear = useCallback(() => {
     genRef.current++;
+    wakeRef.current?.();
     skipRef.current = false;
     setDone(() => []);
     setCurrent(null);
@@ -262,6 +310,10 @@ function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
   return <span className={s.cls}>{s.t}</span>;
 }
 
+/** A line brought in by the typewriter is keyed by its serial, so it mounts
+ *  fresh (and flashes) even where a retyped answer's line stood before. */
+const lineKey = (line: Line, i: number) => (line.fresh === undefined ? i : `f${line.fresh}`);
+
 function LineView({
   line,
   upto,
@@ -283,7 +335,7 @@ function LineView({
   }
   return (
     <div
-      className={`line ${line.cls ?? ''}`}
+      className={`line ${line.cls ?? ''}${line.fresh !== undefined ? ' ph' : ''}`}
       style={line.color ? { color: line.color } : undefined}
     >
       {spans}
@@ -524,7 +576,7 @@ export function Screen({
   /** The guest's chain, pinned above the steps. Shown only with them. */
   chain?: ChainBar | null;
   onAct?: (act: string) => void;
-  /** A tap on the card itself. While it is still typing, that shows the
+  /** A tap on the card itself. While it is still coming in, that shows the
    *  whole card; moving on is the CONTINUE button's job. */
   onTap?: () => void;
   /** Tapped confirm. iOS numeric keypads have no return key, so a visible
@@ -690,10 +742,10 @@ export function Screen({
             <div key={cardId} className={`card arrive-${arrive}${exitCls}`}>
               {done.map((line, i) =>
                 line.ticket ? (
-                  <TicketBlock key={i} t={line.ticket} />
+                  <TicketBlock key={lineKey(line, i)} t={line.ticket} />
                 ) : line.logo ? (
                   <Logo
-                    key={i}
+                    key={lineKey(line, i)}
                     chain={line.chain}
                     animate={line.animate}
                     hold={line.hold}
@@ -701,11 +753,12 @@ export function Screen({
                     onSettled={line.onSettled}
                   />
                 ) : (
-                  <LineView key={i} line={line} onAct={onAct} />
+                  <LineView key={lineKey(line, i)} line={line} onAct={onAct} />
                 )
               )}
-              {/* Its buttons answer too: one that is half typed already looks
-                  tappable, and the page holds the tap until its step is up. */}
+              {/* A status line still typing. Its buttons answer too, should
+                  one ever carry any: the page holds the tap until its step
+                  is up. */}
               {current && (
                 <LineView line={current.line} upto={current.n} cursor onAct={onAct} />
               )}
@@ -742,7 +795,7 @@ export function Screen({
               {children}
               {/* The way on, and the way back where there is one, as real
                   buttons at the foot of the card. BACK shows as soon as the
-                  card does; CONTINUE once it has finished typing. */}
+                  card does; CONTINUE once all of it is in. */}
               {(more || onBack) && (
                 <div className="nav" role="group" aria-label="Card navigation">
                   {onBack && (

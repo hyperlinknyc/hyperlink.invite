@@ -10,6 +10,7 @@ import {
   Progress,
   Screen,
   useTypewriter,
+  working,
   type ChainBar,
   type ExitDir,
   type TicketView,
@@ -77,8 +78,9 @@ import {
 
 // Pause before the keyboard rises on its own, so the prompt can be read first.
 const KEYBOARD_DELAY_MS = 1000;
-/** How long the Trace card holds before the invitation comes in. */
-const TRACE_MS = 1200;
+/** How long the Trace card holds before the invitation comes in. Its ten
+ *  lines land at once, so this is all the time there is to read them. */
+const TRACE_MS = 3000;
 /** How long the chain card stays once its colour has landed. */
 const CHAIN_AUTO_MS = 2600;
 /**
@@ -119,8 +121,8 @@ type Phase =
   | 'end';
 
 /** The steps each tappable answer belongs to. A button can be on screen
- *  before its step is: the line it sits on is still typing, and the step only
- *  takes the answer once its lines are down. */
+ *  before its step is: the card it sits on is still coming in, and the step
+ *  only takes the answer once its lines are down. */
 const ACT_PHASES: Record<string, readonly Phase[]> = {
   accept: ['decision', 'confirmDecline'],
   decline: ['decision'],
@@ -258,11 +260,11 @@ export default function Home() {
 
   // ── cards ──────────────────────────────────────────────────────
   //
-  // Each step is its own card: the screen clears, flashes, fades in, types,
-  // and waits. Everything in the flow below still decides WHAT to show; this
-  // is only HOW it reaches the screen, so the flow keeps its order, its calls
-  // and its phases exactly.
-  /** A card has finished typing and a tap moves on (the ▼). */
+  // Each step is its own card: the screen clears, the card fades in, its
+  // copy lands in one flash, and it waits. Everything in the flow below still
+  // decides WHAT to show; this is only HOW it reaches the screen, so the flow
+  // keeps its order, its calls and its phases exactly.
+  /** A card is all in and a tap moves on (the ▼). */
   const [more, setMore] = useState(false);
   /** Between cards: no input line may draw while one card fades into the next. */
   const [switching, setSwitching] = useState(false);
@@ -677,7 +679,7 @@ export default function Home() {
       // link already carries its code, so it just opens; otherwise ask for it.
       await showCard(
         c
-          ? [L('OPENING YOUR INVITATION ...', 'dim')]
+          ? [working('OPENING YOUR INVITATION ...')]
           : accessPrompt(settingsRef.current),
         { input: true }
       );
@@ -870,7 +872,7 @@ export default function Home() {
       return;
     }
     last4Ref.current = digits;
-    await typeLines([L('CHECKING ...', 'dim')]);
+    await typeLines([working('CHECKING ...')]);
     const res = await api('/api/code', { code: codeRef.current, last4: digits });
     if (res?.result === 'valid') {
       demoRef.current = !!res.demo;
@@ -918,7 +920,7 @@ export default function Home() {
       return;
     }
     claimNameRef.current = given;
-    await typeLines([L('CHECKING ...', 'dim')]);
+    await typeLines([working('CHECKING ...')]);
     const res = await api('/api/code', {
       code: codeRef.current,
       last4: last4Ref.current,
@@ -1378,7 +1380,7 @@ export default function Home() {
       await typeLines([L('THAT IS NOT AN ADDRESS.', 'warn')]);
       return;
     }
-    await typeLines([L('CHECKING ...', 'dim')]);
+    await typeLines([working('CHECKING ...')]);
     await api('/api/recover', { email: typed });
     await showCard(
       [
@@ -1674,7 +1676,7 @@ export default function Home() {
   async function reissueSlot(slot: number) {
     const sess = sessionRef.current;
     if (!sess) return;
-    await typeLines([L(`MINTING A REPLACEMENT FOR INVITE ${slot} ...`, 'dim')]);
+    await typeLines([working(`MINTING A REPLACEMENT FOR INVITE ${slot} ...`)]);
     const res = await api('/api/reissue', { code: sess.code, slot });
 
     if (res?.result === 'reissued') {
@@ -1742,7 +1744,7 @@ export default function Home() {
   /** The name is confirmed: accept the invitation under it. */
   async function acceptName() {
     const name = pendingNameRef.current;
-    await typeLines([L('TRANSMITTING ...', 'dim')]);
+    await typeLines([working('TRANSMITTING ...')]);
     const res = await api('/api/accept', {
       code: codeRef.current,
       name,
@@ -1841,7 +1843,7 @@ export default function Home() {
   }
 
   // ── tappable [ACTIONS] ─────────────────────────────────────────
-  // A button tapped while its line is still typing: the card is shown whole
+  // A button tapped while its card is still coming in: the card is shown whole
   // at once and the tap is kept, rather than dropped, which reads as a button
   // that does nothing. The next step decides it: answered if that is the step
   // the button belongs to, forgotten otherwise — so a stale button tapped
@@ -2513,7 +2515,7 @@ export default function Home() {
         </form>
       }
       onTap={() => {
-        // Still typing: a tap shows the whole card. Moving on is the
+        // Still coming in: a tap shows the whole card. Moving on is the
         // CONTINUE button's job, so a stray tap while reading never skips a
         // card — except on the colour card, where a tap during the change is
         // taken as "next" (tapAhead), since nothing else can be tapped then.
