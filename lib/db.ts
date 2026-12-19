@@ -326,6 +326,22 @@ const SCHEMA: Stmt[] = [
     added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (door_token, device_id)
   )`,
+  // When what this phone's copy of the pass shows last changed: Wallet asks
+  // "what changed since…" after a push, and gets the passes newer than that
+  // (lib/walletUpdates.ts).
+  `ALTER TABLE wallet_passes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
+  // One row: the address alert and the last push, for the admin and so the
+  // drop alert goes out once. drop_alerted holds the ADDR DROP time it went
+  // out for, so moving the drop arms it again.
+  `CREATE TABLE IF NOT EXISTS wallet_state (
+    id INT PRIMARY KEY CHECK (id = 1),
+    drop_alerted TEXT NOT NULL DEFAULT '',
+    drop_alerted_at TIMESTAMPTZ,
+    demo_alert_at TIMESTAMPTZ,
+    pushed_at TIMESTAMPTZ,
+    pushed_to INT NOT NULL DEFAULT 0
+  )`,
+  `INSERT INTO wallet_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`,
 
   // ── expiry ─────────────────────────────────────────────────────────────
   // A code nobody passes on is worth less than one back in the inviter's hands:

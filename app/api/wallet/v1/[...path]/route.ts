@@ -1,6 +1,7 @@
 import { applePassFor, PKPASS_HEADERS } from '@/lib/applePassFile';
 import { ticketByToken } from '@/lib/door';
 import { appleWalletConfigured } from '@/lib/wallet';
+import { changedSince, sweepAddressDrop } from '@/lib/walletUpdates';
 import {
   isDeviceId,
   passAuthorized,
@@ -73,9 +74,16 @@ export async function DELETE(req: Request, { params }: Ctx) {
 export async function GET(req: Request, { params }: Ctx) {
   const path = (await params).path;
 
-  // Which of this phone's passes changed since it last asked. Nothing is
-  // pushed to passes yet, so the answer is always none.
-  if (path.length === 4 && path[0] === 'devices' && path[2] === 'registrations') return empty(204);
+  // Which of this phone's passes changed since it last asked (after a push,
+  // lib/walletUpdates.ts). Wallet sends back the lastUpdated it was given.
+  if (path.length === 4 && path[0] === 'devices' && path[2] === 'registrations') {
+    const [, device, , passType] = path;
+    if (!isDeviceId(device)) return empty(400);
+    if (!appleWalletConfigured() || passType !== process.env.APPLE_PASS_TYPE_ID) return empty(404);
+    sweepAddressDrop();
+    const changed = await changedSince(device, new URL(req.url).searchParams.get('passesUpdatedSince'));
+    return changed ? Response.json(changed) : empty(204);
+  }
 
   // The pass itself, freshly made: what Wallet shows after a pull to refresh.
   if (path.length === 3 && path[0] === 'passes') {

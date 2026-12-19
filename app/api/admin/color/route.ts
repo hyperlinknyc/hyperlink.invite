@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAuthed } from '@/lib/adminAuth';
 import { colorUncoloredChain } from '@/lib/invites';
 import { normalizeCode } from '@/lib/codes';
+import { passesChanged, soon } from '@/lib/walletUpdates';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,5 +14,7 @@ export async function POST(req: Request) {
     color: String(body.color ?? '').toUpperCase(),
     allowDuplicate: body.allowDuplicate === true,
   });
+  // The chain's passes in Wallet take the colour and name their wristband.
+  if (res.ok) soon(() => passesChanged('all'));
   return NextResponse.json(res.ok ? res : { ok: false, error: res.reason });
 }

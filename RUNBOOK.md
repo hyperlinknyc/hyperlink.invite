@@ -157,6 +157,9 @@ their own link instead. Day-of:
    calendar event alerts them then if they saved it — but not everyone
    saves it, and not every calendar keeps the alert (see "Calendar file").
    The email is the one you know arrives.
+4. Nothing to do for Apple Wallet: passes say the address is out on their
+   own at ADDR DROP and link to it (see "Wallet passes"). Check `/admin` →
+   APPLE WALLET shows it sent.
 
 ## Door list
 
@@ -298,10 +301,41 @@ or acceptance email, opened in Safari or Chrome, adds the pass properly.
 Samsung phones can use Google Wallet. Samsung Wallet itself would need a
 separate Samsung partner account and is not built.
 
-A pass is a snapshot. Date, time and colour are copied into it when the
-guest adds it, and changing settings afterwards does not reach passes
-already saved. Settle the event details before the chain closes. The pass
-never contains the address.
+**Live passes (Apple).** An Apple pass follows the site. Save a new DATE,
+TIME or WHERE in `/admin`, or colour a chain, and every phone with the pass
+gets the new one within a minute or so, with a lock-screen alert for what
+changed ("Time changed: 23:00 - 03:00", "Your wristband: VIOLET"). Edits to
+anything a pass doesn't show send nothing. It needs the phone online, and
+only works for passes added since 19 Dec 2026 (older ones: delete and add
+again). Google passes are still a snapshot of the day they were saved, so
+settle the details before the chain closes all the same.
+
+**The address alert (Apple).** The pass never contains the address. When
+ADDR DROP passes, every pass says "The address is out", on the lock screen,
+and its back (tap ⋯ on the pass) has a **SEE THE ADDRESS** link to a page
+just for that ticket: the address, with Apple Maps and Google Maps buttons.
+The page works only once the address is out, only for a paid ticket where
+tickets are sold, shows the demo world its stand-in address, and stops
+working for a guest you remove. Before the drop, the back of the pass says
+when it drops.
+
+There's no timer behind it: the alert goes out with the first request after
+ADDR DROP — a guest opening the site, you opening `/admin`, the door phone,
+or a phone checking its pass — usually within moments. `/admin` → **APPLE
+WALLET** shows whether it has gone, with three buttons:
+
+- **[SEND ADDRESS ALERT]** sends it again, to every pass. Only once the
+  address is out. To send it early, set ADDR DROP to now and save; saving
+  that sends it by itself.
+- **[TEST ON DEMO PASSES]** sends it to demo passes only, any time, with the
+  demo world's stand-in address. Nothing reaches a live guest. Add a demo
+  pass on your own phone first.
+- **[SEND UPDATE NOW]** makes every pass fetch its latest details. Only what
+  changed alerts.
+
+Wallet only puts an alert on the lock screen when the words change, so each
+address alert carries the time it was sent: pressing a button twice in the
+same minute shows once.
 
 ### Apple Wallet
 

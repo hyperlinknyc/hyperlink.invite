@@ -10,6 +10,7 @@ import { priceOf, ticketMode, ticketsOn } from '@/lib/tickets';
 import { WORLD_DEMO } from '@/lib/defaults';
 import { guestMailConfigured } from '@/lib/guestmail';
 import { releaseStaleHolds } from '@/lib/tiers';
+import { sweepAddressDrop } from '@/lib/walletUpdates';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,9 @@ export async function GET() {
     getSettings(),
     worldEpoch(),
   ]);
+  // The address drop's Wallet alert goes out from the first request after
+  // ADDR DROP, after the response (lib/walletUpdates.ts).
+  sweepAddressDrop(settings);
   return NextResponse.json({
     // Changes when the live world is purged, so browsers can drop sessions
     // that belonged to the old one.

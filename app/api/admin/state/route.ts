@@ -5,13 +5,14 @@ import { getSettings } from '@/lib/settings';
 import { WORLD_DEMO, WORLD_LIVE } from '@/lib/defaults';
 import { CHAIN_PALETTE } from '@/lib/config';
 import { tierStats } from '@/lib/tiers';
+import { sweepAddressDrop, walletSummary } from '@/lib/walletUpdates';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   if (!isAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
 
-  const [codes, live, demo, settings, liveTaken, demoTaken, open, sales, door] =
+  const [codes, live, demo, settings, liveTaken, demoTaken, open, sales, door, wallet] =
     await Promise.all([
       allCodes(),
       worldState(WORLD_LIVE),
@@ -25,7 +26,10 @@ export async function GET(req: Request) {
       tierStats(WORLD_LIVE),
       // Where the door password comes from: /admin, Vercel, or neither.
       doorPasswordStatus(),
+      // Passes in Apple Wallet, and the address alert (lib/walletUpdates.ts).
+      walletSummary(),
     ]);
+  sweepAddressDrop(settings);
   const tierName = new Map(settings.tiers.map((t) => [t.id, t.name]));
 
   const liveCodes = codes.filter((c) => c.world === WORLD_LIVE);
@@ -92,5 +96,6 @@ export async function GET(req: Request) {
     freeSlots: open,
     taken: { live: liveTaken, demo: demoTaken },
     sales,
+    wallet,
   });
 }

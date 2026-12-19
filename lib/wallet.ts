@@ -45,6 +45,59 @@ export type PassEvent = {
   endsAt: string;
 };
 
+/**
+ * What the pass says about the address. Never the address itself
+ * (lib/passAddress.ts): once it's out, a link to the page that shows it.
+ */
+export type PassAddress =
+  | { state: 'sealed' }
+  | { state: 'early'; at: string }
+  | { state: 'unpaid' }
+  | { state: 'open'; link: string; alertAt: Date | null };
+
+/** "2026-08-22T18:00" (New York) as "Sat, Aug 22, 6:00 PM". */
+export function dropLabel(at: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/.exec(at);
+  if (!m) return at;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+  return d.toLocaleString('en-US', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/** A moment as New York's clock reads it: "6:02 PM". */
+const nyClock = (d: Date) =>
+  d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+/** The back of the pass's THE ADDRESS field, and its lock-screen alert. */
+function addressField(addr: PassAddress, ev: PassEvent): Record<string, unknown> {
+  const base = { key: 'address', label: 'THE ADDRESS' };
+  switch (addr.state) {
+    case 'early':
+      return { ...base, value: `Drops ${dropLabel(addr.at)}, New York time. This pass will tell you when it's out.` };
+    case 'unpaid':
+      return { ...base, value: 'Pay for your ticket on your invite link and it opens here.' };
+    case 'open': {
+      // The alert's time is in the words so each alert differs from the last:
+      // Wallet only shows a change on the lock screen when the text changes.
+      const when = addr.alertAt ? ` (${nyClock(addr.alertAt)})` : '';
+      return {
+        ...base,
+        value: `The address is out${when}. Open your pass, tap ⋯ and then SEE THE ADDRESS.`,
+        attributedValue: `The address is out. <a href="${addr.link}">SEE THE ADDRESS</a>`,
+        changeMessage: '%@',
+      };
+    }
+    default:
+      return { ...base, value: `Not out yet. When it drops, this pass will tell you${ev.igHandle ? `, and so will ${ev.igHandle}` : ''}.` };
+  }
+}
+
 /** A PEM from an env var: pasted with real newlines, with "\n" escapes (as a
  *  JSON key file has them), or base64-encoded whole. */
 export function pem(value: string | undefined): string {
@@ -120,7 +173,8 @@ export function applePassJson(
   g: DoorGuest,
   ev: PassEvent,
   doorLink: string,
-  ids: { passTypeIdentifier: string; teamIdentifier: string }
+  ids: { passTypeIdentifier: string; teamIdentifier: string },
+  addr: PassAddress = { state: 'sealed' }
 ): Record<string, unknown> {
   const color = g.chain?.hex ?? BRAND;
   const node = nodeLabel(g.position);
@@ -156,9 +210,16 @@ export function applePassJson(
         ...(node ? { altText: `NODE ${node}` } : {}),
       },
     ],
+    // A changeMessage is what a change to that field says on the lock screen
+    // when the pass updates (lib/walletUpdates.ts); %@ is the new value.
     eventTicket: {
       headerFields: [
-        { key: 'wristband', label: g.demo ? 'DEMO · NOT VALID' : 'WRISTBAND', value: g.chain?.name ?? '—' },
+        {
+          key: 'wristband',
+          label: g.demo ? 'DEMO · NOT VALID' : 'WRISTBAND',
+          value: g.chain?.name ?? '—',
+          changeMessage: 'Your wristband: %@',
+        },
       ],
       primaryFields: [{ key: 'name', label: 'GUEST', value: g.name }],
       secondaryFields: [
@@ -168,9 +229,9 @@ export function applePassJson(
         ...(node ? [{ key: 'node', label: 'NODE', value: node, textAlignment: 'PKTextAlignmentRight' }] : []),
       ],
       auxiliaryFields: [
-        { key: 'date', label: 'DATE', value: ev.eventDate },
-        { key: 'time', label: 'TIME', value: ev.eventTime },
-        { key: 'hood', label: 'WHERE', value: ev.hood },
+        { key: 'date', label: 'DATE', value: ev.eventDate, changeMessage: 'Date changed: %@' },
+        { key: 'time', label: 'TIME', value: ev.eventTime, changeMessage: 'Time changed: %@' },
+        { key: 'hood', label: 'WHERE', value: ev.hood, changeMessage: 'Location changed: %@' },
         // Wallet's second row (row 1): centred, no label, the size of the date.
         ...(passHasTagline(g)
           ? [{ key: 'tagline', value: TAGLINE, row: 1, textAlignment: 'PKTextAlignmentCenter' }]
@@ -185,11 +246,7 @@ export function applePassJson(
         ...(g.camera
           ? [{ key: 'camera-note', label: 'YOUR CAMERA', value: 'A disposable camera comes with your ticket. The door hands it over when you scan in.' }]
           : []),
-        {
-          key: 'address',
-          label: 'THE ADDRESS',
-          value: `Drops 48 hours before, on ${ev.igHandle} and at your invite link. Not on this pass.`,
-        },
+        addressField(addr, ev),
       ],
     },
   };
@@ -202,13 +259,17 @@ export async function buildApplePass(
   g: DoorGuest,
   ev: PassEvent,
   doorLink: string,
-  images: PassImages
+  images: PassImages,
+  addr?: PassAddress
 ): Promise<Buffer> {
   const e = process.env;
-  const json = applePassJson(g, ev, doorLink, {
-    passTypeIdentifier: String(e.APPLE_PASS_TYPE_ID),
-    teamIdentifier: String(e.APPLE_TEAM_ID),
-  });
+  const json = applePassJson(
+    g,
+    ev,
+    doorLink,
+    { passTypeIdentifier: String(e.APPLE_PASS_TYPE_ID), teamIdentifier: String(e.APPLE_TEAM_ID) },
+    addr
+  );
   const { PKPass } = await import('passkit-generator');
   const pass = new PKPass(
     { 'pass.json': Buffer.from(JSON.stringify(json)), ...images },
