@@ -645,7 +645,9 @@ test('after the no, the one action is sending it back to them by name', () => {
 test('the text sent back is in their voice, with the site link last and nothing of the inviter in it', () => {
   const msg = C.sendBackMessage('https://hyperlink.nyc/');
   const rows = msg.split('\n');
-  assert.equal(rows[rows.length - 1], 'https://hyperlink.nyc/');
+  // The site's own page for an invite that came back, whose preview says so.
+  assert.equal(rows[rows.length - 1], 'https://hyperlink.nyc/back');
+  assert.equal(C.sendBackMessage('https://hyperlink.nyc').split('\n').pop(), 'https://hyperlink.nyc/back');
   assert.equal((msg.match(/https?:\/\//g) ?? []).length, 1, 'one link, for the preview card');
   assert.doesNotMatch(msg, /[?&]c=|\/n\//, 'no code and no node link');
   assert.equal(msg, msg.toLowerCase(), 'lower case, like the invitation');

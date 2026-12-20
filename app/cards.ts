@@ -861,7 +861,9 @@ export function declinedLines(inviter: string | null): Line[] {
  * the same reason (see inviteMessage in lib/sms.ts: iOS draws the preview
  * card only for a lone URL at the very end).
  *
- * The link is the site, nothing more. Opened on the inviter's own phone it
+ * The link is the site at /back, nothing more: the same terminal, with a
+ * share card of its own that tells the inviter the invite came back and to
+ * send it to someone else (app/back). Opened on the inviter's own phone it
  * restores their session, and their board offers the freed slot as a new
  * code. It must never carry anything of the inviter's — their node link
  * would hand the guest who declined the key to the inviter's place — and
@@ -872,7 +874,7 @@ export function sendBackMessage(origin: string): string {
     `can't make this one — giving my invite back to you.`,
     `it's yours to send to someone else.`,
     ``,
-    `${origin.replace(/\/+$/, '')}/`,
+    `${origin.replace(/\/+$/, '')}/back`,
   ].join('\n');
 }
 
