@@ -60,6 +60,8 @@ import {
   returnedSlot,
   reopenedLines,
   resentLines,
+  backDoneLines,
+  backNothingLines,
   isExtraInvite,
   inviteSummary,
   inviteStep,
@@ -131,6 +133,29 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
 /** How handing the note back to the inviter went. */
 type SendBackOutcome = 'sent' | 'dismissed' | 'copied' | 'shown';
 
+/** The token in a /back link: 128 bits, as 32 hex characters. Picked here,
+ *  by the browser declining, so the message can be written inside the tap
+ *  before the decline has answered; the decline stores it. */
+function newBackToken(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** What /api/back answers: the one invitation a /back link reaches. */
+type BackAnswer = {
+  result: string;
+  mine?: boolean;
+  inviter: string;
+  slot: number;
+  was: string | null;
+  full: boolean;
+  demo?: boolean;
+  invites: Invite[];
+  /** How many invitations the inviter holds in all. */
+  total?: number;
+};
+
 export default function Home() {
   const { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count } =
     useTypewriter();
@@ -201,6 +226,19 @@ export default function Home() {
   // invitation is held to it, so the inviter resends that one alone; any
   // other invitation still unsent waits for an ordinary visit.
   const backSlotRef = useRef<number | null>(null);
+  // The token a /back link came with, and whether this visit runs on it
+  // alone: opened somewhere the inviter has no session, it reaches that one
+  // invitation and nothing is saved on this browser.
+  const backTokenRef = useRef<string | null>(null);
+  const scopedRef = useRef(false);
+  // How many invitations the inviter holds, for "INVITE 1 OF 2": a link on
+  // its own knows only the one slot.
+  const backTotalRef = useRef(0);
+  const held = (sess: Session) =>
+    scopedRef.current ? backTotalRef.current || sess.invites.length : sess.invites.length;
+  // The token for the link this guest texts back when they decline.
+  const declineTokenRef = useRef<string | null>(null);
+  const declineToken = () => (declineTokenRef.current ??= newBackToken());
   // Held across the address prompt: the reveal is printed on the far side of
   // it, so what the payoff needs has to survive the phase change.
   // Held between typing an address and confirming it.
@@ -599,6 +637,8 @@ export default function Home() {
 
       // Share links arrive as /?c=CODE.
       const c = new URLSearchParams(window.location.search).get('c');
+      const t = new URLSearchParams(window.location.search).get('t');
+      backTokenRef.current = onBack && t && /^[a-f0-9]{32}$/.test(t) ? t : null;
       const linkCode = c ? c.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
 
       // A link to some other code wins over the saved session: they came to
@@ -629,6 +669,18 @@ export default function Home() {
           } catch {}
           saved = null;
         }
+      }
+
+      // A /back link carries a token for the one invitation that came back
+      // (see /api/back). On the inviter's own browser it only says which
+      // slot; anywhere else it is the way in, to that slot alone, and any
+      // session saved here is left as it is.
+      const bv: BackAnswer | null = backTokenRef.current
+        ? await api('/api/back', { t: backTokenRef.current, code: saved?.code })
+        : null;
+      if (bv?.result === 'ok' && !bv.mine) {
+        await scopedBack(bv);
+        return;
       }
 
       if (saved?.code) {
@@ -686,7 +738,13 @@ export default function Home() {
         // Back for the invite that came back: welcomed by name, then
         // straight to that one invitation. If it has already gone out again,
         // this is an ordinary visit.
-        const back = onBack ? returnedSlot(saved.invites, !!saved.full) : null;
+        const back = !onBack
+          ? null
+          : bv?.result === 'ok'
+            ? nextInvite(saved.invites, !!saved.full, bv.slot)
+              ? bv.slot
+              : null
+            : returnedSlot(saved.invites, !!saved.full);
         if (back !== null) {
           if (!(await showCard(welcomeBackLines(saved.name ?? ''), { advance: 'tap' }))) return;
           backSlotRef.current = back;
@@ -1067,7 +1125,7 @@ export default function Home() {
       return;
     }
     if (['DECLINE', 'D'].includes(v)) {
-      const res = await api('/api/decline', { code: codeRef.current });
+      const res = await api('/api/decline', { code: codeRef.current, back: declineToken() });
       if (res?.result === 'error') {
         // Nothing was burned — keep them here rather than dead-ending them.
         sendingBackRef.current = null;
@@ -1090,7 +1148,9 @@ export default function Home() {
 
   function saveSession() {
     const s = sessionRef.current;
-    if (!s) return;
+    // A /back link opened without their session: nothing of theirs is kept
+    // on this browser, which may be someone else's.
+    if (!s || scopedRef.current) return;
     // Everything that changes a guest's invitations saves the session, so
     // this is where the chain bar hears that someone was named — and that
     // the ticket is paid.
@@ -1261,6 +1321,44 @@ export default function Home() {
   }
 
   /**
+   * A /back link opened where the inviter has no session — another phone,
+   * another browser, the guest who sent it. It reaches only the invitation
+   * that came back: welcomed by name, its new code minted, named and sent.
+   * Nothing is saved here and nothing else of theirs is shown.
+   */
+  async function scopedBack(v: BackAnswer) {
+    scopedRef.current = true;
+    backTotalRef.current = v.total ?? 0;
+    demoRef.current = !!v.demo;
+    setDemoWorld(!!v.demo);
+    const sess: Session = {
+      code: '',
+      name: v.inviter,
+      position: 0,
+      capacity: 0,
+      invites: mergeInvites([], v.invites),
+      full: !!v.full,
+      demo: !!v.demo,
+      settings: settingsRef.current,
+      chain: null,
+      fromNode: true,
+    };
+    sessionRef.current = sess;
+    backSlotRef.current = v.slot;
+    if (!nextInvite(sess.invites, !!sess.full, v.slot)) {
+      await showCard(backDoneLines(backNothingLines(!!sess.full)));
+      setPhase('end');
+      return;
+    }
+    if (!(await showCard(welcomeBackLines(v.inviter), { advance: 'tap' }))) return;
+    if (sess.invites[0]?.status === 'declined') {
+      await reissueSlot(v.slot, reopenedLines(v.was));
+      return;
+    }
+    await presentStep();
+  }
+
+  /**
    * A returning guest, past the address: the board they come back to, then
    * whatever they still have to do, then the closing cards.
    */
@@ -1424,7 +1522,7 @@ export default function Home() {
     // Nothing was bound. The naming prompt is dealt back first, and the
     // reason goes under it.
     const retry = async (why: Line[]) => {
-      await showCard(inviteStep(inv, sess.invites.length), { input: true, flash: false });
+      await showCard(inviteStep(inv, held(sess)), { input: true, flash: false });
       await typeLines(why);
       setPhase('invitee');
     };
@@ -1474,7 +1572,7 @@ export default function Home() {
           ? [L(`ALREADY ADDRESSED TO ${named.toUpperCase()}. THAT STANDS.`, 'warn')]
           : []),
         ...sentLines(named, slot),
-        ...inviteStep(inv, sess.invites.length),
+        ...inviteStep(inv, held(sess)),
       ],
       { flash: false }
     );
@@ -1494,6 +1592,17 @@ export default function Home() {
     if (!sess) return;
     const step = nextInvite(sess.invites, !!sess.full, backSlotRef.current);
 
+    if (!step && scopedRef.current) {
+      // A /back link on its own: that one invitation was all it reached.
+      const inv = sess.invites.find((i) => i.slot === backSlotRef.current);
+      const sent = inv?.status === 'unused' && !!inv.shared;
+      await showCard([
+        ...lead,
+        ...backDoneLines(sent ? resentLines(inv?.invitedName) : backNothingLines(!!sess.full)),
+      ]);
+      setPhase('end');
+      return;
+    }
     if (!step) {
       // Where every invitation got to belongs on the Done card, with the
       // rest of what they have done — unless the board they came back to
@@ -1548,7 +1657,7 @@ export default function Home() {
     await showCard(
       [
         ...lead,
-        ...inviteStep(step, sess.invites.length),
+        ...inviteStep(step, held(sess)),
         // Rebuilt from the node, this screen cannot know whether it went out
         // before. Someone who did send it should not have to send it twice
         // to get to the rest.
@@ -1568,7 +1677,9 @@ export default function Home() {
   async function refreshInvites(opts: { print?: boolean } = {}): Promise<boolean> {
     const sess = sessionRef.current;
     if (!sess) return false;
-    const res = await api('/api/invites', { code: sess.code });
+    const res = scopedRef.current
+      ? await api('/api/back', { t: backTokenRef.current })
+      : await api('/api/invites', { code: sess.code });
     if (res?.result !== 'ok' || !Array.isArray(res.invites)) return false;
     sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
     sess.full = !!res.full;
@@ -1602,7 +1713,7 @@ export default function Home() {
    */
   function startSendBack(): Promise<SendBackOutcome> | null {
     if (!inviterRef.current) return null;
-    const text = sendBackMessage(window.location.origin);
+    const text = sendBackMessage(window.location.origin, declineToken());
     const nav = navigator as Navigator & {
       share?: (d: { text?: string }) => Promise<void>;
     };
@@ -1630,7 +1741,7 @@ export default function Home() {
     else if (outcome === 'dismissed') print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
     else if (outcome === 'copied') print([L(`COPIED — PASTE IT TO ${who}`, 'dim')]);
     else {
-      const text = sendBackMessage(window.location.origin);
+      const text = sendBackMessage(window.location.origin, declineToken());
       print([L(`SEND THIS TO ${who}:`, 'dim'), ...text.split('\n').map((t) => L(t, 'dim'))]);
     }
   }
@@ -1729,7 +1840,9 @@ export default function Home() {
     const sess = sessionRef.current;
     if (!sess) return;
     await typeLines([L(`MINTING A REPLACEMENT FOR INVITE ${slot} ...`, 'dim')]);
-    const res = await api('/api/reissue', { code: sess.code, slot });
+    const res = scopedRef.current
+      ? await api('/api/back', { t: backTokenRef.current, mint: true })
+      : await api('/api/reissue', { code: sess.code, slot });
 
     if (res?.result === 'reissued') {
       sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);

@@ -722,3 +722,15 @@ test('the /back Done card says who has the invite, not that all are out', () => 
   // Without a head it is unchanged.
   assert.equal(lineText(C.doneLines(SETTINGS.off, 'ABC234', 2)[0]), 'BOTH INVITATIONS ARE OUT.');
 });
+
+test('the send-back message carries its token when it has one', () => {
+  const t = 'c'.repeat(32);
+  assert.equal(
+    C.sendBackMessage('https://hyperlink.nyc/', t).split('\n').pop(),
+    `https://hyperlink.nyc/back?t=${t}`
+  );
+  const end = C.backDoneLines(C.resentLines('alex')).map(lineText);
+  assert.equal(end[0], 'ALEX HAS YOUR INVITE NOW.');
+  assert.ok(end.some((l) => /YOUR OWN INVITE LINK/.test(l)));
+  assert.equal(lineText(C.backNothingLines(true)[0]), 'THE ROOM SEALED — NOTHING LEFT TO SEND.');
+});

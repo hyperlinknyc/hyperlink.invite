@@ -489,8 +489,16 @@ export type DeclineResult =
  *
  * Conditional on the code still being unused, so a double tap declines once.
  * Returns who to nudge, which the route hands to notifyDecline().
+ *
+ * `backToken` is the token in the link the guest texts back (see
+ * backView()). Kept only when well formed and not already taken; a decline
+ * never fails over it, the link just opens without it.
  */
-export async function declineInvite(code: string): Promise<DeclineResult> {
+export async function declineInvite(
+  code: string,
+  backToken: string | null = null
+): Promise<DeclineResult> {
+  const token = isBackToken(backToken) ? backToken : null;
   const rows = await q(
     `WITH target AS (
        SELECT id FROM codes
@@ -498,7 +506,12 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
        FOR UPDATE
      ),
      declined AS (
-       UPDATE codes c SET status = 'declined', decided_at = now()
+       UPDATE codes c SET status = 'declined', decided_at = now(),
+         back_token = CASE
+           WHEN $2::text IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM codes o WHERE o.back_token = $2::text)
+           THEN $2::text
+         END
        FROM target t WHERE c.id = t.id
        RETURNING c.issuer_id, c.slot, c.invited_name, c.world
      )
@@ -508,7 +521,7 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
             p.url_token AS inviter_token
      FROM declined d
      LEFT JOIN codes p ON p.id = d.issuer_id`,
-    [code]
+    [code, token]
   );
 
   if (rows.length === 0) {
@@ -533,6 +546,63 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
           urlToken: (r.inviter_token as string) || null,
         }
       : null,
+  };
+}
+
+/** A /back link's token: 32 hex characters, 128 bits from the browser. */
+export function isBackToken(t: unknown): t is string {
+  return typeof t === 'string' && /^[a-f0-9]{32}$/.test(t);
+}
+
+export type BackView = {
+  /** The inviter's own code. Server side only: never sent to the browser,
+   *  since whoever declined holds the link too. */
+  inviterCode: string;
+  /** Their first name, for the welcome. */
+  inviter: string;
+  slot: number;
+  /** Who it was addressed to before it came back. */
+  was: string | null;
+  /** That slot as it stands now. */
+  invite: Invite;
+  /** How many slots the inviter has, for "INVITE 1 OF 2". */
+  total: number;
+  full: boolean;
+  world: World;
+};
+
+/**
+ * What a /back link opens: the one invitation that came back, and nothing
+ * else of the inviter's. Null for an unknown token, or once the inviter's
+ * own seat is gone.
+ */
+export async function backView(token: string): Promise<BackView | null> {
+  if (!isBackToken(token)) return null;
+  const rows = await q(
+    `SELECT d.slot, d.invited_name, p.code AS inviter_code,
+            p.guest_name AS inviter_name, p.world
+     FROM codes d
+     JOIN codes p ON p.id = d.issuer_id
+     WHERE d.back_token = $1 AND p.status = 'accepted' AND d.slot IS NOT NULL`,
+    [token]
+  );
+  if (!rows.length) return null;
+  const r = rows[0];
+  const inviterCode = String(r.inviter_code);
+  const slot = Number(r.slot);
+  const world = Number(r.world) as World;
+  const [slots, state] = await Promise.all([inviteSlots(inviterCode), worldState(world)]);
+  const invite = slots.find((s) => s.slot === slot);
+  if (!invite) return null;
+  return {
+    inviterCode,
+    inviter: String(r.inviter_name ?? '').trim().split(/\s+/)[0] ?? '',
+    slot,
+    was: (r.invited_name as string) ?? null,
+    invite,
+    total: slots.length,
+    full: state.full,
+    world,
   };
 }
 

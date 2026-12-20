@@ -17,7 +17,9 @@ export async function POST(req: Request) {
   const code = normalizeCode(String(body.code ?? ''));
   if (!isPlausibleCode(code)) return NextResponse.json({ result: 'invalid' });
 
-  const res = await declineInvite(code);
+  // The token in the link they text back (see /api/back), picked by their
+  // browser so the message can be written before this answers.
+  const res = await declineInvite(code, typeof body.back === 'string' ? body.back : null);
   if (!res.ok) return NextResponse.json({ result: res.reason });
 
   // Tell the organiser a slot just opened, so the inviter can be nudged
@@ -33,8 +35,9 @@ export async function POST(req: Request) {
       declinedBy: res.inviter.invitedName,
       adminUrl: `${origin}/admin`,
     }).catch(() => {});
-    // And the inviter, privately, with their own way back in: the text the
-    // guest sends them can't carry it, since the guest would hold it too.
+    // And the inviter, privately, with their own way back in to everything.
+    // The text the guest sends them opens only the returned invitation (see
+    // /api/back), since the guest holds that link too.
     if (res.inviter.email && res.inviter.urlToken) {
       void sendInviteBack(res.inviter.email, {
         invitedName: res.inviter.invitedName,

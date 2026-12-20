@@ -916,12 +916,12 @@ export function declinedLines(inviter: string | null): Line[] {
  * would hand the guest who declined the key to the inviter's place — and
  * the declined code is dead, so it would only confuse.
  */
-export function sendBackMessage(origin: string): string {
+export function sendBackMessage(origin: string, token?: string | null): string {
   return [
     `can't make this one — giving my invite back to you.`,
     `it's yours to send to someone else.`,
     ``,
-    `${origin.replace(/\/+$/, '')}/back`,
+    `${origin.replace(/\/+$/, '')}/back${token ? `?t=${token}` : ''}`,
   ].join('\n');
 }
 
@@ -1102,6 +1102,28 @@ export function nextInvite(
  *  resent, so "all out" may not be true: it says who has that one now. */
 export function resentLines(who?: string | null): Line[] {
   return [L(who ? `${who.toUpperCase()} HAS YOUR INVITE NOW.` : 'YOUR INVITE IS OUT AGAIN.')];
+}
+
+/** The end of a /back link opened without the inviter's own session. That
+ *  one invitation is all the link reaches, so everything else is pointed
+ *  at, not shown. `head` says how it stands: resentLines, or why there was
+ *  nothing to send. */
+export function backDoneLines(head: Line[]): Line[] {
+  return [
+    ...head,
+    BLANK,
+    L('YOUR TICKET, THE ADDRESS AND THE', 'dim'),
+    L('REST ARE AT YOUR OWN INVITE LINK.', 'dim'),
+    BLANK,
+    LOGO,
+  ];
+}
+
+/** A /back link with nothing left to send. */
+export function backNothingLines(full: boolean): Line[] {
+  return full
+    ? [L('THE ROOM SEALED — NOTHING LEFT TO SEND.')]
+    : [L('THAT INVITE IS ALREADY BACK OUT.')];
 }
 
 /** Over the naming card on /back, where the new code is minted unasked. */

@@ -427,6 +427,13 @@ const SCHEMA: Stmt[] = [
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS spots_shown_at INT NOT NULL
      DEFAULT ${Math.max(0, Math.floor(DEFAULTS.spotsShownAt))}`,
 
+  // The link a guest who declined texts back to their inviter carries this
+  // (/back?t=…). It opens that one returned invitation and nothing else —
+  // no address, no ticket, no other invite — since the guest who sent it
+  // holds it too. Picked by their browser and stored with the decline.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS back_token TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_back_token ON codes (back_token)`,
+
   `CREATE TABLE IF NOT EXISTS attempts (
     id SERIAL PRIMARY KEY,
     ip TEXT NOT NULL,
