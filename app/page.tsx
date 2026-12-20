@@ -34,6 +34,8 @@ import {
   alreadySentLines,
   RECOVER_PROMPT,
   accessPrompt,
+  welcomeBackElsewhere,
+  welcomeBackLines,
   CLAIM_NAME_PROMPT,
   stepPlan,
   stepNumber,
@@ -49,11 +51,17 @@ import {
   acceptLines,
   DEMO_BANNER,
   trimBlank,
-  CONFIRM_DECLINE,
-  DECLINED_LINES,
+  confirmDeclineLines,
+  declinedLines,
+  sendBackMessage,
   namePromptLines,
   mergeInvites,
   nextInvite,
+  returnedSlot,
+  reopenedLines,
+  resentLines,
+  backDoneLines,
+  backNothingLines,
   isExtraInvite,
   inviteSummary,
   inviteStep,
@@ -122,6 +130,32 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
 };
 
 
+/** How handing the note back to the inviter went. */
+type SendBackOutcome = 'sent' | 'dismissed' | 'copied' | 'shown';
+
+/** The token in a /back link: 128 bits, as 32 hex characters. Picked here,
+ *  by the browser declining, so the message can be written inside the tap
+ *  before the decline has answered; the decline stores it. */
+function newBackToken(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** What /api/back answers: the one invitation a /back link reaches. */
+type BackAnswer = {
+  result: string;
+  mine?: boolean;
+  inviter: string;
+  slot: number;
+  was: string | null;
+  full: boolean;
+  demo?: boolean;
+  invites: Invite[];
+  /** How many invitations the inviter holds in all. */
+  total?: number;
+};
+
 export default function Home() {
   const { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count } =
     useTypewriter();
@@ -172,6 +206,9 @@ export default function Home() {
   // is where the input takes focus. It stays mounted and focused, with its
   // keyboard held back until a prompt actually needs an answer.
   const [gate, setGate] = useState(false);
+  // Opened at /back: the inviter, coming back for an invite that came back.
+  // The ring at the door says so instead of announcing an invitation.
+  const [cameBack, setCameBack] = useState(false);
   const [intro, setIntro] = useState(false);
   // True once a prompt has waited a moment with no keyboard on screen, on a
   // touch device: the guest may not know the screen itself is the way in.
@@ -183,6 +220,25 @@ export default function Home() {
   const sessionRef = useRef<Session | null>(null);
   // Set once the ticket is settled, so a returning guest is not asked twice.
   const paidRef = useRef(false);
+  // Opened at /back: the link a guest who declined sends their inviter.
+  const onBackRef = useRef(false);
+  // On /back, the one slot that came back. Everything that picks the next
+  // invitation is held to it, so the inviter resends that one alone; any
+  // other invitation still unsent waits for an ordinary visit.
+  const backSlotRef = useRef<number | null>(null);
+  // The token a /back link came with, and whether this visit runs on it
+  // alone: opened somewhere the inviter has no session, it reaches that one
+  // invitation and nothing is saved on this browser.
+  const backTokenRef = useRef<string | null>(null);
+  const scopedRef = useRef(false);
+  // How many invitations the inviter holds, for "INVITE 1 OF 2": a link on
+  // its own knows only the one slot.
+  const backTotalRef = useRef(0);
+  const held = (sess: Session) =>
+    scopedRef.current ? backTotalRef.current || sess.invites.length : sess.invites.length;
+  // The token for the link this guest texts back when they decline.
+  const declineTokenRef = useRef<string | null>(null);
+  const declineToken = () => (declineTokenRef.current ??= newBackToken());
   // Held across the address prompt: the reveal is printed on the far side of
   // it, so what the payoff needs has to survive the phase change.
   // Held between typing an address and confirming it.
@@ -220,6 +276,12 @@ export default function Home() {
   /** Held between typing an invitee's name and confirming it. */
   const pendingInviteeRef = useRef('');
   const invitedNameRef = useRef<string | null>(null);
+  // Who sent this invitation, by first name: the nearest name above them on
+  // the chain. Null for a seed. A decline sends the invite back to them.
+  const inviterRef = useRef<string | null>(null);
+  // The note to the inviter, opened by the tap that declined: how it went,
+  // once the card saying the code is closed is up.
+  const sendingBackRef = useRef<Promise<SendBackOutcome> | null>(null);
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
   const last4Ref = useRef('');
@@ -489,6 +551,59 @@ export default function Home() {
           setPhase('end');
           return;
         }
+
+        // Dev-only: /?chainBarPreview (or =PINK, any chain) walks the chain
+        // bar through every moment it reacts to — the invitation reaching
+        // them, accepting, naming each guest, paying, the colour — one tap
+        // apiece, without spending a code or needing a card form.
+        const barWant = new URLSearchParams(window.location.search).get('chainBarPreview');
+        if (barWant !== null) {
+          const { chainColor } = await import('@/lib/config');
+          const chain = chainColor((barWant || 'BLUE').toUpperCase()) ?? chainColor('BLUE');
+          const say = (...t: string[]) => t.map((s, i) => L(s, i ? 'dim' : undefined));
+          const step = async (n: number, lines: Line[]) => {
+            setProgress({ step: n, total: 6 });
+            await showCard(lines, { advance: 'tap', flash: false });
+          };
+          setChainBar({
+            above: [
+              { name: 'RYAN', position: 4 },
+              { name: 'KERA', position: 9 },
+            ],
+            more: true,
+            you: null,
+            deadline: Date.now() + 47 * 3600 * 1000,
+            picks: [null, null],
+            open: 38,
+            capacity: 120,
+            lit: null,
+            paid: false,
+          });
+          await step(1, [
+            L('*** CHAIN BAR PREVIEW — DEV ONLY. ***', 'warn'),
+            BLANK,
+            ...say('AN INVITATION, OPEN.', 'THE CHAIN REACHES YOU, AND WAITS.'),
+          ]);
+          setChainBar((c) => c && { ...c, you: 23, deadline: null });
+          await step(2, say('ACCEPTED.', 'A LIGHT PASSES BETWEEN KERA AND YOU.'));
+          setChainBar((c) => c && { ...c, picks: ['Maya', null] });
+          await step(3, say('FIRST GUEST NAMED.', 'MAYA JOINS THE RUN. HOTTER.'));
+          setChainBar((c) => c && { ...c, picks: ['Maya', 'Jordan'] });
+          await step(4, say('SECOND GUEST NAMED.', 'THE WHOLE CHAIN RUNS. HOTTER STILL.'));
+          setChainBar((c) => c && { ...c, paid: true });
+          await step(5, say('TICKET PAID.', 'THE SLAM, THEN THE SONG: 129 BPM.'));
+          setChainBar((c) => c && { ...c, picks: [...c.picks, null] });
+          await step(5, say('A TIER THAT CAME WITH AN EXTRA INVITE.', 'A NEW LINK FORMS ON THE END.'));
+          setChainBar((c) => c && { ...c, picks: [...c.picks.slice(0, -1), 'Sam'] });
+          await step(5, say('THE EXTRA NAMED.', 'THE SONG REACHES THEM TOO.'));
+          setProgress({ step: 6, total: 6 });
+          const sign = signOff(chain, !reducedMotion(), 1500, 'YOUR FULL NAME');
+          const logo = sign.find((l) => l.logo);
+          if (logo && chain) logo.onSettled = () => setChainBar((c) => c && { ...c, lit: chain });
+          await showCard(sign, { advance: 'tap', autoMs: CHAIN_AUTO_MS, label: LAST_STEP_LABEL });
+          setPhase('end');
+          return;
+        }
       }
 
       // The mark powers on first, alone and centred on the screen — flash,
@@ -500,6 +615,12 @@ export default function Home() {
         setIntro(false);
         await new Promise<void>((r) => setTimeout(r, 350)); // a beat of black
       }
+
+      // /back is the link a guest who declined texts to whoever invited
+      // them: the same terminal, opened to welcome the inviter back.
+      const onBack = window.location.pathname.replace(/\/+$/, '') === '/back';
+      onBackRef.current = onBack;
+      setCameBack(onBack);
 
       // Then the line rings, and the guest picks up (see `gate` above).
       setGate(true);
@@ -516,6 +637,8 @@ export default function Home() {
 
       // Share links arrive as /?c=CODE.
       const c = new URLSearchParams(window.location.search).get('c');
+      const t = new URLSearchParams(window.location.search).get('t');
+      backTokenRef.current = onBack && t && /^[a-f0-9]{32}$/.test(t) ? t : null;
       const linkCode = c ? c.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
 
       // A link to some other code wins over the saved session: they came to
@@ -546,6 +669,18 @@ export default function Home() {
           } catch {}
           saved = null;
         }
+      }
+
+      // A /back link carries a token for the one invitation that came back
+      // (see /api/back). On the inviter's own browser it only says which
+      // slot; anywhere else it is the way in, to that slot alone, and any
+      // session saved here is left as it is.
+      const bv: BackAnswer | null = backTokenRef.current
+        ? await api('/api/back', { t: backTokenRef.current, code: saved?.code })
+        : null;
+      if (bv?.result === 'ok' && !bv.mine) {
+        await scopedBack(bv);
+        return;
       }
 
       if (saved?.code) {
@@ -600,6 +735,23 @@ export default function Home() {
         }
         saveSession();
 
+        // Back for the invite that came back: welcomed by name, then
+        // straight to that one invitation. If it has already gone out again,
+        // this is an ordinary visit.
+        const back = !onBack
+          ? null
+          : bv?.result === 'ok'
+            ? nextInvite(saved.invites, !!saved.full, bv.slot)
+              ? bv.slot
+              : null
+            : returnedSlot(saved.invites, !!saved.full);
+        if (back !== null) {
+          if (!(await showCard(welcomeBackLines(saved.name ?? ''), { advance: 'tap' }))) return;
+          backSlotRef.current = back;
+          await askEmailOrResume(saved);
+          return;
+        }
+
         // Once the address is out, it is what someone opening their own link
         // came for. This is the link in their calendar event and their
         // acceptance mail, and for a guest with no Instagram it is the only
@@ -637,7 +789,7 @@ export default function Home() {
       // Only seal the door for someone arriving empty-handed. A code in hand
       // gets validated on its own terms — that's what keeps demo codes usable
       // after the real party has filled, and a real code still hears 'full'.
-      if (status?.full && !c) {
+      if (status?.full && !c && !onBack) {
         await showCard(FULL_LINES);
         setPhase('end');
         return;
@@ -648,7 +800,9 @@ export default function Home() {
       await showCard(
         c
           ? [L('OPENING YOUR INVITATION ...', 'dim')]
-          : accessPrompt(settingsRef.current),
+          : onBack
+            ? welcomeBackElsewhere(settingsRef.current)
+            : accessPrompt(settingsRef.current),
         { input: true }
       );
       setPhase('code');
@@ -725,7 +879,7 @@ export default function Home() {
     // flow picks up as a restore would: their board, any invitation still
     // to send, the ticket, then the closing cards with their chain's colour
     // and the Instagram link.
-    if (res.unpaid && res.resume && code) {
+    if ((res.unpaid || onBackRef.current) && res.resume && code) {
       const r = res.resume;
       demoRef.current = !!res.demo;
       setDemoWorld(!!res.demo);
@@ -747,13 +901,24 @@ export default function Home() {
           instagramOnFile: !!r.instagramOnFile,
           noInstagram: !!r.noInstagram,
           fromNode: true,
+          ...(res.unpaid ? {} : { ticketPaid: true }),
         };
-        sessionRef.current = sess;
-        restoredRef.current = true;
-        codeRef.current = code;
-        saveSession();
-        await askEmailOrResume(sess);
-        return;
+        // Opened from the link to the invite that came back — on /back it
+        // is asked for even once they have paid. Welcomed by name, then
+        // that one invitation. Nothing came back: on as before.
+        const back = onBackRef.current ? returnedSlot(sess.invites, sess.full ?? false) : null;
+        if (back !== null || res.unpaid) {
+          sessionRef.current = sess;
+          restoredRef.current = true;
+          codeRef.current = code;
+          saveSession();
+          if (back !== null) {
+            if (!(await showCard(welcomeBackLines(sess.name), { advance: 'tap' }))) return;
+            backSlotRef.current = back;
+          }
+          await askEmailOrResume(sess);
+          return;
+        }
       }
       // The invitations could not be read: the ticket alone, as before.
     }
@@ -776,7 +941,13 @@ export default function Home() {
   // so a forwarded link cannot be redeemed by whoever happens to hold it.
   async function submitCode(value: string) {
     print([L(`> ${value.toUpperCase()}`, 'dim')]);
-    const res = await api('/api/code', { code: value, last4: last4Ref.current });
+    const res = await api('/api/code', {
+      code: value,
+      last4: last4Ref.current,
+      // A seat holder's own code on /back also brings their board, so the
+      // invitation that came back can be resent from any device.
+      ...(onBackRef.current ? { back: true } : {}),
+    });
     if (res?.result === 'needname') {
       codeRef.current = normalize(value);
       await showCard(CLAIM_NAME_PROMPT, { input: true });
@@ -931,7 +1102,7 @@ export default function Home() {
       });
       setPhase('name');
     } else if (['DECLINE', 'D', 'NO', 'N'].includes(v)) {
-      await showCard(CONFIRM_DECLINE);
+      await showCard(confirmDeclineLines(inviterRef.current));
       setPhase('confirmDecline');
     } else {
       await typeLines([L('UNRECOGNIZED — ACCEPT OR DECLINE. THERE IS NO MAYBE.')]);
@@ -954,15 +1125,19 @@ export default function Home() {
       return;
     }
     if (['DECLINE', 'D'].includes(v)) {
-      const res = await api('/api/decline', { code: codeRef.current });
+      const res = await api('/api/decline', { code: codeRef.current, back: declineToken() });
       if (res?.result === 'error') {
         // Nothing was burned — keep them here rather than dead-ending them.
+        sendingBackRef.current = null;
         await typeLines(FAULT_LINES);
         return;
       }
       setProgress(null);
-      await showCard(res?.result === 'declined' ? DECLINED_LINES : DEAD_LINES);
+      await showCard(res?.result === 'declined' ? declinedLines(inviterRef.current) : DEAD_LINES);
       setPhase('end');
+      const sending = sendingBackRef.current;
+      sendingBackRef.current = null;
+      if (sending && res?.result === 'declined') reportSendBack(await sending);
       return;
     }
     await typeLines([
@@ -973,14 +1148,18 @@ export default function Home() {
 
   function saveSession() {
     const s = sessionRef.current;
-    if (!s) return;
+    // A /back link opened without their session: nothing of theirs is kept
+    // on this browser, which may be someone else's.
+    if (!s || scopedRef.current) return;
     // Everything that changes a guest's invitations saves the session, so
-    // this is where the chain bar hears that someone was named.
+    // this is where the chain bar hears that someone was named — and that
+    // the ticket is paid.
     setChainBar((c) =>
       c && {
         ...c,
         you: s.position ?? c.you,
         picks: s.invites.map((i) => i.invitedName ?? null),
+        paid: !!s.ticketPaid,
       }
     );
     try {
@@ -1042,6 +1221,7 @@ export default function Home() {
     expiresIn?: number | null;
   }) {
     const above = Array.isArray(res.above) ? res.above : [];
+    inviterRef.current = above.length ? above[above.length - 1].name : null;
     // Null while the room is too empty for its numbers to help: the bar, the
     // trace and the plan card then leave the count out, and the capacity
     // with it: it is only ever shown beside the count.
@@ -1057,6 +1237,7 @@ export default function Home() {
       open,
       capacity: res.capacity,
       lit: null,
+      paid: false,
     });
     // The sandbox is marked from here on: an amber edge round every card,
     // and the banner on the first two, where the guest is still deciding
@@ -1086,13 +1267,14 @@ export default function Home() {
     await runDeck(
       [
         // Whoever sent it is the nearest name above.
-        invitationLines(cfg, res.invitedName, above[above.length - 1]?.name),
+        invitationLines(res.invitedName, above[above.length - 1]?.name),
         // What the night is, and why it is worth the ticket, before any terms.
         pitchLines(cfg),
         planLines(res.spotsRemaining, res.capacity, cfg),
         rules12Lines(),
         rules34Lines(),
-        acceptLines(),
+        // The night itself, beside the answer.
+        acceptLines(cfg),
       ],
       (i) => setBanner(!!res.demo && i === 0)
     );
@@ -1140,10 +1322,67 @@ export default function Home() {
   }
 
   /**
+   * A /back link opened where the inviter has no session — another phone,
+   * another browser, the guest who sent it. It reaches only the invitation
+   * that came back: welcomed by name, its new code minted, named and sent.
+   * Nothing is saved here and nothing else of theirs is shown.
+   */
+  async function scopedBack(v: BackAnswer) {
+    scopedRef.current = true;
+    backTotalRef.current = v.total ?? 0;
+    demoRef.current = !!v.demo;
+    setDemoWorld(!!v.demo);
+    const sess: Session = {
+      code: '',
+      name: v.inviter,
+      position: 0,
+      capacity: 0,
+      invites: mergeInvites([], v.invites),
+      full: !!v.full,
+      demo: !!v.demo,
+      settings: settingsRef.current,
+      chain: null,
+      fromNode: true,
+    };
+    sessionRef.current = sess;
+    backSlotRef.current = v.slot;
+    if (!nextInvite(sess.invites, !!sess.full, v.slot)) {
+      await showCard(backDoneLines(backNothingLines(!!sess.full)));
+      setPhase('end');
+      return;
+    }
+    if (!(await showCard(welcomeBackLines(v.inviter), { advance: 'tap' }))) return;
+    if (sess.invites[0]?.status === 'declined') {
+      await reissueSlot(v.slot, reopenedLines(v.was));
+      return;
+    }
+    await presentStep();
+  }
+
+  /**
    * A returning guest, past the address: the board they come back to, then
    * whatever they still have to do, then the closing cards.
    */
   async function resumeSession(saved: Session) {
+    // Back for the one that came back: no board, which would put the other
+    // invitation in front of them too. A declined slot gets its new code
+    // minted at once, so they open on naming someone.
+    const back = backSlotRef.current;
+    if (back !== null) {
+      summaryShownRef.current = true;
+      if (saved.inviteSent && !ticketOwed()) {
+        revealedRef.current = true;
+        closingOwedRef.current = true;
+      }
+      const slot = saved.invites.find((i) => i.slot === back);
+      if (slot?.status === 'declined' && slot.reissuable && !saved.full) {
+        await reissueSlot(back, reopenedLines(slot.invitedName));
+      } else {
+        await presentStep();
+      }
+      return;
+    }
+
     // The board they come back to, as one card: who they are, where the
     // room stands, and where each invitation got to.
     const closed = saved.invites.length === 0;
@@ -1284,7 +1523,7 @@ export default function Home() {
     // Nothing was bound. The naming prompt is dealt back first, and the
     // reason goes under it.
     const retry = async (why: Line[]) => {
-      await showCard(inviteStep(inv, sess.invites.length), { input: true, flash: false });
+      await showCard(inviteStep(inv, held(sess)), { input: true, flash: false });
       await typeLines(why);
       setPhase('invitee');
     };
@@ -1334,7 +1573,7 @@ export default function Home() {
           ? [L(`ALREADY ADDRESSED TO ${named.toUpperCase()}. THAT STANDS.`, 'warn')]
           : []),
         ...sentLines(named, slot),
-        ...inviteStep(inv, sess.invites.length),
+        ...inviteStep(inv, held(sess)),
       ],
       { flash: false }
     );
@@ -1352,8 +1591,19 @@ export default function Home() {
   async function presentStep(lead: Line[] = [], o: { flash?: boolean } = {}) {
     const sess = sessionRef.current;
     if (!sess) return;
-    const step = nextInvite(sess.invites, !!sess.full);
+    const step = nextInvite(sess.invites, !!sess.full, backSlotRef.current);
 
+    if (!step && scopedRef.current) {
+      // A /back link on its own: that one invitation was all it reached.
+      const inv = sess.invites.find((i) => i.slot === backSlotRef.current);
+      const sent = inv?.status === 'unused' && !!inv.shared;
+      await showCard([
+        ...lead,
+        ...backDoneLines(sent ? resentLines(inv?.invitedName) : backNothingLines(!!sess.full)),
+      ]);
+      setPhase('end');
+      return;
+    }
     if (!step) {
       // Where every invitation got to belongs on the Done card, with the
       // rest of what they have done — unless the board they came back to
@@ -1408,7 +1658,7 @@ export default function Home() {
     await showCard(
       [
         ...lead,
-        ...inviteStep(step, sess.invites.length),
+        ...inviteStep(step, held(sess)),
         // Rebuilt from the node, this screen cannot know whether it went out
         // before. Someone who did send it should not have to send it twice
         // to get to the rest.
@@ -1428,7 +1678,9 @@ export default function Home() {
   async function refreshInvites(opts: { print?: boolean } = {}): Promise<boolean> {
     const sess = sessionRef.current;
     if (!sess) return false;
-    const res = await api('/api/invites', { code: sess.code });
+    const res = scopedRef.current
+      ? await api('/api/back', { t: backTokenRef.current })
+      : await api('/api/invites', { code: sess.code });
     if (res?.result !== 'ok' || !Array.isArray(res.invites)) return false;
     sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
     sess.full = !!res.full;
@@ -1437,6 +1689,62 @@ export default function Home() {
       await presentStep();
     }
     return true;
+  }
+
+  /**
+   * Send a declined invitation back to whoever sent it, through the share
+   * sheet like the invitations themselves: from the guest's own phone, where
+   * the thread the invite came in on is first in line. Must run inside the
+   * tap. The number it came from is not something a web page can read, and
+   * the node keeps no number for the inviter, so the sheet is the picker.
+   */
+  async function sendBack() {
+    const sending = startSendBack();
+    if (!sending) return;
+    const outcome = await sending;
+    truncate(baseRef.current);
+    reportSendBack(outcome);
+  }
+
+  /**
+   * Open the share sheet with the note for the inviter — or, with no sheet,
+   * copy it — and settle on how that went. Must be called inside the tap;
+   * prints nothing, so the caller can print once the card it belongs under
+   * is up. Null for a guest nobody sent.
+   */
+  function startSendBack(): Promise<SendBackOutcome> | null {
+    if (!inviterRef.current) return null;
+    const text = sendBackMessage(window.location.origin, declineToken());
+    const nav = navigator as Navigator & {
+      share?: (d: { text?: string }) => Promise<void>;
+    };
+    if (typeof nav.share === 'function') {
+      return nav.share({ text }).then(
+        () => 'sent' as const,
+        // Dismissed, or refused: the button is still there.
+        () => 'dismissed' as const
+      );
+    }
+    // No share sheet (desktop, some in-app browsers): the clipboard, or
+    // failing that the words themselves, to send by hand.
+    return navigator.clipboard?.writeText
+      ? navigator.clipboard.writeText(text).then(
+          () => 'copied' as const,
+          () => 'shown' as const
+        )
+      : Promise.resolve('shown' as const);
+  }
+
+  function reportSendBack(outcome: SendBackOutcome) {
+    const who = inviterRef.current?.toUpperCase();
+    if (!who) return;
+    if (outcome === 'sent') print([L(`SENT BACK TO ${who}.`, 'dim')]);
+    else if (outcome === 'dismissed') print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
+    else if (outcome === 'copied') print([L(`COPIED — PASTE IT TO ${who}`, 'dim')]);
+    else {
+      const text = sendBackMessage(window.location.origin, declineToken());
+      print([L(`SEND THIS TO ${who}:`, 'dim'), ...text.split('\n').map((t) => L(t, 'dim'))]);
+    }
   }
 
   /** Hand one invitation to the OS share sheet. Must run inside the tap. */
@@ -1508,7 +1816,7 @@ export default function Home() {
   async function advance(carry: Line[] = []) {
     const sess = sessionRef.current;
     if (!sess) return;
-    const more = nextInvite(sess.invites, !!sess.full);
+    const more = nextInvite(sess.invites, !!sess.full, backSlotRef.current);
     // The last one's "sent" needs no saying: the next card opens on the board
     // that says so.
     await presentStep(
@@ -1529,18 +1837,20 @@ export default function Home() {
   }
 
   /** Mint the one replacement a declined slot is owed. */
-  async function reissueSlot(slot: number) {
+  async function reissueSlot(slot: number, said?: Line[]) {
     const sess = sessionRef.current;
     if (!sess) return;
     await typeLines([L(`MINTING A REPLACEMENT FOR INVITE ${slot} ...`, 'dim')]);
-    const res = await api('/api/reissue', { code: sess.code, slot });
+    const res = scopedRef.current
+      ? await api('/api/back', { t: backTokenRef.current, mint: true })
+      : await api('/api/reissue', { code: sess.code, slot });
 
     if (res?.result === 'reissued') {
       sess.invites = mergeInvites(sess.invites, res.invites as Invite[]);
       saveSession();
       // Still this slot's card: the replacement swaps in without a flash.
       await presentStep(
-        [
+        said ?? [
           L(
             res.alreadyLive
               ? `INVITE ${slot} WAS ALREADY REPLACED.`
@@ -1825,7 +2135,16 @@ export default function Home() {
       return;
     }
     if (act === 'confirm-decline') {
+      // For a guest someone sent, the button says it sends the invite back,
+      // so one tap does both: the share sheet has to open inside the tap, so
+      // it goes first, and the code closes alongside it. How the sending
+      // went is printed under the card that says the code is closed.
+      sendingBackRef.current = startSendBack();
       submit('DECLINE');
+      return;
+    }
+    if (act === 'sendback') {
+      await sendBack();
       return;
     }
 
@@ -2013,9 +2332,16 @@ export default function Home() {
     // No Instagram: the calendar is their last step (it carries their link,
     // which is how the address reaches them), so it moves to the last card.
     const noInstagram = !!sessionRef.current?.noInstagram;
+    // On /back only the one that came back was sent: say who has it, not
+    // that every invitation is out.
+    const back = backSlotRef.current;
+    const head =
+      back === null
+        ? undefined
+        : resentLines(sessionRef.current?.invites.find((i) => i.slot === back)?.invitedName);
     const done = o.final
       ? finalDoneLines(cfg, code, noInstagram)
-      : doneLines(cfg, code, held || undefined, noInstagram);
+      : doneLines(cfg, code, held || undefined, noInstagram, head);
     // The ticket is fetched while the Done card is read, so it is in hand by
     // the time the colour lands.
     const ticketP = fetchTicket(code);
@@ -2258,8 +2584,8 @@ export default function Home() {
     >
       {gate && (
         <div className="gate">
-          <div className="line">YOU HAVE AN INVITATION.</div>
-          <div className="line gate-cta">[ TAP TO ANSWER ]</div>
+          <div className="line">{cameBack ? 'AN INVITE CAME BACK TO YOU.' : 'YOU HAVE AN INVITATION.'}</div>
+          <div className="line gate-cta">{cameBack ? '[ TAP TO OPEN ]' : '[ TAP TO ANSWER ]'}</div>
         </div>
       )}
       {intro && <Logo glitch />}

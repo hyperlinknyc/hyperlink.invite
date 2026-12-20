@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Logo } from './Logo';
+import { ChainBarView } from './ChainBar';
 
 import {
   BLANK,
@@ -14,92 +15,9 @@ import {
   type Span,
   type TicketView,
 } from './lines';
-import { chainBarLabel, countdown } from '@/app/cards';
 
 export { BLANK, GLITCH_LOGO, L, LOGO };
 export type { ChainBar, Line, Progress, Span, TicketView };
-
-/** Seconds until `deadline`, ticking once a second while there is one. */
-function useSecondsLeft(deadline: number | null): number | null {
-  const left = () => (deadline === null ? null : Math.max(0, (deadline - Date.now()) / 1000));
-  const [secs, setSecs] = useState(left);
-  useEffect(() => {
-    setSecs(left());
-    if (deadline === null) return;
-    const id = window.setInterval(() => {
-      const now = left();
-      setSecs(now);
-      if (now === 0) window.clearInterval(id);
-    }, 1000);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deadline]);
-  return secs;
-}
-
-/**
- * The chain, just above the card: the people above the guest by first name,
- * the guest, and the people they get to bring — who fill in as they are
- * named. The guest's own link carries the time their code has left
- * until they accept, and their number after.
- *
- * Off-white and grey until the chain's colour is revealed on the last cards,
- * then every link turns that colour at once: the bar never gives it away.
- */
-function ChainBarView({ bar }: { bar: ChainBar }) {
-  const secs = useSecondsLeft(bar.you === null ? bar.deadline : null);
-  const lit = bar.lit?.hex;
-  type Node = { key: string; name: string; sub: string; kind: 'up' | 'you' | 'pick' | 'more' };
-  const nodes: Node[] = [
-    ...(bar.more ? [{ key: 'more', name: '', sub: '', kind: 'more' as const }] : []),
-    ...bar.above.map((a, i) => ({
-      key: `up${i}`,
-      name: a.name,
-      sub: `#${a.position}`,
-      kind: 'up' as const,
-    })),
-    { key: 'you', name: 'YOU', sub: bar.you ? `#${bar.you}` : '', kind: 'you' as const },
-    ...bar.picks.map((p, i) => ({
-      key: `pick${i}`,
-      name: p ? p.toUpperCase() : '?',
-      sub: p ? 'INVITED' : 'YOUR PICK',
-      kind: 'pick' as const,
-    })),
-  ];
-  return (
-    <div
-      className={`chainbar${lit ? ' lit' : ''}${secs !== null ? ' timed' : ''}`}
-      style={lit ? ({ '--chain': lit } as React.CSSProperties) : undefined}
-      role="img"
-      aria-label={chainBarLabel(bar, secs)}
-    >
-      <div className="cb-meta" aria-hidden="true">
-        <span>YOUR CHAIN</span>
-        {bar.open !== null && <span>{`${bar.open} OF ${bar.capacity} SPOTS LEFT`}</span>}
-      </div>
-      <div className="cb-row" aria-hidden="true">
-        {nodes.map((n) => (
-          <div
-            key={n.key}
-            className={`cb-node ${n.kind}${n.kind === 'pick' && n.name !== '?' ? ' named' : ''}`}
-          >
-            <span className="cb-top">
-              {n.kind === 'you' && secs !== null && (
-                <>
-                  <span className="cb-clock" />
-                  {countdown(secs)}
-                </>
-              )}
-            </span>
-            {n.kind === 'more' ? <span className="cb-dots">···</span> : <span className="cb-link" />}
-            <span className="cb-name">{n.name}</span>
-            <span className="cb-sub">{n.sub || '\u00a0'}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** Rough seconds left, by how many steps remain (this one included). */
 const SECS_LEFT = [0, 10, 25, 40, 50];
@@ -758,6 +676,8 @@ export function Screen({
   return (
     <div
       className={`crt${demo ? ' demo' : ''}`}
+      // The revealed chain colour, for everything on screen to settle on.
+      style={chain?.lit ? ({ '--chain-lit': chain.lit.hex } as React.CSSProperties) : undefined}
       onPointerDown={startPress}
       onPointerUp={endPress}
       onPointerCancel={cancelPress}
@@ -777,7 +697,10 @@ export function Screen({
           ))}
         </div>
       )}
-      <div className="log" ref={logRef}>
+      <div
+        className="log"
+        ref={logRef}
+      >
         {/* Just above the card and centred with it, so the two read as one. */}
         {progress && chain && <ChainBarView bar={chain} />}
         {/* Nothing until the first card: an empty card is a bare outlined

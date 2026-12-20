@@ -65,6 +65,9 @@ export type Invite = {
   /** Local only: this browser has handed it to the share sheet. The server
    *  cannot know whether a message was actually sent. */
   shared?: boolean;
+  /** A guest declined a code in this slot at some point: it came back to
+   *  the inviter, and may since hold its replacement. */
+  returned?: boolean;
 };
 
 export type Session = {
@@ -325,6 +328,44 @@ export const LOST_CODE_LINE: Line = {
  */
 export function accessPrompt(cfg: Settings): Line[] {
   return cfg.guestMail ? [...ACCESS_PROMPT, BLANK, LOST_CODE_LINE] : ACCESS_PROMPT;
+}
+
+/**
+ * /back — the link a guest who declined texts to whoever invited them — on
+ * the phone the inviter accepted on, where their session is saved: welcomed
+ * back by name, then straight to their board, where the freed slot waits as
+ * a new code. No code to type.
+ */
+export function welcomeBackLines(name: string): Line[] {
+  const who = name.trim().split(/\s+/)[0]?.toUpperCase() ?? '';
+  return [
+    BLANK,
+    L(who ? `WELCOME BACK, ${who}.` : 'WELCOME BACK.'),
+    L('AN INVITE YOU SENT CAME BACK TO YOU.'),
+    BLANK,
+    L("IT'S YOURS TO GIVE AGAIN.", 'dim'),
+    L('NAME SOMEONE NEW AND SEND IT.', 'dim'),
+  ];
+}
+
+/**
+ * /back somewhere their session isn't saved — another browser, another
+ * phone. The link can't sign them in by itself: the guest who declined
+ * sent it, so it carries nothing of the inviter's. Their own link can, and
+ * the node mails it to them when the invite comes back (inviteBackMail in
+ * lib/guestmail.ts); or the code, which still opens their node here.
+ */
+export function welcomeBackElsewhere(cfg: Settings): Line[] {
+  return [
+    BLANK,
+    L('WELCOME BACK.'),
+    L('AN INVITE YOU SENT CAME BACK TO YOU.'),
+    BLANK,
+    ...(cfg.guestMail
+      ? [L('YOUR LINK IS IN YOUR EMAIL. IT OPENS'), L('YOUR NODE — NO CODE NEEDED.'), BLANK]
+      : []),
+    ...accessPrompt(cfg),
+  ];
 }
 
 export const CLAIM_NAME_PROMPT: Line[] = [
@@ -612,11 +653,11 @@ export function addressLines(a: { state: string; address?: string; at?: string }
  * this, about forty lines that scrolled past before [ACCEPT]; nothing in it
  * changed, it was only cut where a reader would draw breath.
  *
- * Card 3: the invitation itself. The event block is fenced off with rules so
- * edition, date and place are the brightest lines on the card.
+ * Card 3: the invitation itself — who it is for, who saved the spot, and
+ * what holding it means. The event itself (edition, date, place) waits for
+ * the decision card, so it is on screen when they answer.
  */
 export function invitationLines(
-  s: Settings,
   invitedName?: string | null,
   /** The first name of whoever sent it, when known: it says who saved the
    *  spot rather than SOMEONE. */
@@ -635,17 +676,12 @@ export function invitationLines(
       : sender
         ? [L(saved), BLANK]
         : []),
-    /* `warn` is danger only and `cta` belongs to Instagram, so weight comes
-       from the rules and from dimming everything around them. */
-    RULE,
-    L(`${EVENT_NAME} — ${s.edition}`),
-    // What the night is, in two beats: how it travels, then how it feels.
-    L("A PARTY YOU CAN'T SEARCH FOR"),
-    L('LOSE THE SIGNAL. FOLLOW THE SOUND.'),
-    // Both halves can be blank while a date is still being settled.
-    ...dateLine(s),
-    L(s.hood),
-    RULE,
+    L('THE CHAIN IS THE GUEST LIST.'),
+    L('YOU ARE HOLDING A LINK.'),
+    // A norm, not a rule, so it sits outside the numbered block. Matched
+    // construction so the pair reads as a single statement.
+    L('NOBODY CARES WHAT YOU DO OUT THERE'),
+    L('NOBODY CARES WHAT YOU DO IN HERE.'),
   ];
 }
 
@@ -737,17 +773,24 @@ export function rules34Lines(): Line[] {
 }
 
 /**
- * Card 6: the decision, and nothing else to read past to reach it. What
- * declining costs is spelled out on the confirmation, where it is needed.
+ * Card 6: the decision, with the night itself right above it — edition,
+ * date, place — so a guest can tell whether they can make it on the screen
+ * where they answer, rather than finding out after. What declining costs is
+ * spelled out on the confirmation, where it is needed.
  */
-export function acceptLines(): Line[] {
+export function acceptLines(s: Settings): Line[] {
   return [
-    L('THE CHAIN IS THE GUEST LIST.'),
-    L('YOU ARE HOLDING A LINK.'),
-    // A norm, not a rule, so it sits outside the numbered block. Matched
-    // construction so the pair reads as a single statement.
-    L('NOBODY CARES WHAT YOU DO OUT THERE'),
-    L('NOBODY CARES WHAT YOU DO IN HERE.'),
+    /* `warn` is danger only and `cta` belongs to Instagram, so weight comes
+       from the rules and from dimming everything around them. */
+    RULE,
+    L(`${EVENT_NAME} — ${s.edition}`),
+    // What the night is, in two beats: how it travels, then how it feels.
+    L("A PARTY YOU CAN'T SEARCH FOR"),
+    L('LOSE THE SIGNAL. FOLLOW THE SOUND.'),
+    // Both halves can be blank while a date is still being settled.
+    ...dateLine(s),
+    L(s.hood),
+    RULE,
     BLANK,
     // The answer is a button. ACCEPT is lit; DECLINE is framed but not lit,
     // and only asks — the code burns on the confirmation after it.
@@ -798,6 +841,91 @@ export const DECLINED_LINES: Line[] = [
   LOGO,
   BLANK,
 ];
+
+/**
+ * The decline confirmation, for a guest someone invited. Their invitation is
+ * not lost by saying no: the slot goes back to whoever sent it (the inviter
+ * can mint one replacement into it), so the warning says where it goes
+ * instead of that it dies. The code itself still closes for good — a code
+ * that stayed open after a no could be forwarded, or taken back.
+ *
+ * The one big button sends it back, named for the inviter: one tap closes
+ * the code and opens the guest's messages with the note for them (page.tsx).
+ * Accepting instead stays, smaller, for anyone who changes their mind. A
+ * seed, which nobody sent, keeps CONFIRM_DECLINE.
+ */
+export function confirmDeclineLines(inviter: string | null): Line[] {
+  if (!inviter?.trim()) return CONFIRM_DECLINE;
+  const who = inviter.trim().toUpperCase();
+  return [
+    BLANK,
+    L('FINAL WARNING.', 'warn'),
+    L('DECLINING CLOSES THIS CODE FOR GOOD.', 'warn'),
+    L('IT WILL NEVER OPEN AGAIN FOR YOU.', 'warn'),
+    L(`YOUR INVITE GOES BACK TO ${who},`),
+    L('TO GIVE TO SOMEONE ELSE.'),
+    BLANK,
+    // What they came here to do is the big button, by name, so nobody who
+    // can't make it taps ACCEPT by mistake and ends up holding the invite.
+    { spans: [{ t: `>> SEND YOUR INVITE BACK TO ${who} <<`, act: 'confirm-decline', cls: 'cta' }] },
+    L('CLOSES THIS CODE AND OPENS YOUR MESSAGES', 'dim'),
+    BLANK,
+    {
+      spans: [
+        { t: 'CHANGED YOUR MIND? ', cls: 'dim' },
+        { t: '[ACCEPT INSTEAD]', act: 'accept' },
+      ],
+    },
+  ];
+}
+
+/**
+ * After the no, for a guest someone invited: the invitation is the
+ * inviter's again, and the one way they will hear so is from the guest —
+ * the inviter is never told by the node. So the card's one action is to
+ * send it back, the same way it came: from the guest's own phone, through
+ * the share sheet, where the thread it arrived in sits first. A seed keeps
+ * DECLINED_LINES.
+ */
+export function declinedLines(inviter: string | null): Line[] {
+  if (!inviter?.trim()) return DECLINED_LINES;
+  const who = inviter.trim().toUpperCase();
+  return [
+    BLANK,
+    L('UNDERSTOOD. THIS CODE IS CLOSED.'),
+    L(`THE INVITE GOES BACK TO ${who},`),
+    L('TO GIVE TO SOMEONE ELSE.', 'dim'),
+    BLANK,
+    { spans: [{ t: `>> SEND INVITE BACK TO ${who} <<`, act: 'sendback', cls: 'cta' }] },
+    L('OPENS YOUR MESSAGES — PICK THEM THERE', 'dim'),
+    BLANK,
+    LOGO,
+    BLANK,
+  ];
+}
+
+/**
+ * The text a guest who declined sends back to whoever invited them. In the
+ * guest's voice, like the invitation it answers, and the link goes last for
+ * the same reason (see inviteMessage in lib/sms.ts: iOS draws the preview
+ * card only for a lone URL at the very end).
+ *
+ * The link is the site at /back, nothing more: the same terminal, with a
+ * share card of its own that tells the inviter the invite came back and to
+ * send it to someone else (app/back). Opened on the inviter's own phone it
+ * restores their session, and their board offers the freed slot as a new
+ * code. It must never carry anything of the inviter's — their node link
+ * would hand the guest who declined the key to the inviter's place — and
+ * the declined code is dead, so it would only confuse.
+ */
+export function sendBackMessage(origin: string, token?: string | null): string {
+  return [
+    `can't make this one — giving my invite back to you.`,
+    `it's yours to send to someone else.`,
+    ``,
+    `${origin.replace(/\/+$/, '')}/back${token ? `?t=${token}` : ''}`,
+  ].join('\n');
+}
 
 /**
  * Name first, deliberately. The Instagram link is the only thing on the whole
@@ -895,15 +1023,19 @@ export function handleSkippedLines(cfg: Settings): Line[] {
  * on their phone is also the way back in, long after the text it came in
  * has scrolled away.
  */
-export function calendarLink(cfg: Settings, code?: string, ask = 'SAVE THE DATE'): Line[] {
+export function calendarLink(cfg: Settings, code?: string, last = false): Line[] {
   const href = code ? `/api/ical?c=${encodeURIComponent(code)}` : '/api/ical';
+  // Guests read past a bare button and tapped on; the line above it says
+  // why to tap. With their code the event carries it, and their link, so
+  // that is the reason given. (Links are no longer green: they take the
+  // chain's colour, so the line no longer names one.)
+  const ask: Line[] = code
+    ? last
+      ? [L('LAST STEP: YOUR CODE BACK IN', 'next'), L('IS SAVED IN THE CALENDAR.', 'next')]
+      : [L('YOUR CODE BACK IN IS SAVED', 'next'), L('IN THE CALENDAR.', 'next')]
+    : [L(last ? 'LAST STEP: SAVE THE DATE.' : 'SAVE THE DATE.', 'next')];
   return cfg.hasCalendar
-    ? [
-        // Guests read past a bare button and tapped on; the instruction sits
-        // right above it, as it does for Instagram.
-        L(`${ask}: TAP THE GREEN LINK`, 'next'),
-        { spans: [{ t: '>> ADD TO CALENDAR <<', href, cls: 'cta' }] },
-      ]
+    ? [...ask, { spans: [{ t: '>> ADD TO CALENDAR <<', href, cls: 'cta' }] }]
     : [];
 }
 
@@ -916,7 +1048,7 @@ export function calendarLink(cfg: Settings, code?: string, ask = 'SAVE THE DATE'
  */
 export function noInstagramClosingLines(cfg: Settings, code?: string): Line[] {
   return [
-    ...calendarLink(cfg, code, 'LAST STEP'),
+    ...calendarLink(cfg, code, true),
     ...(cfg.hasCalendar ? [BLANK] : []),
     ...handleSkippedLines(cfg),
   ];
@@ -956,13 +1088,67 @@ export function countWord(n: number): string {
  * counts as work too, so a guest who comes back to a decline is handed that
  * rather than being shown a dead end.
  */
-export function nextInvite(invites: Invite[], full: boolean): Invite | null {
-  const sorted = [...invites].sort((a, b) => a.slot - b.slot);
+export function nextInvite(
+  invites: Invite[],
+  full: boolean,
+  only: number | null = null
+): Invite | null {
+  // `only` holds the screen to one slot: the one that came back, on /back.
+  const sorted = invites
+    .filter((i) => only === null || i.slot === only)
+    .sort((a, b) => a.slot - b.slot);
   return (
     sorted.find((i) => i.status === 'unused' && !i.shared) ??
     (full ? null : sorted.find((i) => i.status === 'declined' && i.reissuable)) ??
     null
   );
+}
+
+/** The Done card's head on /back. Only the invitation that came back was
+ *  resent, so "all out" may not be true: it says who has that one now. */
+export function resentLines(who?: string | null): Line[] {
+  return [L(who ? `${who.toUpperCase()} HAS YOUR INVITE NOW.` : 'YOUR INVITE IS OUT AGAIN.')];
+}
+
+/** The end of a /back link opened without the inviter's own session. That
+ *  one invitation is all the link reaches, so everything else is pointed
+ *  at, not shown. `head` says how it stands: resentLines, or why there was
+ *  nothing to send. */
+export function backDoneLines(head: Line[]): Line[] {
+  return [
+    ...head,
+    BLANK,
+    L('YOUR TICKET, THE ADDRESS AND THE', 'dim'),
+    L('REST ARE AT YOUR OWN INVITE LINK.', 'dim'),
+    BLANK,
+    LOGO,
+  ];
+}
+
+/** A /back link with nothing left to send. */
+export function backNothingLines(full: boolean): Line[] {
+  return full
+    ? [L('THE ROOM SEALED — NOTHING LEFT TO SEND.')]
+    : [L('THAT INVITE IS ALREADY BACK OUT.')];
+}
+
+/** Over the naming card on /back, where the new code is minted unasked. */
+export function reopenedLines(who?: string | null): Line[] {
+  return [
+    L(who ? `${who.toUpperCase()}'S SPOT IS OPEN AGAIN.` : 'THE SPOT IS OPEN AGAIN.'),
+    BLANK,
+  ];
+}
+
+/**
+ * The slot that came back, for /back: the first one a guest declined that
+ * still has something to do. It is either waiting on a new code, or
+ * holding a replacement that has not gone out yet. Null when nothing came
+ * back, or it has already been sent on again.
+ */
+export function returnedSlot(invites: Invite[], full: boolean): number | null {
+  const back = invites.filter((i) => i.returned || i.status === 'declined');
+  return nextInvite(back, full)?.slot ?? null;
 }
 
 /** How a finished or in-flight invitation reads in the summary. One line. */
@@ -1218,11 +1404,12 @@ export function doneLines(
   code?: string,
   count: number = INVITES_PER_GUEST,
   /** No Instagram: the calendar moves to their last card, as its step. */
-  noInstagram = false
+  noInstagram = false,
+  /** In place of "all out", where that would not be true: see resentLines. */
+  head?: Line[]
 ): Line[] {
   return [
-    allOut(count),
-    L('THAT IS EVERY ONE YOU GET.'),
+    ...(head ?? [allOut(count), L('THAT IS EVERY ONE YOU GET.')]),
     BLANK,
     ...CAMERA_LINES,
     BLANK,

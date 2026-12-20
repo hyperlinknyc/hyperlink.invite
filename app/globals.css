@@ -76,7 +76,7 @@ a {
   flex-direction: column;
   animation: flicker 4s infinite;
   /* A low green bloom behind the card, as if lit from the screen itself. */
-  background: radial-gradient(ellipse 80% 55% at 50% 45%, rgba(62, 230, 62, 0.07), transparent 70%),
+  background: radial-gradient(ellipse 80% 55% at 50% 45%, color-mix(in srgb, var(--green) 7%, transparent), transparent 70%),
     var(--bg);
 }
 
@@ -157,18 +157,126 @@ a {
 }
 .seg.now {
   background: var(--green);
-  box-shadow: 0 0 6px rgba(62, 230, 62, 0.6);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--green) 60%, transparent);
 }
 .progress-text {
   display: flex;
   justify-content: space-between;
 }
 
+/* ── the invite's colour ─────────────────────────────────────────
+   From the moment they accept, the chain and the card's edge take on a
+   colour that keeps moving through every chain colour there is — never
+   resting on one, because which one is theirs is the reveal. Each step
+   they take makes it richer; once the ticket is paid it changes once a
+   phrase, on the song's clock; and when the colour is revealed the cycle
+   stops on theirs. Slow throughout, because it is not only the chain:
+
+   Everything that was the brand green — buttons, links, the progress
+   strip, the mark — is --green, and from the moment the chain shows,
+   --green is this colour too: off-white until they accept, then building
+   with them, then theirs. One colour on the whole screen, rising.
+
+   The cycle is the palette in lib/config.ts (CHAIN_PALETTE), round the
+   wheel: yellow, green, blue, violet, pink, white. A test keeps the two in
+   step, so this never shows a colour no chain has. Which colour is whose
+   stays out of the browser until the accept, as before: every guest sees
+   the same cycle. */
+@property --cb-hue {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e6e6e3;
+}
+/* On .crt, which holds the progress strip as well as the chain and the
+   card, so everything on screen takes the same colour. */
+.crt {
+  /* How much of the moving colour comes through, over the off-white. */
+  --cb-mix: 0%;
+  --cb-tint: color-mix(in oklab, var(--cb-hue) var(--cb-mix), #e6e6e3);
+  /* The accent starts plain, the off-white of the text, and only takes a
+     colour once the chain is on screen and charging (below). Nothing on
+     the terminal starts green. */
+  --green: var(--cb-tint);
+  /* The card's edge: the accent until the colour starts to move. */
+  --card-edge: var(--green);
+  --card-edge-a: 16%;
+  --card-halo: 0%;
+  transition: --cb-hue 1.2s ease;
+}
+/* Each level adds its colour cycle to the screen's own flicker. */
+.crt:has(.chainbar[data-charge='in']) {
+  --cb-mix: 30%;
+  animation: flicker 4s infinite, cb-hue 40s linear infinite;
+}
+.crt:has(.chainbar[data-charge='naming']) {
+  --cb-mix: 50%;
+  animation: flicker 4s infinite, cb-hue 30s linear infinite;
+}
+.crt:has(.chainbar[data-charge='linked']) {
+  --cb-mix: 70%;
+  animation: flicker 4s infinite, cb-hue 22s linear infinite;
+}
+/* With the song: one colour a phrase (four bars), changing over a beat
+   on the downbeat. Six phrases round. */
+.crt:has(.chainbar[data-charge='paid']) {
+  --cb-mix: 88%;
+  animation: flicker 4s infinite, cb-hue-phrases 44651.163ms linear infinite;
+}
+/* Revealed: the cycle stops, and settles on theirs. */
+.crt:has(.chainbar.lit) {
+  --cb-mix: 100%;
+  --cb-hue: var(--chain-lit, #e6e6e3);
+}
+.crt:not(.demo):has(.chainbar[data-charge='in']) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 22%;
+}
+.crt:not(.demo):has(.chainbar[data-charge='naming']) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 28%;
+  --card-halo: 5%;
+}
+.crt:not(.demo):has(.chainbar[data-charge='linked']) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 34%;
+  --card-halo: 9%;
+}
+.crt:not(.demo):has(.chainbar[data-charge='paid']),
+.crt:not(.demo):has(.chainbar.lit) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 40%;
+  --card-halo: 13%;
+}
+@keyframes cb-hue {
+  0%, 100% { --cb-hue: #f4ea68; }
+  16.667% { --cb-hue: #3ee63e; }
+  33.333% { --cb-hue: #73b6fa; }
+  50% { --cb-hue: #bb9af4; }
+  66.667% { --cb-hue: #f496bb; }
+  83.333% { --cb-hue: #e9e8e2; }
+}
+@keyframes cb-hue-phrases {
+  0%, 15.6% { --cb-hue: #f4ea68; }
+  16.667%, 32.3% { --cb-hue: #3ee63e; }
+  33.333%, 48.9% { --cb-hue: #73b6fa; }
+  50%, 65.6% { --cb-hue: #bb9af4; }
+  66.667%, 82.3% { --cb-hue: #f496bb; }
+  83.333%, 98.9% { --cb-hue: #e9e8e2; }
+  100% { --cb-hue: #f4ea68; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No moving colour: the chain stays off-white, the card green, until
+     the reveal. */
+  .log { animation: none !important; }
+}
+
 /* ── the chain, just above the card ──────────────────────────────
-   Off-white and grey on purpose until the chain's colour is revealed on the
-   last cards: green here would read as a colour, and the brand green is one
-   of the chains. Each link draws half of the line to each neighbour, so the
-   line meets in the middle whatever width the links end up. */
+   Never one steady colour before the chain's own is revealed on the last
+   cards: a single colour here would read as theirs, and the brand green is
+   one of the chains. Off-white and grey until they accept; after that, only
+   the invite's colour, which moves through every chain colour (above).
+   Each link draws half of the line to each neighbour, so the line meets in
+   the middle whatever width the links end up. */
 
 .chainbar {
   flex: none;
@@ -178,32 +286,51 @@ a {
      would alone. */
   margin: auto auto 0;
   padding: 0 6px;
-  /* The strip's size, so 42ch is the same width as the strip above; the
-     rows inside are a step smaller. */
-  font-size: 0.78em;
+  /* Body size here, so 42ch is the card's width and the chain spans the
+     card it sits on: at the strip's narrower width, six links left each
+     name a few letters and the labels were set too small to read. The rows
+     inside set their own sizes. */
   letter-spacing: 0.06em;
   position: relative;
   z-index: 2;
   --chain: var(--text);
+  /* How far down the link row the links sit: below the countdown while
+     there is one. Set here so the spark finds the line too. */
+  --lk: 0px;
+  /* The colour moves on one link per step. Matches LIT_STEP_MS. */
+  --cb-step: 120ms;
+  /* A line between two links that are both in, and a link that is in —
+     the grey they always were, until the invite's colour starts to come
+     through (see "the invite's colour" below). */
+  --cb-live: color-mix(in oklab, var(--cb-tint) 38%, var(--bg));
+  --cb-ink: color-mix(in oklab, var(--cb-tint) 56%, var(--bg));
+  /* The small words — YOUR CHAIN, seat numbers, INVITED. Lighter than
+     --dim, which is too faint at this size to read on a phone. */
+  --cb-label: #a3a39e;
 }
-.cb-meta,
+.chainbar.timed {
+  --lk: calc(1.35em + 3px);
+}
+.cb-meta {
+  font-size: 0.76em;
+}
 .cb-row {
-  font-size: 0.9em;
+  font-size: 0.86em;
 }
 .cb-meta {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  color: var(--dim);
+  color: var(--cb-label);
   letter-spacing: 0.1em;
   margin-bottom: 7px;
 }
 .cb-row {
   display: flex;
   align-items: flex-start;
+  position: relative;
 }
 .cb-node {
-  --lk: 0px;
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -211,9 +338,6 @@ a {
   align-items: center;
   gap: 3px;
   position: relative;
-}
-.chainbar.timed .cb-node {
-  --lk: calc(1.35em + 3px);
 }
 .cb-node.more {
   flex: 0 0 auto;
@@ -226,7 +350,13 @@ a {
   top: calc(var(--lk) + 5px);
   height: 2px;
   background: var(--faint);
-  transition: background-color 1.2s ease;
+  transition: background-color 0.6s ease;
+}
+/* Solid between two links that are both in: the line is drawn as the guest
+   joins it, and out to each person as they are named. */
+.cb-node.lin::before,
+.cb-node.rin::after {
+  background: var(--cb-live);
 }
 .cb-node:not(:first-child)::before {
   left: 0;
@@ -281,7 +411,7 @@ a {
   height: 12px;
   border: 2px solid var(--dim);
   border-radius: 7px;
-  transition: border-color 1.2s ease, box-shadow 1.2s ease;
+  transition: border-color 1.2s ease, box-shadow 1.2s ease, background-color 0.6s ease;
 }
 .cb-dots {
   height: 12px;
@@ -289,8 +419,11 @@ a {
   align-items: center;
   color: var(--dim);
 }
+.cb-node.up .cb-link {
+  border-color: var(--cb-ink);
+}
 .cb-node.you .cb-link {
-  border-color: var(--text);
+  border-color: var(--cb-tint);
   box-shadow: var(--glow);
 }
 .cb-node.pick .cb-link {
@@ -299,8 +432,233 @@ a {
 }
 .cb-node.pick.named .cb-link {
   border-style: solid;
-  border-color: var(--dim);
+  border-color: var(--cb-ink);
 }
+/* Paid: their own link is filled in, not just drawn. */
+.cb-node.you.paid .cb-link {
+  background: color-mix(in srgb, var(--cb-tint) 30%, transparent);
+}
+
+/* The spark: a bright head with a short tail, run along the line by
+   ChainBar.tsx from link to link. Off-white, or the chain's colour when it
+   is carrying the colour. Never seen at rest. */
+.cb-spark {
+  position: absolute;
+  left: 0;
+  top: calc(var(--lk) + 6px);
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  color: var(--cb-tint);
+}
+.cb-spark::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -1px;
+  width: 28px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, currentColor);
+}
+.cb-spark::after {
+  content: '';
+  position: absolute;
+  left: -2.5px;
+  top: -2.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 6px 1px currentColor;
+}
+
+/* ── at rest: hotter with every step ─────────────────────────────
+   Between the moments, something is always being passed along the line:
+   a light runs back and forth over the live stretch (liveSpan in
+   chainMotion.ts — ChainBar.tsx puts its ends in --sa and --sb), and the
+   links and lines on it glow and pulse. Each step widens the stretch and
+   turns everything up. The ticket turns the line into the waveform of a
+   song; the colour lands on top of it, and the song goes on in the
+   colour. */
+
+/* Open: their own link breathes. It is waiting on them. */
+.chainbar[data-charge='open'] .cb-node.you .cb-link {
+  animation: cb-breathe 2.6s ease-in-out infinite;
+}
+@keyframes cb-breathe {
+  0%, 100% { box-shadow: 0 0 2px rgba(230, 230, 227, 0.12); }
+  50% { box-shadow: 0 0 9px rgba(230, 230, 227, 0.6); }
+}
+
+/* How hot each level runs: one round trip of the light, one pulse of the
+   glow, and how far the glow reaches. The stretch widens at each level
+   too, so the light moves faster each time even where the trip does not
+   get shorter — but unhurried, so the eye can follow what is being
+   passed: roughly 50, 120, then 230 px a second. */
+.chainbar[data-charge='in'] {
+  --cb-pass: 2.6s;
+  --cb-pulse: 2s;
+  --cb-heat: 5px;
+  --cb-heat-a: 35%;
+  --cb-bead: 0.7;
+}
+.chainbar[data-charge='naming'] {
+  --cb-pass: 2.2s;
+  --cb-pulse: 1.4s;
+  --cb-heat: 8px;
+  --cb-heat-a: 50%;
+  --cb-bead: 0.85;
+}
+.chainbar[data-charge='linked'] {
+  --cb-pass: 2.8s;
+  --cb-pulse: 1s;
+  --cb-heat: 11px;
+  --cb-heat-a: 65%;
+  --cb-bead: 1;
+}
+/* After the ticket: the glow a link gives off as the song passes through
+   it (see "the waveform" below). */
+.chainbar[data-charge='paid'],
+.chainbar[data-charge='lit'] {
+  --cb-bead: 1;
+  --cb-glow: color-mix(in srgb, var(--cb-tint) 75%, transparent);
+}
+.chainbar[data-charge='lit'] {
+  --cb-glow: color-mix(in srgb, var(--chain) 80%, transparent);
+}
+
+/* The light that runs back and forth: the spark's head and tail, turned
+   round at each end while it is slowest, so the tail always trails. */
+.cb-shuttle {
+  position: absolute;
+  left: 0;
+  top: calc(var(--lk) + 6px);
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 1;
+  color: var(--cb-tint);
+  transform-origin: 0 0;
+  opacity: var(--cb-bead, 1);
+  transition: opacity 0.2s ease;
+  animation: cb-shuttle var(--cb-pass, 2.6s) infinite;
+}
+.chainbar[data-charge='lit'] .cb-shuttle {
+  color: var(--chain);
+}
+/* Out of the way while a spark delivers a step. */
+.chainbar.flying .cb-shuttle {
+  opacity: 0;
+}
+.cb-shuttle::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -1px;
+  width: 20px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, currentColor);
+}
+.cb-shuttle::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 6px 1px currentColor;
+}
+@keyframes cb-shuttle {
+  0% { transform: translateX(var(--sa)) scaleX(1); animation-timing-function: ease-in-out; }
+  49.99% { transform: translateX(var(--sb)) scaleX(1); }
+  50% { transform: translateX(var(--sb)) scaleX(-1); animation-timing-function: ease-in-out; }
+  100% { transform: translateX(var(--sa)) scaleX(-1); }
+}
+/* Before the beat: the live stretch glows, and pulses. */
+.chainbar[data-charge='in'] .cb-node.hot .cb-link,
+.chainbar[data-charge='naming'] .cb-node.hot .cb-link,
+.chainbar[data-charge='linked'] .cb-node.hot .cb-link {
+  animation: cb-hot var(--cb-pulse) ease-in-out infinite;
+}
+/* The dots are text: a glow round their box would draw the box. They
+   brighten instead. */
+.chainbar[data-charge='linked'] .cb-node.hot .cb-dots {
+  animation: cb-line var(--cb-pulse) ease-in-out infinite;
+}
+@keyframes cb-hot {
+  0%, 100% { box-shadow: 0 0 3px color-mix(in srgb, var(--cb-tint) 18%, transparent); }
+  50% { box-shadow: 0 0 var(--cb-heat) color-mix(in srgb, var(--cb-tint) var(--cb-heat-a), transparent); }
+}
+.chainbar[data-charge='in'] .cb-node.hl::before,
+.chainbar[data-charge='in'] .cb-node.hr::after,
+.chainbar[data-charge='naming'] .cb-node.hl::before,
+.chainbar[data-charge='naming'] .cb-node.hr::after,
+.chainbar[data-charge='linked'] .cb-node.hl::before,
+.chainbar[data-charge='linked'] .cb-node.hr::after {
+  background: color-mix(in oklab, var(--cb-tint) 60%, var(--bg));
+  animation: cb-line var(--cb-pulse) ease-in-out infinite;
+}
+@keyframes cb-line {
+  0%, 100% { filter: none; }
+  50% { filter: brightness(1.6); }
+}
+
+/* The analyzer: after the ticket, the line between every two links that
+   are both in is drawn by chainWave.ts on this canvas — the song in
+   chainMotion.ts as its spectrum, lows left, highs right — and the line it
+   replaces steps aside. The canvas takes its colour from here. */
+.cb-wave {
+  position: absolute;
+  left: 0;
+  /* Centred on the line, which runs 6px below the top of a link, and tall
+     enough for the bars to rise well past the links — up over the space
+     beside YOUR CHAIN and down between the names. They stop short of every
+     word (chainWave.ts measures them). Matches HEIGHT in chainWave.ts. */
+  top: calc(var(--lk) + 6px - 30px);
+  width: 100%;
+  height: 60px;
+  pointer-events: none;
+  color: var(--cb-tint);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, currentColor 60%, transparent));
+}
+.chainbar.lit .cb-wave {
+  color: var(--chain);
+}
+.chainbar.wave .cb-node.lin::before,
+.chainbar.wave .cb-node.rin::after {
+  visibility: hidden;
+}
+
+/* The slam's blast: rings that leave the guest's link and cross the chain,
+   and a flash over the whole screen, brightest at their link. Made by
+   ChainBar.tsx for the moment, then taken away. */
+.cb-shock {
+  position: absolute;
+  top: calc(var(--lk) + 6px);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--cb-tint);
+  box-shadow: 0 0 10px var(--cb-tint), inset 0 0 6px var(--cb-tint);
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+}
+.cb-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0;
+  mix-blend-mode: screen;
+}
+
 .cb-name,
 .cb-sub {
   max-width: 100%;
@@ -314,17 +672,32 @@ a {
 }
 .cb-node.pick:not(.named) .cb-name,
 .cb-sub {
-  color: var(--dim);
+  color: var(--cb-label);
 }
 .cb-sub {
-  font-size: 0.86em;
-  letter-spacing: 0.02em;
+  font-size: 0.9em;
+  letter-spacing: 0.03em;
 }
 /* Revealed: every link, the people they named included, and the line
-   between them, in the chain's colour. A pick still unnamed stays dashed. */
+   between them, in the chain's colour. A pick still unnamed stays dashed.
+   It runs down from the top one link per step, behind the coloured spark,
+   rather than turning all at once. */
+.chainbar.lit .cb-node .cb-link,
+.chainbar.lit .cb-node .cb-name {
+  transition-delay: calc(var(--i) * var(--cb-step));
+}
+.chainbar.lit .cb-node::before {
+  transition-delay: calc((var(--i) - 0.5) * var(--cb-step));
+}
+.chainbar.lit .cb-node::after {
+  transition-delay: calc(var(--i) * var(--cb-step));
+}
 .chainbar.lit .cb-node .cb-link {
   border-color: var(--chain);
   box-shadow: 0 0 6px color-mix(in srgb, var(--chain) 50%, transparent);
+}
+.chainbar.lit .cb-node.you.paid .cb-link {
+  background: color-mix(in srgb, var(--chain) 35%, transparent);
 }
 .chainbar.lit .cb-node.pick:not(.named) .cb-link {
   box-shadow: none;
@@ -336,9 +709,39 @@ a {
 .chainbar.lit .cb-node.you .cb-name {
   color: var(--chain);
 }
+/* Each link swells as the song passes through it: --e is how loud the
+   song is at that link right now, 0 to 1, set by chainWave.ts every frame.
+   After the lit rules, so it outranks their glow; no easing, or the links
+   would trail the waveform. */
+.chainbar.wave .cb-node .cb-link {
+  transition-property: border-color, background-color;
+  transform: scale(calc(1 + var(--e, 0) * 0.2));
+  filter: brightness(calc(1 + var(--e, 0) * 0.75));
+  box-shadow: 0 0 calc(2px + var(--e, 0) * 10px) var(--cb-glow);
+}
+/* The colour cuts every bar on the waveform; the links cut with it, rather
+   than easing in a second late. Once lit, the colour's own cascade eases
+   down the links as before. */
+.chainbar.wave[data-charge='paid'] .cb-node .cb-link {
+  transition-property: background-color;
+}
+.chainbar.wave .cb-node.pick:not(.named) .cb-link {
+  box-shadow: none;
+}
+.chainbar.wave .cb-node .cb-dots {
+  filter: brightness(calc(1 + var(--e, 0) * 0.75));
+}
 @media (prefers-reduced-motion: reduce) {
   .cb-clock::after { animation: none; }
   .cb-link, .cb-name, .cb-node::before, .cb-node::after { transition: none; }
+  .chainbar .cb-link,
+  .chainbar .cb-dots,
+  .chainbar .cb-row,
+  .chainbar .cb-node::before,
+  .chainbar .cb-node::after { animation: none !important; }
+  .cb-spark,
+  .cb-shuttle { display: none; }
+  .chainbar.wave .cb-node .cb-link { transform: none; }
 }
 
 /* ── log ───────────────────────────────────────────────────────── */
@@ -394,19 +797,19 @@ a.cta {
   color: var(--green);
   font-weight: 700;
   text-decoration: none;
-  text-shadow: 0 0 9px rgba(62, 230, 62, 0.6);
+  text-shadow: 0 0 9px color-mix(in srgb, var(--green) 60%, transparent);
   border: 1px solid var(--green);
   border-radius: 3px;
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.25), inset 0 0 8px rgba(62, 230, 62, 0.1);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 25%, transparent), inset 0 0 8px color-mix(in srgb, var(--green) 10%, transparent);
   animation: cta-glow 2.2s ease-in-out infinite;
 }
 
 @keyframes cta-glow {
   0%, 100% {
-    box-shadow: 0 0 8px rgba(62, 230, 62, 0.2), inset 0 0 6px rgba(62, 230, 62, 0.08);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--green) 20%, transparent), inset 0 0 6px color-mix(in srgb, var(--green) 8%, transparent);
   }
   50% {
-    box-shadow: 0 0 20px rgba(62, 230, 62, 0.5), inset 0 0 10px rgba(62, 230, 62, 0.22);
+    box-shadow: 0 0 20px color-mix(in srgb, var(--green) 50%, transparent), inset 0 0 10px color-mix(in srgb, var(--green) 22%, transparent);
   }
 }
 
@@ -453,7 +856,7 @@ a.cta {
 }
 .live .cursor {
   background: var(--green);
-  box-shadow: 0 0 6px rgba(62, 230, 62, 0.6);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--green) 60%, transparent);
 }
 .live-hint {
   color: var(--green);
@@ -516,9 +919,9 @@ a.cta:active {
   width: min(46vw, 190px);
   height: auto;
   color: var(--green);
-  filter: drop-shadow(0 0 6px rgba(62, 230, 62, 0.75))
-    drop-shadow(0 0 18px rgba(62, 230, 62, 0.35))
-    drop-shadow(0 0 40px rgba(62, 230, 62, 0.18));
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--green) 75%, transparent))
+    drop-shadow(0 0 18px color-mix(in srgb, var(--green) 35%, transparent))
+    drop-shadow(0 0 40px color-mix(in srgb, var(--green) 18%, transparent));
   animation: logo-breathe 3.4s ease-in-out infinite;
 }
 
@@ -978,15 +1381,18 @@ a.ticket-btn:active {
   position: relative;
   z-index: 1;
   padding: 18px 14px 16px;
-  border: 1px solid rgba(62, 230, 62, 0.16);
+  /* The edge, the wash at the top and the halo follow the invite's colour
+     (above); green until it starts to move. */
+  border: 1px solid color-mix(in srgb, var(--card-edge, #e6e6e3) var(--card-edge-a, 16%), transparent);
   border-radius: 14px;
   background:
-    linear-gradient(180deg, rgba(62, 230, 62, 0.035), rgba(62, 230, 62, 0) 40%),
+    linear-gradient(180deg, color-mix(in srgb, var(--card-edge, #e6e6e3) 3.5%, transparent), transparent 40%),
     #0b0d0c;
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.03) inset,
     0 24px 60px rgba(0, 0, 0, 0.6),
-    0 0 0 1px rgba(0, 0, 0, 0.7);
+    0 0 0 1px rgba(0, 0, 0, 0.7),
+    0 0 40px color-mix(in srgb, var(--card-edge, #e6e6e3) var(--card-halo, 0%), transparent);
   transition:
     transform 200ms cubic-bezier(0.4, 0, 0.6, 1),
     opacity 200ms ease-in;
@@ -1027,34 +1433,34 @@ a.ticket-btn:active {
   0% {
     opacity: 0;
     transform: scale(0.96);
-    border-color: rgba(62, 230, 62, 0.5);
+    border-color: color-mix(in srgb, var(--card-edge, #e6e6e3) 50%, transparent);
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.03) inset,
       0 24px 60px rgba(0, 0, 0, 0.6),
       0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 0 0 1px rgba(62, 230, 62, 0.22),
-      0 0 36px rgba(62, 230, 62, 0.2);
+      0 0 0 1px color-mix(in srgb, var(--card-edge, #e6e6e3) 22%, transparent),
+      0 0 36px color-mix(in srgb, var(--card-edge, #e6e6e3) 20%, transparent);
   }
   45% {
     opacity: 1;
     transform: scale(1);
-    border-color: rgba(62, 230, 62, 0.38);
+    border-color: color-mix(in srgb, var(--card-edge, #e6e6e3) 38%, transparent);
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.03) inset,
       0 24px 60px rgba(0, 0, 0, 0.6),
       0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 0 0 1px rgba(62, 230, 62, 0.12),
-      0 0 28px rgba(62, 230, 62, 0.12);
+      0 0 0 1px color-mix(in srgb, var(--card-edge, #e6e6e3) 12%, transparent),
+      0 0 28px color-mix(in srgb, var(--card-edge, #e6e6e3) 12%, transparent);
   }
   100% {
     opacity: 1;
-    border-color: rgba(62, 230, 62, 0.16);
+    border-color: color-mix(in srgb, var(--card-edge, #e6e6e3) var(--card-edge-a, 16%), transparent);
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.03) inset,
       0 24px 60px rgba(0, 0, 0, 0.6),
       0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 0 0 1px rgba(62, 230, 62, 0),
-      0 0 28px rgba(62, 230, 62, 0);
+      0 0 0 1px color-mix(in srgb, var(--card-edge, #e6e6e3) 0%, transparent),
+      0 0 40px color-mix(in srgb, var(--card-edge, #e6e6e3) var(--card-halo, 0%), transparent);
   }
 }
 @keyframes card-fade {
@@ -1183,7 +1589,7 @@ a.ticket-btn:active {
   gap: 10px;
   margin-top: 1.2em;
   padding-top: 0.9em;
-  border-top: 1px solid rgba(62, 230, 62, 0.12);
+  border-top: 1px solid color-mix(in srgb, var(--green) 12%, transparent);
 }
 .nav-btn {
   min-height: 46px;
@@ -1218,8 +1624,8 @@ a.ticket-btn:active {
   color: var(--green);
   font-weight: 700;
   border: 1px solid var(--green);
-  text-shadow: 0 0 9px rgba(62, 230, 62, 0.55);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2), inset 0 0 8px rgba(62, 230, 62, 0.08);
+  text-shadow: 0 0 9px color-mix(in srgb, var(--green) 55%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent), inset 0 0 8px color-mix(in srgb, var(--green) 8%, transparent);
   animation: cta-glow 2.2s ease-in-out infinite;
 }
 .nav-next:hover,
@@ -1302,7 +1708,7 @@ a.ticket-btn:active {
   padding: 10px 12px;
   border: 1px solid var(--faint);
   border-radius: 8px;
-  background: rgba(62, 230, 62, 0.02);
+  background: color-mix(in srgb, var(--green) 2%, transparent);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition:
@@ -1317,8 +1723,8 @@ a.ticket-btn:active {
 }
 .tsel-row.on {
   border-color: var(--green);
-  background: rgba(62, 230, 62, 0.06);
-  box-shadow: 0 0 0 1px rgba(62, 230, 62, 0.25), 0 0 16px rgba(62, 230, 62, 0.16);
+  background: color-mix(in srgb, var(--green) 6%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--green) 25%, transparent), 0 0 16px color-mix(in srgb, var(--green) 16%, transparent);
 }
 .tsel-row:has(input:focus-visible) {
   outline: 1px dashed var(--green);
@@ -1329,7 +1735,7 @@ a.ticket-btn:active {
   font-weight: 700;
   line-height: 1.2;
   color: var(--green);
-  text-shadow: 0 0 8px rgba(62, 230, 62, 0.3);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--green) 30%, transparent);
 }
 .tsel-body {
   display: flex;
@@ -1364,7 +1770,7 @@ a.ticket-btn:active {
   padding: 0 4px;
   color: var(--green);
   font-weight: 700;
-  border: 1px solid rgba(62, 230, 62, 0.6);
+  border: 1px solid color-mix(in srgb, var(--green) 60%, transparent);
   border-radius: 4px;
 }
 .tsel-tag {
@@ -1424,8 +1830,8 @@ a.ticket-btn:active {
 }
 @keyframes tsel-lock {
   30% {
-    background: rgba(62, 230, 62, 0.16);
-    box-shadow: 0 0 0 2px var(--green), 0 0 30px rgba(62, 230, 62, 0.5);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+    box-shadow: 0 0 0 2px var(--green), 0 0 30px color-mix(in srgb, var(--green) 50%, transparent);
   }
 }
 .tsel-go {
@@ -1441,8 +1847,8 @@ a.ticket-btn:active {
   background: transparent;
   border: 1px solid var(--green);
   border-radius: 6px;
-  text-shadow: 0 0 9px rgba(62, 230, 62, 0.55);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2), inset 0 0 8px rgba(62, 230, 62, 0.08);
+  text-shadow: 0 0 9px color-mix(in srgb, var(--green) 55%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent), inset 0 0 8px color-mix(in srgb, var(--green) 8%, transparent);
   animation: cta-glow 2.2s ease-in-out infinite;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -1483,13 +1889,13 @@ a.ticket-btn:active {
   width: 100%;
   padding: 12px 12px 10px;
   color: var(--text);
-  background: rgba(62, 230, 62, 0.02);
+  background: color-mix(in srgb, var(--green) 2%, transparent);
   border: 1px solid #3a3a38;
   border-radius: 8px;
 }
 .tier.picked {
   border-color: var(--green);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent);
 }
 .tier-top {
   display: flex;
@@ -1565,7 +1971,7 @@ a.ticket-btn:active {
 .addon.on {
   border-style: solid;
   border-color: var(--green);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent);
 }
 .addon.working {
   cursor: progress;
@@ -1637,7 +2043,7 @@ a.ticket-btn:active {
   color: #5a5a57;
 }
 .pay-email-input:focus {
-  border-color: #3ee63e;
+  border-color: var(--green);
 }
 .pay-email-input.bad {
   border-color: #ffb340;
