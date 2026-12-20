@@ -680,3 +680,45 @@ test('opening /back elsewhere points them to their emailed link, or their code',
   assert.doesNotMatch(none, /EMAIL/);
   assert.match(none, /ENTER YOUR ACCESS CODE/);
 });
+
+// ── /back: only the invitation that came back ──────────────────────────
+
+test('nextInvite can be held to one slot', () => {
+  const invites: C.Invite[] = [
+    { slot: 1, code: 'A', status: 'declined', reissuable: true, returned: true },
+    { slot: 2, code: 'B', status: 'unused' },
+  ];
+  // Left alone, the unsent one comes first.
+  assert.equal(C.nextInvite(invites, false)?.slot, 2);
+  // Held to the slot that came back, the other is never offered.
+  assert.equal(C.nextInvite(invites, false, 1)?.slot, 1);
+  assert.equal(C.nextInvite(invites, true, 1), null);
+  const sent = invites.map((i) => (i.slot === 1 ? { ...i, status: 'unused' as const, reissuable: false, shared: true } : i));
+  assert.equal(C.nextInvite(sent, false, 1), null);
+});
+
+test('returnedSlot finds the invitation that came back, even once replaced', () => {
+  const unsent: C.Invite = { slot: 1, code: 'A', status: 'unused' };
+  assert.equal(C.returnedSlot([unsent], false), null);
+  // Declined, waiting on a new code.
+  const declined: C.Invite = { slot: 2, code: 'B', status: 'declined', reissuable: true, returned: true };
+  assert.equal(C.returnedSlot([unsent, declined], false), 2);
+  // The room sealed: nothing can be sent again.
+  assert.equal(C.returnedSlot([unsent, declined], true), null);
+  // Replaced but not sent yet: still the one to finish.
+  const replaced: C.Invite = { slot: 2, code: 'C', status: 'unused', returned: true };
+  assert.equal(C.returnedSlot([unsent, replaced], false), 2);
+  // Replaced and sent, or taken: nothing waiting.
+  assert.equal(C.returnedSlot([unsent, { ...replaced, shared: true }], false), null);
+  assert.equal(C.returnedSlot([unsent, { ...replaced, status: 'accepted' }], false), null);
+});
+
+test('the /back Done card says who has the invite, not that all are out', () => {
+  const lines = C.doneLines(SETTINGS.off, 'ABC234', 2, false, C.resentLines('alex')).map(lineText);
+  assert.equal(lines[0], 'ALEX HAS YOUR INVITE NOW.');
+  assert.ok(!lines.some((t) => /ARE OUT|EVERY ONE YOU GET/.test(t)));
+  assert.equal(lineText(C.resentLines(null)[0]), 'YOUR INVITE IS OUT AGAIN.');
+  assert.equal(lineText(C.reopenedLines('maya')[0]), "MAYA'S SPOT IS OPEN AGAIN.");
+  // Without a head it is unchanged.
+  assert.equal(lineText(C.doneLines(SETTINGS.off, 'ABC234', 2)[0]), 'BOTH INVITATIONS ARE OUT.');
+});

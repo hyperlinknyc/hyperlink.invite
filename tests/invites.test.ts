@@ -146,6 +146,26 @@ test('declining kills that code and leaves the sibling untouched', async () => {
   assert.equal(slots.find((s) => s.slot === 2)?.reissuable, false);
 });
 
+test('a slot that came back stays marked returned once it is replaced', async () => {
+  await reset(40);
+  const g = await guest('MIA');
+  await declineInvite(g.invites[0].code);
+
+  let slots = await inviteSlots(g.code);
+  assert.equal(slots.find((s) => s.slot === 1)?.returned, true);
+  assert.equal(slots.find((s) => s.slot === 2)?.returned, false);
+
+  // The replacement is the same invitation coming back, so /back can
+  // still find it on a second visit.
+  const r = await reissueInvite(g.code, 1);
+  assert.equal(r.ok, true);
+  slots = await inviteSlots(g.code);
+  const one = slots.find((s) => s.slot === 1);
+  assert.equal(one?.status, 'unused');
+  assert.equal(one?.reissuable, false);
+  assert.equal(one?.returned, true);
+});
+
 test('a declined code is spent for good — it cannot be accepted', async () => {
   await reset(40);
   const g = await guest();

@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     if (res.inviter.email && res.inviter.urlToken) {
       void sendInviteBack(res.inviter.email, {
         invitedName: res.inviter.invitedName,
-        nodeUrl: `${origin}/n/${res.inviter.urlToken}`,
+        nodeUrl: `${origin}/n/${res.inviter.urlToken}?back`,
       }).catch(() => {});
     }
   }

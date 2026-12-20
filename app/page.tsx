@@ -57,6 +57,9 @@ import {
   namePromptLines,
   mergeInvites,
   nextInvite,
+  returnedSlot,
+  reopenedLines,
+  resentLines,
   isExtraInvite,
   inviteSummary,
   inviteStep,
@@ -192,6 +195,12 @@ export default function Home() {
   const sessionRef = useRef<Session | null>(null);
   // Set once the ticket is settled, so a returning guest is not asked twice.
   const paidRef = useRef(false);
+  // Opened at /back: the link a guest who declined sends their inviter.
+  const onBackRef = useRef(false);
+  // On /back, the one slot that came back. Everything that picks the next
+  // invitation is held to it, so the inviter resends that one alone; any
+  // other invitation still unsent waits for an ordinary visit.
+  const backSlotRef = useRef<number | null>(null);
   // Held across the address prompt: the reveal is printed on the far side of
   // it, so what the payoff needs has to survive the phase change.
   // Held between typing an address and confirming it.
@@ -572,6 +581,7 @@ export default function Home() {
       // /back is the link a guest who declined texts to whoever invited
       // them: the same terminal, opened to welcome the inviter back.
       const onBack = window.location.pathname.replace(/\/+$/, '') === '/back';
+      onBackRef.current = onBack;
       setCameBack(onBack);
 
       // Then the line rings, and the guest picks up (see `gate` above).
@@ -673,10 +683,13 @@ export default function Home() {
         }
         saveSession();
 
-        // Back for the invite that came back: welcomed by name, then the
-        // board, where the freed slot is waiting as a new code.
-        if (onBack) {
+        // Back for the invite that came back: welcomed by name, then
+        // straight to that one invitation. If it has already gone out again,
+        // this is an ordinary visit.
+        const back = onBack ? returnedSlot(saved.invites, !!saved.full) : null;
+        if (back !== null) {
           if (!(await showCard(welcomeBackLines(saved.name ?? ''), { advance: 'tap' }))) return;
+          backSlotRef.current = back;
           await askEmailOrResume(saved);
           return;
         }
@@ -808,7 +821,7 @@ export default function Home() {
     // flow picks up as a restore would: their board, any invitation still
     // to send, the ticket, then the closing cards with their chain's colour
     // and the Instagram link.
-    if (res.unpaid && res.resume && code) {
+    if ((res.unpaid || onBackRef.current) && res.resume && code) {
       const r = res.resume;
       demoRef.current = !!res.demo;
       setDemoWorld(!!res.demo);
@@ -830,13 +843,24 @@ export default function Home() {
           instagramOnFile: !!r.instagramOnFile,
           noInstagram: !!r.noInstagram,
           fromNode: true,
+          ...(res.unpaid ? {} : { ticketPaid: true }),
         };
-        sessionRef.current = sess;
-        restoredRef.current = true;
-        codeRef.current = code;
-        saveSession();
-        await askEmailOrResume(sess);
-        return;
+        // Opened from the link to the invite that came back — on /back it
+        // is asked for even once they have paid. Welcomed by name, then
+        // that one invitation. Nothing came back: on as before.
+        const back = onBackRef.current ? returnedSlot(sess.invites, sess.full ?? false) : null;
+        if (back !== null || res.unpaid) {
+          sessionRef.current = sess;
+          restoredRef.current = true;
+          codeRef.current = code;
+          saveSession();
+          if (back !== null) {
+            if (!(await showCard(welcomeBackLines(sess.name), { advance: 'tap' }))) return;
+            backSlotRef.current = back;
+          }
+          await askEmailOrResume(sess);
+          return;
+        }
       }
       // The invitations could not be read: the ticket alone, as before.
     }
@@ -859,7 +883,13 @@ export default function Home() {
   // so a forwarded link cannot be redeemed by whoever happens to hold it.
   async function submitCode(value: string) {
     print([L(`> ${value.toUpperCase()}`, 'dim')]);
-    const res = await api('/api/code', { code: value, last4: last4Ref.current });
+    const res = await api('/api/code', {
+      code: value,
+      last4: last4Ref.current,
+      // A seat holder's own code on /back also brings their board, so the
+      // invitation that came back can be resent from any device.
+      ...(onBackRef.current ? { back: true } : {}),
+    });
     if (res?.result === 'needname') {
       codeRef.current = normalize(value);
       await showCard(CLAIM_NAME_PROMPT, { input: true });
@@ -1235,6 +1265,25 @@ export default function Home() {
    * whatever they still have to do, then the closing cards.
    */
   async function resumeSession(saved: Session) {
+    // Back for the one that came back: no board, which would put the other
+    // invitation in front of them too. A declined slot gets its new code
+    // minted at once, so they open on naming someone.
+    const back = backSlotRef.current;
+    if (back !== null) {
+      summaryShownRef.current = true;
+      if (saved.inviteSent && !ticketOwed()) {
+        revealedRef.current = true;
+        closingOwedRef.current = true;
+      }
+      const slot = saved.invites.find((i) => i.slot === back);
+      if (slot?.status === 'declined' && slot.reissuable && !saved.full) {
+        await reissueSlot(back, reopenedLines(slot.invitedName));
+      } else {
+        await presentStep();
+      }
+      return;
+    }
+
     // The board they come back to, as one card: who they are, where the
     // room stands, and where each invitation got to.
     const closed = saved.invites.length === 0;
@@ -1443,7 +1492,7 @@ export default function Home() {
   async function presentStep(lead: Line[] = [], o: { flash?: boolean } = {}) {
     const sess = sessionRef.current;
     if (!sess) return;
-    const step = nextInvite(sess.invites, !!sess.full);
+    const step = nextInvite(sess.invites, !!sess.full, backSlotRef.current);
 
     if (!step) {
       // Where every invitation got to belongs on the Done card, with the
@@ -1655,7 +1704,7 @@ export default function Home() {
   async function advance(carry: Line[] = []) {
     const sess = sessionRef.current;
     if (!sess) return;
-    const more = nextInvite(sess.invites, !!sess.full);
+    const more = nextInvite(sess.invites, !!sess.full, backSlotRef.current);
     // The last one's "sent" needs no saying: the next card opens on the board
     // that says so.
     await presentStep(
@@ -1676,7 +1725,7 @@ export default function Home() {
   }
 
   /** Mint the one replacement a declined slot is owed. */
-  async function reissueSlot(slot: number) {
+  async function reissueSlot(slot: number, said?: Line[]) {
     const sess = sessionRef.current;
     if (!sess) return;
     await typeLines([L(`MINTING A REPLACEMENT FOR INVITE ${slot} ...`, 'dim')]);
@@ -1687,7 +1736,7 @@ export default function Home() {
       saveSession();
       // Still this slot's card: the replacement swaps in without a flash.
       await presentStep(
-        [
+        said ?? [
           L(
             res.alreadyLive
               ? `INVITE ${slot} WAS ALREADY REPLACED.`
@@ -2169,9 +2218,16 @@ export default function Home() {
     // No Instagram: the calendar is their last step (it carries their link,
     // which is how the address reaches them), so it moves to the last card.
     const noInstagram = !!sessionRef.current?.noInstagram;
+    // On /back only the one that came back was sent: say who has it, not
+    // that every invitation is out.
+    const back = backSlotRef.current;
+    const head =
+      back === null
+        ? undefined
+        : resentLines(sessionRef.current?.invites.find((i) => i.slot === back)?.invitedName);
     const done = o.final
       ? finalDoneLines(cfg, code, noInstagram)
-      : doneLines(cfg, code, held || undefined, noInstagram);
+      : doneLines(cfg, code, held || undefined, noInstagram, head);
     // The ticket is fetched while the Done card is read, so it is in hand by
     // the time the colour lands.
     const ticketP = fetchTicket(code);

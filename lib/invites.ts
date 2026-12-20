@@ -214,6 +214,9 @@ export type Invite = {
   invitedName: string | null;
   /** True when this slot was declined and nothing live has replaced it. */
   reissuable: boolean;
+  /** A code in this slot was declined at some point: the invitation came
+   *  back to the inviter, whether or not it has been replaced since. */
+  returned: boolean;
 };
 
 // ── the issuance gate ────────────────────────────────────────────────
@@ -577,6 +580,7 @@ export async function inviteSlots(parentCode: string): Promise<Invite[]> {
       status: shown.status as CodeStatus,
       invitedName: (shown.invited_name as string) ?? null,
       reissuable: !live && group.some((r) => r.status === 'declined'),
+      returned: group.some((r) => r.status === 'declined'),
     });
   }
   return out;

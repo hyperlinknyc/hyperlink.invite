@@ -65,6 +65,9 @@ export type Invite = {
   /** Local only: this browser has handed it to the share sheet. The server
    *  cannot know whether a message was actually sent. */
   shared?: boolean;
+  /** A guest declined a code in this slot at some point: it came back to
+   *  the inviter, and may since hold its replacement. */
+  returned?: boolean;
 };
 
 export type Session = {
@@ -1079,13 +1082,45 @@ export function countWord(n: number): string {
  * counts as work too, so a guest who comes back to a decline is handed that
  * rather than being shown a dead end.
  */
-export function nextInvite(invites: Invite[], full: boolean): Invite | null {
-  const sorted = [...invites].sort((a, b) => a.slot - b.slot);
+export function nextInvite(
+  invites: Invite[],
+  full: boolean,
+  only: number | null = null
+): Invite | null {
+  // `only` holds the screen to one slot: the one that came back, on /back.
+  const sorted = invites
+    .filter((i) => only === null || i.slot === only)
+    .sort((a, b) => a.slot - b.slot);
   return (
     sorted.find((i) => i.status === 'unused' && !i.shared) ??
     (full ? null : sorted.find((i) => i.status === 'declined' && i.reissuable)) ??
     null
   );
+}
+
+/** The Done card's head on /back. Only the invitation that came back was
+ *  resent, so "all out" may not be true: it says who has that one now. */
+export function resentLines(who?: string | null): Line[] {
+  return [L(who ? `${who.toUpperCase()} HAS YOUR INVITE NOW.` : 'YOUR INVITE IS OUT AGAIN.')];
+}
+
+/** Over the naming card on /back, where the new code is minted unasked. */
+export function reopenedLines(who?: string | null): Line[] {
+  return [
+    L(who ? `${who.toUpperCase()}'S SPOT IS OPEN AGAIN.` : 'THE SPOT IS OPEN AGAIN.'),
+    BLANK,
+  ];
+}
+
+/**
+ * The slot that came back, for /back: the first one a guest declined that
+ * still has something to do. It is either waiting on a new code, or
+ * holding a replacement that has not gone out yet. Null when nothing came
+ * back, or it has already been sent on again.
+ */
+export function returnedSlot(invites: Invite[], full: boolean): number | null {
+  const back = invites.filter((i) => i.returned || i.status === 'declined');
+  return nextInvite(back, full)?.slot ?? null;
 }
 
 /** How a finished or in-flight invitation reads in the summary. One line. */
@@ -1341,11 +1376,12 @@ export function doneLines(
   code?: string,
   count: number = INVITES_PER_GUEST,
   /** No Instagram: the calendar moves to their last card, as its step. */
-  noInstagram = false
+  noInstagram = false,
+  /** In place of "all out", where that would not be true: see resentLines. */
+  head?: Line[]
 ): Line[] {
   return [
-    allOut(count),
-    L('THAT IS EVERY ONE YOU GET.'),
+    ...(head ?? [allOut(count), L('THAT IS EVERY ONE YOU GET.')]),
     BLANK,
     ...CAMERA_LINES,
     BLANK,
