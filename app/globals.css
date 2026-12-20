@@ -616,11 +616,13 @@ a {
 .cb-wave {
   position: absolute;
   left: 0;
-  /* Centred on the line, which runs 6px below the top of a link. Matches
-     HEIGHT in chainWave.ts. */
-  top: calc(var(--lk) + 6px - 13px);
+  /* Centred on the line, which runs 6px below the top of a link, and tall
+     enough for the bars to rise well past the links — up over the space
+     beside YOUR CHAIN and down between the names. They stop short of every
+     word (chainWave.ts measures them). Matches HEIGHT in chainWave.ts. */
+  top: calc(var(--lk) + 6px - 30px);
   width: 100%;
-  height: 26px;
+  height: 60px;
   pointer-events: none;
   color: var(--cb-tint);
   filter: drop-shadow(0 0 2px color-mix(in srgb, currentColor 60%, transparent));

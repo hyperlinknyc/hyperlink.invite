@@ -13,17 +13,31 @@ import { bandHz, grain, spectrum } from './chainMotion';
 // drops, as a meter's does. Each link swells with the band behind it, so
 // the top of the chain thumps with the kick and the newest links shimmer
 // with the hats.
+//
+// The bars reach well past the links, up beside YOUR CHAIN and down between
+// the names, but never over a word: each column is measured against the
+// words above and below it, and stops short of the nearest.
 
 /** A bar every this many px: two drawn, one clear. */
 const PITCH = 3;
 const BAR_W = 2;
-/** The furthest a bar reaches either side of the line, in px: short of the
- *  words above the chain, and of the names below, which sit under the
- *  links rather than the lines. */
-const REACH = 11;
+/** How far a bar at full level reaches either side of the line, in px:
+ *  past the links (12px tall) by a long way. Each column is held short of
+ *  the words near it as well (see `room`). */
+const REACH = 26;
 /** The canvas's height, and where the line runs through it. Matches .cb-wave. */
-const HEIGHT = 26;
+const HEIGHT = 60;
 const MID = HEIGHT / 2;
+/** The space a bar leaves round a word, across and up or down, in px. */
+const PAD_X = 3;
+const PAD_Y = 3;
+/** How often the words are measured again while the song plays, in ms: a
+ *  name settles out of its scramble after the bars have started. */
+const REMEASURE_MS = 400;
+/** The words the bars keep clear of: the row's own labels, and the line of
+ *  labels above it. */
+const WORDS = '.cb-name, .cb-sub, .cb-top';
+const ABOVE = '.cb-meta > span';
 /** Room either side of a link the bars leave clear, in px. */
 const CLEAR = 3;
 /** A meter's ballistics, in ms: how fast a bar rises to a louder band, and
@@ -49,8 +63,9 @@ const BURST_MS = 520;
 const LIT_STEP_MS = 120;
 const LIT_SETTLE_MS = 400;
 
-/** `at`: its place between links, for when the colour reaches it. */
-type Column = { x: number; at: number };
+/** `at`: its place between links, for when the colour reaches it. `up` and
+ *  `down`: the room it has above and below the line before a word. */
+type Column = { x: number; at: number; up: number; down: number };
 type Layout = {
   w: number;
   cols: Column[];
@@ -145,7 +160,7 @@ export function useChainWave({
         for (let c = 0; c < count; c++) {
           const x = snap(a + lead + c * PITCH);
           const mid = x + BAR_W / 2;
-          cols.push({ x, at: i + (mid - ca) / (cb - ca || 1) });
+          cols.push({ x, at: i + (mid - ca) / (cb - ca || 1), up: MID - 1, down: MID - 1 });
           mids.push(mid);
         }
       }
@@ -171,11 +186,45 @@ export function useChainWave({
         cv.height = Math.round(HEIGHT * dpr);
       }
       layout = { w, cols, segs, marks: els, hz };
+      room();
       if (target.length !== hz.length) {
         target = new Float32Array(hz.length);
         shown = new Float32Array(hz.length);
         peak = new Float32Array(hz.length);
         peakAt = new Float32Array(hz.length);
+      }
+    };
+
+    /** How far each column can reach above and below the line before it
+     *  meets a word, measured where the words are now. */
+    const room = () => {
+      const box = cv.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      // The slam scales the chain for a moment: measure in its own px.
+      const kx = box.width / (layout.w || box.width);
+      const ky = box.height / HEIGHT;
+      const words = [
+        ...rw.querySelectorAll<HTMLElement>(WORDS),
+        ...(rw.parentElement?.querySelectorAll<HTMLElement>(ABOVE) ?? []),
+      ]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => ({
+          left: (r.left - box.left) / kx - PAD_X,
+          right: (r.right - box.left) / kx + PAD_X,
+          top: (r.top - box.top) / ky - PAD_Y,
+          bottom: (r.bottom - box.top) / ky + PAD_Y,
+        }));
+      for (const c of layout.cols) {
+        let up = MID - 1;
+        let down = MID - 1;
+        for (const r of words) {
+          if (r.right <= c.x || r.left >= c.x + BAR_W) continue;
+          if (r.bottom <= MID) up = Math.min(up, MID - r.bottom);
+          else if (r.top >= MID) down = Math.min(down, r.top - MID);
+        }
+        c.up = Math.max(1, up);
+        c.down = Math.max(1, down);
       }
     };
 
@@ -215,20 +264,21 @@ export function useChainWave({
       for (const [a, b] of layout.segs) ctx.fillRect(a, MID - 1, b - a, 2);
       layout.cols.forEach((c, i) => {
         const v = shown[i];
-        const h = Math.min(MID - 1, Math.max(1, v * REACH * burst));
+        const h = Math.max(1, v * REACH * burst);
+        const up = Math.min(c.up, h);
+        const down = Math.min(c.down, h);
         ctx.fillStyle =
           fading !== null && fading < c.at * LIT_STEP_MS + LIT_SETTLE_MS ? old : colour;
         ctx.globalAlpha = 0.45 + 0.55 * v;
-        ctx.fillRect(c.x, MID - h, BAR_W, h * 2);
+        ctx.fillRect(c.x, MID - up, BAR_W, up + down);
         // The peak, a sliver above the bar and below it, once it stands
-        // clear of the bar.
+        // clear of the bar, and only where there is room for it.
         if (held) return;
-        const p = Math.min(MID - 1, peak[i] * REACH * burst);
-        if (p > h + 1.5) {
-          ctx.globalAlpha = 0.35 + 0.4 * peak[i];
-          ctx.fillRect(c.x, MID - p - 1, BAR_W, 1);
-          ctx.fillRect(c.x, MID + p, BAR_W, 1);
-        }
+        const p = peak[i] * REACH * burst;
+        if (p <= h + 1.5) return;
+        ctx.globalAlpha = 0.35 + 0.4 * peak[i];
+        if (p + 1 <= c.up) ctx.fillRect(c.x, MID - p - 1, BAR_W, 1);
+        if (p + 1 <= c.down) ctx.fillRect(c.x, MID + p, BAR_W, 1);
       });
       ctx.globalAlpha = 1;
       // Each link swells with the band behind it.
@@ -253,9 +303,14 @@ export function useChainWave({
 
     let raf = 0;
     let prev = -1;
+    let measured = 0;
     const frame = () => {
       const clock = now();
       const t = clock - (start.current ?? clock);
+      if (clock - measured > REMEASURE_MS) {
+        measured = clock;
+        room();
+      }
       // A hidden tab stops frames; the first one back must not count the gap.
       const dt = prev < 0 ? 16 : Math.min(100, t - prev);
       prev = t;
