@@ -676,6 +676,8 @@ export function Screen({
   return (
     <div
       className={`crt${demo ? ' demo' : ''}`}
+      // The revealed chain colour, for everything on screen to settle on.
+      style={chain?.lit ? ({ '--chain-lit': chain.lit.hex } as React.CSSProperties) : undefined}
       onPointerDown={startPress}
       onPointerUp={endPress}
       onPointerCancel={cancelPress}
@@ -698,8 +700,6 @@ export function Screen({
       <div
         className="log"
         ref={logRef}
-        // The revealed chain colour, for the card's edge to settle on.
-        style={chain?.lit ? ({ '--chain-lit': chain.lit.hex } as React.CSSProperties) : undefined}
       >
         {/* Just above the card and centred with it, so the two read as one. */}
         {progress && chain && <ChainBarView bar={chain} />}

@@ -71,10 +71,10 @@ test('the beat is 129 a minute, VOGUE\'s tempo', () => {
   assert.equal(STEP_MS * 4, BEAT_MS);
 });
 
-test('the colour cuts once a bar on the same clock: six bars round', () => {
+test('once paid, the colour changes once a phrase on the same clock: six phrases round', () => {
   const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
-  const ms = Number(css.match(/cb-hue-bars ([\d.]+)ms/)?.[1]);
-  assert.ok(Math.abs(ms - BEAT_MS * 4 * 6) < 0.01, `${ms}`);
+  const ms = Number(css.match(/cb-hue-phrases ([\d.]+)ms/)?.[1]);
+  assert.ok(Math.abs(ms - BEAT_MS * 4 * 4 * 6) < 0.01, `${ms}`);
 });
 
 // ── the song ─────────────────────────────────────────────────────────
@@ -270,11 +270,23 @@ test("the invite's moving colour is the chain palette, all of it and nothing els
   const { CHAIN_PALETTE } = await import('../lib/config');
   const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
   const palette = new Set(CHAIN_PALETTE.map((c) => c.hex.toLowerCase()));
-  for (const name of ['cb-hue', 'cb-hue-bars']) {
+  for (const name of ['cb-hue', 'cb-hue-phrases']) {
     const body = new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1];
     assert.ok(body, `@keyframes ${name} is in globals.css`);
     const shown = new Set([...body.matchAll(/--cb-hue:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase()));
     // A colour no chain has would mislead; one left out would be a tell.
     assert.deepEqual([...shown].sort(), [...palette].sort(), name);
   }
+});
+
+test('a colour read back from the page converts, whatever form the browser gives it in', async () => {
+  const { cssColorToOklch, hexToOklch, oklabDistance } = await import('../lib/oklch');
+  const green = hexToOklch('#3ee63e');
+  for (const css of ['#3ee63e', 'rgb(62, 230, 62)', 'rgba(62, 230, 62, 1)', 'color(srgb 0.2431 0.902 0.2431)']) {
+    const got = cssColorToOklch(css);
+    assert.ok(got && oklabDistance(got, green) < 0.005, css);
+  }
+  const lab = cssColorToOklch('oklab(0.7 0.1 -0.05)');
+  assert.ok(lab && Math.abs(lab.l - 0.7) < 1e-9 && Math.abs(lab.c - Math.hypot(0.1, 0.05)) < 1e-9);
+  assert.equal(cssColorToOklch('var(--green)'), null);
 });

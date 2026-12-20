@@ -257,10 +257,14 @@ function OrderSummary({
   );
 }
 
+/* Stripe draws the form in its own frame, which can't see the page's
+   colours, and the page's accent is the invite's moving colour by the time
+   anyone pays. So the form's accent is the neutral off-white: never a
+   stray brand green under a screen of some other colour. */
 const APPEARANCE = {
   theme: 'night' as const,
   variables: {
-    colorPrimary: '#3ee63e',
+    colorPrimary: '#e6e6e3',
     colorBackground: '#08090b',
     colorText: '#e6e6e3',
     colorTextSecondary: '#82827e',
@@ -277,7 +281,7 @@ const APPEARANCE = {
       boxShadow: 'none',
     },
     '.Input:focus': {
-      border: '1px solid #3ee63e',
+      border: '1px solid #e6e6e3',
       boxShadow: 'none',
     },
     '.Label': {
@@ -286,7 +290,7 @@ const APPEARANCE = {
       color: '#82827e',
     },
     '.Tab': { border: '1px solid #3a3a38', boxShadow: 'none' },
-    '.Tab--selected': { border: '1px solid #3ee63e', boxShadow: 'none' },
+    '.Tab--selected': { border: '1px solid #e6e6e3', boxShadow: 'none' },
   },
 };
 

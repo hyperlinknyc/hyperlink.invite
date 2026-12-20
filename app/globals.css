@@ -76,7 +76,7 @@ a {
   flex-direction: column;
   animation: flicker 4s infinite;
   /* A low green bloom behind the card, as if lit from the screen itself. */
-  background: radial-gradient(ellipse 80% 55% at 50% 45%, rgba(62, 230, 62, 0.07), transparent 70%),
+  background: radial-gradient(ellipse 80% 55% at 50% 45%, color-mix(in srgb, var(--green) 7%, transparent), transparent 70%),
     var(--bg);
 }
 
@@ -157,7 +157,7 @@ a {
 }
 .seg.now {
   background: var(--green);
-  box-shadow: 0 0 6px rgba(62, 230, 62, 0.6);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--green) 60%, transparent);
 }
 .progress-text {
   display: flex;
@@ -168,8 +168,14 @@ a {
    From the moment they accept, the chain and the card's edge take on a
    colour that keeps moving through every chain colour there is — never
    resting on one, because which one is theirs is the reveal. Each step
-   they take makes it richer and quicker; on the beat it changes with each
-   bar; and when the colour is revealed the cycle stops on theirs.
+   they take makes it richer; once the ticket is paid it changes once a
+   phrase, on the song's clock; and when the colour is revealed the cycle
+   stops on theirs. Slow throughout, because it is not only the chain:
+
+   Everything that was the brand green — buttons, links, the progress
+   strip, the mark — is --green, and from the moment the chain shows,
+   --green is this colour too: off-white until they accept, then building
+   with them, then theirs. One colour on the whole screen, rising.
 
    The cycle is the palette in lib/config.ts (CHAIN_PALETTE), round the
    wheel: yellow, green, blue, violet, pink, white. A test keeps the two in
@@ -181,54 +187,62 @@ a {
   inherits: true;
   initial-value: #e6e6e3;
 }
-.log {
+/* On .crt, which holds the progress strip as well as the chain and the
+   card, so everything on screen takes the same colour. */
+.crt {
   /* How much of the moving colour comes through, over the off-white. */
   --cb-mix: 0%;
   --cb-tint: color-mix(in oklab, var(--cb-hue) var(--cb-mix), #e6e6e3);
-  /* The card's edge: the brand green until the colour starts to move. */
-  --card-edge: #3ee63e;
+  /* The card's edge: the accent until the colour starts to move. */
+  --card-edge: var(--green);
   --card-edge-a: 16%;
   --card-halo: 0%;
   transition: --cb-hue 1.2s ease;
 }
-.log:has(.chainbar[data-charge='in']) {
+/* The chain is on screen: the accent is the chain's colour from here on. */
+.crt:has(.chainbar) {
+  --green: var(--cb-tint);
+}
+/* Each level adds its colour cycle to the screen's own flicker. */
+.crt:has(.chainbar[data-charge='in']) {
   --cb-mix: 30%;
-  animation: cb-hue 24s linear infinite;
+  animation: flicker 4s infinite, cb-hue 40s linear infinite;
 }
-.log:has(.chainbar[data-charge='naming']) {
+.crt:has(.chainbar[data-charge='naming']) {
   --cb-mix: 50%;
-  animation: cb-hue 15s linear infinite;
+  animation: flicker 4s infinite, cb-hue 30s linear infinite;
 }
-.log:has(.chainbar[data-charge='linked']) {
+.crt:has(.chainbar[data-charge='linked']) {
   --cb-mix: 70%;
-  animation: cb-hue 9s linear infinite;
+  animation: flicker 4s infinite, cb-hue 22s linear infinite;
 }
-/* On the beat: one colour a bar, cut on the downbeat. Six bars round. */
-.log:has(.chainbar[data-charge='paid']) {
+/* With the song: one colour a phrase (four bars), changing over a beat
+   on the downbeat. Six phrases round. */
+.crt:has(.chainbar[data-charge='paid']) {
   --cb-mix: 88%;
-  animation: cb-hue-bars 11162.791ms linear infinite;
+  animation: flicker 4s infinite, cb-hue-phrases 44651.163ms linear infinite;
 }
 /* Revealed: the cycle stops, and settles on theirs. */
-.log:has(.chainbar.lit) {
+.crt:has(.chainbar.lit) {
   --cb-mix: 100%;
   --cb-hue: var(--chain-lit, #e6e6e3);
 }
-.crt:not(.demo) .log:has(.chainbar[data-charge='in']) {
+.crt:not(.demo):has(.chainbar[data-charge='in']) {
   --card-edge: var(--cb-hue);
   --card-edge-a: 22%;
 }
-.crt:not(.demo) .log:has(.chainbar[data-charge='naming']) {
+.crt:not(.demo):has(.chainbar[data-charge='naming']) {
   --card-edge: var(--cb-hue);
   --card-edge-a: 28%;
   --card-halo: 5%;
 }
-.crt:not(.demo) .log:has(.chainbar[data-charge='linked']) {
+.crt:not(.demo):has(.chainbar[data-charge='linked']) {
   --card-edge: var(--cb-hue);
   --card-edge-a: 34%;
   --card-halo: 9%;
 }
-.crt:not(.demo) .log:has(.chainbar[data-charge='paid']),
-.crt:not(.demo) .log:has(.chainbar.lit) {
+.crt:not(.demo):has(.chainbar[data-charge='paid']),
+.crt:not(.demo):has(.chainbar.lit) {
   --card-edge: var(--cb-hue);
   --card-edge-a: 40%;
   --card-halo: 13%;
@@ -241,13 +255,13 @@ a {
   66.667% { --cb-hue: #f496bb; }
   83.333% { --cb-hue: #e9e8e2; }
 }
-@keyframes cb-hue-bars {
-  0%, 15.5% { --cb-hue: #f4ea68; }
-  16.667%, 32.2% { --cb-hue: #3ee63e; }
-  33.333%, 48.8% { --cb-hue: #73b6fa; }
-  50%, 65.5% { --cb-hue: #bb9af4; }
-  66.667%, 82.2% { --cb-hue: #f496bb; }
-  83.333%, 98.8% { --cb-hue: #e9e8e2; }
+@keyframes cb-hue-phrases {
+  0%, 15.6% { --cb-hue: #f4ea68; }
+  16.667%, 32.3% { --cb-hue: #3ee63e; }
+  33.333%, 48.9% { --cb-hue: #73b6fa; }
+  50%, 65.6% { --cb-hue: #bb9af4; }
+  66.667%, 82.3% { --cb-hue: #f496bb; }
+  83.333%, 98.9% { --cb-hue: #e9e8e2; }
   100% { --cb-hue: #f4ea68; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -781,19 +795,19 @@ a.cta {
   color: var(--green);
   font-weight: 700;
   text-decoration: none;
-  text-shadow: 0 0 9px rgba(62, 230, 62, 0.6);
+  text-shadow: 0 0 9px color-mix(in srgb, var(--green) 60%, transparent);
   border: 1px solid var(--green);
   border-radius: 3px;
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.25), inset 0 0 8px rgba(62, 230, 62, 0.1);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 25%, transparent), inset 0 0 8px color-mix(in srgb, var(--green) 10%, transparent);
   animation: cta-glow 2.2s ease-in-out infinite;
 }
 
 @keyframes cta-glow {
   0%, 100% {
-    box-shadow: 0 0 8px rgba(62, 230, 62, 0.2), inset 0 0 6px rgba(62, 230, 62, 0.08);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--green) 20%, transparent), inset 0 0 6px color-mix(in srgb, var(--green) 8%, transparent);
   }
   50% {
-    box-shadow: 0 0 20px rgba(62, 230, 62, 0.5), inset 0 0 10px rgba(62, 230, 62, 0.22);
+    box-shadow: 0 0 20px color-mix(in srgb, var(--green) 50%, transparent), inset 0 0 10px color-mix(in srgb, var(--green) 22%, transparent);
   }
 }
 
@@ -840,7 +854,7 @@ a.cta {
 }
 .live .cursor {
   background: var(--green);
-  box-shadow: 0 0 6px rgba(62, 230, 62, 0.6);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--green) 60%, transparent);
 }
 .live-hint {
   color: var(--green);
@@ -903,9 +917,9 @@ a.cta:active {
   width: min(46vw, 190px);
   height: auto;
   color: var(--green);
-  filter: drop-shadow(0 0 6px rgba(62, 230, 62, 0.75))
-    drop-shadow(0 0 18px rgba(62, 230, 62, 0.35))
-    drop-shadow(0 0 40px rgba(62, 230, 62, 0.18));
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--green) 75%, transparent))
+    drop-shadow(0 0 18px color-mix(in srgb, var(--green) 35%, transparent))
+    drop-shadow(0 0 40px color-mix(in srgb, var(--green) 18%, transparent));
   animation: logo-breathe 3.4s ease-in-out infinite;
 }
 
@@ -1573,7 +1587,7 @@ a.ticket-btn:active {
   gap: 10px;
   margin-top: 1.2em;
   padding-top: 0.9em;
-  border-top: 1px solid rgba(62, 230, 62, 0.12);
+  border-top: 1px solid color-mix(in srgb, var(--green) 12%, transparent);
 }
 .nav-btn {
   min-height: 46px;
@@ -1608,8 +1622,8 @@ a.ticket-btn:active {
   color: var(--green);
   font-weight: 700;
   border: 1px solid var(--green);
-  text-shadow: 0 0 9px rgba(62, 230, 62, 0.55);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2), inset 0 0 8px rgba(62, 230, 62, 0.08);
+  text-shadow: 0 0 9px color-mix(in srgb, var(--green) 55%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent), inset 0 0 8px color-mix(in srgb, var(--green) 8%, transparent);
   animation: cta-glow 2.2s ease-in-out infinite;
 }
 .nav-next:hover,
@@ -1692,7 +1706,7 @@ a.ticket-btn:active {
   padding: 10px 12px;
   border: 1px solid var(--faint);
   border-radius: 8px;
-  background: rgba(62, 230, 62, 0.02);
+  background: color-mix(in srgb, var(--green) 2%, transparent);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition:
@@ -1707,8 +1721,8 @@ a.ticket-btn:active {
 }
 .tsel-row.on {
   border-color: var(--green);
-  background: rgba(62, 230, 62, 0.06);
-  box-shadow: 0 0 0 1px rgba(62, 230, 62, 0.25), 0 0 16px rgba(62, 230, 62, 0.16);
+  background: color-mix(in srgb, var(--green) 6%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--green) 25%, transparent), 0 0 16px color-mix(in srgb, var(--green) 16%, transparent);
 }
 .tsel-row:has(input:focus-visible) {
   outline: 1px dashed var(--green);
@@ -1719,7 +1733,7 @@ a.ticket-btn:active {
   font-weight: 700;
   line-height: 1.2;
   color: var(--green);
-  text-shadow: 0 0 8px rgba(62, 230, 62, 0.3);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--green) 30%, transparent);
 }
 .tsel-body {
   display: flex;
@@ -1754,7 +1768,7 @@ a.ticket-btn:active {
   padding: 0 4px;
   color: var(--green);
   font-weight: 700;
-  border: 1px solid rgba(62, 230, 62, 0.6);
+  border: 1px solid color-mix(in srgb, var(--green) 60%, transparent);
   border-radius: 4px;
 }
 .tsel-tag {
@@ -1814,8 +1828,8 @@ a.ticket-btn:active {
 }
 @keyframes tsel-lock {
   30% {
-    background: rgba(62, 230, 62, 0.16);
-    box-shadow: 0 0 0 2px var(--green), 0 0 30px rgba(62, 230, 62, 0.5);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+    box-shadow: 0 0 0 2px var(--green), 0 0 30px color-mix(in srgb, var(--green) 50%, transparent);
   }
 }
 .tsel-go {
@@ -1831,8 +1845,8 @@ a.ticket-btn:active {
   background: transparent;
   border: 1px solid var(--green);
   border-radius: 6px;
-  text-shadow: 0 0 9px rgba(62, 230, 62, 0.55);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2), inset 0 0 8px rgba(62, 230, 62, 0.08);
+  text-shadow: 0 0 9px color-mix(in srgb, var(--green) 55%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent), inset 0 0 8px color-mix(in srgb, var(--green) 8%, transparent);
   animation: cta-glow 2.2s ease-in-out infinite;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -1873,13 +1887,13 @@ a.ticket-btn:active {
   width: 100%;
   padding: 12px 12px 10px;
   color: var(--text);
-  background: rgba(62, 230, 62, 0.02);
+  background: color-mix(in srgb, var(--green) 2%, transparent);
   border: 1px solid #3a3a38;
   border-radius: 8px;
 }
 .tier.picked {
   border-color: var(--green);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent);
 }
 .tier-top {
   display: flex;
@@ -1955,7 +1969,7 @@ a.ticket-btn:active {
 .addon.on {
   border-style: solid;
   border-color: var(--green);
-  box-shadow: 0 0 10px rgba(62, 230, 62, 0.2);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--green) 20%, transparent);
 }
 .addon.working {
   cursor: progress;
@@ -2027,7 +2041,7 @@ a.ticket-btn:active {
   color: #5a5a57;
 }
 .pay-email-input:focus {
-  border-color: #3ee63e;
+  border-color: var(--green);
 }
 .pay-email-input.bad {
   border-color: #ffb340;

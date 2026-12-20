@@ -47,6 +47,31 @@ export function hexToOklch(hex: string): Oklch {
   return { l: L, c: Math.hypot(a, b), h: h < 0 ? h + 360 : h };
 }
 
+/**
+ * A colour as getComputedStyle gives it back — `#rrggbb`, `rgb()`/`rgba()`,
+ * `color(srgb r g b)` or `oklab(L a b)`, which is what a color-mix() in oklab
+ * computes to — as OKLCH. Null for anything else.
+ */
+export function cssColorToOklch(css: string): Oklch | null {
+  const s = css.trim().toLowerCase();
+  const nums = (s.match(/-?[\d.]+(?:e-?\d+)?%?/g) ?? []).map((v) =>
+    v.endsWith('%') ? parseFloat(v) / 100 : parseFloat(v)
+  );
+  const fromLab = (L: number, a: number, b: number): Oklch => {
+    const h = (Math.atan2(b, a) * 180) / Math.PI;
+    return { l: L, c: Math.hypot(a, b), h: h < 0 ? h + 360 : h };
+  };
+  const fromRgb = (rgb: Rgb): Oklch => {
+    const [L, a, b] = linearToOklab(rgb.map((v) => toLinear(Math.min(1, Math.max(0, v)))) as Rgb);
+    return fromLab(L, a, b);
+  };
+  if (/^#[0-9a-f]{6}$/.test(s)) return hexToOklch(s);
+  if (s.startsWith('oklab(') && nums.length >= 3) return fromLab(nums[0], nums[1], nums[2]);
+  if (s.startsWith('color(srgb') && nums.length >= 3) return fromRgb([nums[0], nums[1], nums[2]]);
+  if (s.startsWith('rgb') && nums.length >= 3) return fromRgb([nums[0] / 255, nums[1] / 255, nums[2] / 255]);
+  return null;
+}
+
 /** Perceptual distance between two colours (Euclidean in OKLab). */
 export function oklabDistance(x: Oklch, y: Oklch): number {
   const ax = x.c * Math.cos((x.h * Math.PI) / 180);

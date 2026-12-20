@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { CHAIN_PALETTE, type ChainColor } from '@/lib/config';
-import { colorPath, hexToOklch, hexToRgb, oklabDistance, oklchToRgb } from '@/lib/oklch';
+import { colorPath, cssColorToOklch, hexToOklch, hexToRgb, oklabDistance, oklchToRgb } from '@/lib/oklch';
 
 /** How long the mark takes to travel from the brand green to a chain colour. */
 export const CHAIN_TRANSITION_MS = 1600;
@@ -99,10 +99,15 @@ export function Logo({
       return;
     }
 
-    const brand =
-      getComputedStyle(document.documentElement).getPropertyValue('--green').trim() ||
-      '#3ee63e';
-    const from = hexToOklch(brand);
+    // Wherever the mark sits, the colour it is showing right now: the brand
+    // green, or — once the chain is on screen — the invite's colour as it
+    // stands (--green follows it; see "the invite's colour" in globals.css).
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--green)';
+    (wrapRef.current ?? document.body).appendChild(probe);
+    const shown = getComputedStyle(probe).color;
+    probe.remove();
+    const from = cssColorToOklch(shown) ?? hexToOklch('#3ee63e');
     const to = hexToOklch(chain.hex);
     // The GREEN chain is the brand colour: no hue to travel, so one
     // brightness pulse over the same span instead.
@@ -110,7 +115,7 @@ export function Logo({
     const path = colorPath(from, to);
     // Before the first frame, so the mark never shows its full glow for an
     // instant and then drops.
-    paint(el, hexToRgb(brand), SUBDUED_GLOW);
+    paint(el, oklchToRgb(from), SUBDUED_GLOW);
 
     // Time only counts while the page is on screen. Frames stop in a hidden
     // tab, so the first one back reports a huge gap; capping each step keeps a
