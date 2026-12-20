@@ -102,6 +102,40 @@ export function sendAcceptance(
   return send({ to, ...acceptanceMail(opts) });
 }
 
+/**
+ * An invitation they sent came back: the guest it was for declined. Sent to
+ * the inviter alone, with their own link, which opens their node with no
+ * code, straight to the board where the freed slot waits as a new code.
+ * The guest who declined also texts them (sendBackMessage in app/cards.ts),
+ * but that text can carry nothing of the inviter's; this can.
+ */
+export function inviteBackMail(opts: {
+  invitedName: string | null;
+  nodeUrl: string;
+}): { subject: string; text: string } {
+  const who = opts.invitedName?.trim().toUpperCase();
+  return {
+    subject: 'HYPERLINK — YOUR INVITE CAME BACK',
+    text: [
+      'YOUR INVITE CAME BACK.',
+      '',
+      who ? `${who} CAN'T MAKE IT.` : 'THEY CAN\'T MAKE IT.',
+      'THE INVITATION IS YOURS AGAIN —',
+      'NAME SOMEONE NEW AND SEND IT.',
+      '',
+      'THIS LINK OPENS YOUR NODE. NO CODE NEEDED:',
+      opts.nodeUrl,
+    ].join('\n'),
+  };
+}
+
+export function sendInviteBack(
+  to: string,
+  opts: Parameters<typeof inviteBackMail>[0]
+): Promise<boolean> {
+  return send({ to, ...inviteBackMail(opts) });
+}
+
 /** The nudge for a seat that accepted and never paid. The only channel that
  *  reaches someone who has not paid — Instagram cannot, since the follow is a
  *  request waiting on approval. */

@@ -328,6 +328,10 @@ const CARDS: [string, Line[], number][] = [
   ['confirm decline, invite goes back', C.confirmDeclineLines('ALEXANDRIA'), BUDGET],
   ['declined', C.DECLINED_LINES, BUDGET + 1],
   ['declined, send it back', C.declinedLines('ALEXANDRIA'), BUDGET + 1],
+  ['welcome back', C.welcomeBackLines('Alexandria Rivera'), BUDGET],
+  // An input line and an error below, like the code prompt it ends on.
+  ['welcome back, elsewhere', C.welcomeBackElsewhere({ ...s, guestMail: true }), BUDGET - 2],
+  ['welcome back, elsewhere, no mail', C.welcomeBackElsewhere({ ...s, guestMail: false }), BUDGET - 2],
   ['name', C.namePromptLines(s, null), BUDGET - 2],
   // "FIRST AND LAST: YOUR FULL NAME IS THE NAME" is 42 columns and wraps.
   ['name, named', C.namePromptLines(s, 'Jo'), BUDGET - 2],
@@ -656,4 +660,23 @@ test('the text sent back is in their voice, with the site link last and nothing 
   assert.equal((msg.match(/https?:\/\//g) ?? []).length, 1, 'one link, for the preview card');
   assert.doesNotMatch(msg, /[?&]c=|\/n\//, 'no code and no node link');
   assert.equal(msg, msg.toLowerCase(), 'lower case, like the invitation');
+});
+
+// ── the inviter, welcomed back ───────────────────────────────────────
+
+test('opening /back on their own phone welcomes them by first name', () => {
+  const text = C.welcomeBackLines('alexandria rivera').map(lineText).join(' ');
+  assert.match(text, /WELCOME BACK, ALEXANDRIA\./);
+  assert.match(text, /GIVE AGAIN/);
+  assert.match(C.welcomeBackLines('').map(lineText).join(' '), /WELCOME BACK\./);
+});
+
+test('opening /back elsewhere points them to their emailed link, or their code', () => {
+  const mail = C.welcomeBackElsewhere({ ...s, guestMail: true }).map(lineText).join(' ');
+  assert.match(mail, /YOUR LINK IS IN YOUR EMAIL/);
+  assert.match(mail, /ENTER YOUR ACCESS CODE/);
+  // No mail configured: nothing promises one.
+  const none = C.welcomeBackElsewhere({ ...s, guestMail: false }).map(lineText).join(' ');
+  assert.doesNotMatch(none, /EMAIL/);
+  assert.match(none, /ENTER YOUR ACCESS CODE/);
 });

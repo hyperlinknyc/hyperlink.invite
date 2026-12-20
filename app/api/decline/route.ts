@@ -3,6 +3,7 @@ import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { declineInvite } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 import { notifyDecline } from '@/lib/notify';
+import { sendInviteBack } from '@/lib/guestmail';
 import { WORLD_LIVE } from '@/lib/defaults';
 
 export const dynamic = 'force-dynamic';
@@ -32,6 +33,14 @@ export async function POST(req: Request) {
       declinedBy: res.inviter.invitedName,
       adminUrl: `${origin}/admin`,
     }).catch(() => {});
+    // And the inviter, privately, with their own way back in: the text the
+    // guest sends them can't carry it, since the guest would hold it too.
+    if (res.inviter.email && res.inviter.urlToken) {
+      void sendInviteBack(res.inviter.email, {
+        invitedName: res.inviter.invitedName,
+        nodeUrl: `${origin}/n/${res.inviter.urlToken}`,
+      }).catch(() => {});
+    }
   }
 
   return NextResponse.json({ result: 'declined' });

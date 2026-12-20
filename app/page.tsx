@@ -34,6 +34,8 @@ import {
   alreadySentLines,
   RECOVER_PROMPT,
   accessPrompt,
+  welcomeBackElsewhere,
+  welcomeBackLines,
   CLAIM_NAME_PROMPT,
   stepPlan,
   stepNumber,
@@ -176,6 +178,9 @@ export default function Home() {
   // is where the input takes focus. It stays mounted and focused, with its
   // keyboard held back until a prompt actually needs an answer.
   const [gate, setGate] = useState(false);
+  // Opened at /back: the inviter, coming back for an invite that came back.
+  // The ring at the door says so instead of announcing an invitation.
+  const [cameBack, setCameBack] = useState(false);
   const [intro, setIntro] = useState(false);
   // True once a prompt has waited a moment with no keyboard on screen, on a
   // touch device: the guest may not know the screen itself is the way in.
@@ -564,6 +569,11 @@ export default function Home() {
         await new Promise<void>((r) => setTimeout(r, 350)); // a beat of black
       }
 
+      // /back is the link a guest who declined texts to whoever invited
+      // them: the same terminal, opened to welcome the inviter back.
+      const onBack = window.location.pathname.replace(/\/+$/, '') === '/back';
+      setCameBack(onBack);
+
       // Then the line rings, and the guest picks up (see `gate` above).
       setGate(true);
       await answered;
@@ -663,6 +673,14 @@ export default function Home() {
         }
         saveSession();
 
+        // Back for the invite that came back: welcomed by name, then the
+        // board, where the freed slot is waiting as a new code.
+        if (onBack) {
+          if (!(await showCard(welcomeBackLines(saved.name ?? ''), { advance: 'tap' }))) return;
+          await askEmailOrResume(saved);
+          return;
+        }
+
         // Once the address is out, it is what someone opening their own link
         // came for. This is the link in their calendar event and their
         // acceptance mail, and for a guest with no Instagram it is the only
@@ -700,7 +718,7 @@ export default function Home() {
       // Only seal the door for someone arriving empty-handed. A code in hand
       // gets validated on its own terms — that's what keeps demo codes usable
       // after the real party has filled, and a real code still hears 'full'.
-      if (status?.full && !c) {
+      if (status?.full && !c && !onBack) {
         await showCard(FULL_LINES);
         setPhase('end');
         return;
@@ -711,7 +729,9 @@ export default function Home() {
       await showCard(
         c
           ? [L('OPENING YOUR INVITATION ...', 'dim')]
-          : accessPrompt(settingsRef.current),
+          : onBack
+            ? welcomeBackElsewhere(settingsRef.current)
+            : accessPrompt(settingsRef.current),
         { input: true }
       );
       setPhase('code');
@@ -2394,8 +2414,8 @@ export default function Home() {
     >
       {gate && (
         <div className="gate">
-          <div className="line">YOU HAVE AN INVITATION.</div>
-          <div className="line gate-cta">[ TAP TO ANSWER ]</div>
+          <div className="line">{cameBack ? 'AN INVITE CAME BACK TO YOU.' : 'YOU HAVE AN INVITATION.'}</div>
+          <div className="line gate-cta">{cameBack ? '[ TAP TO OPEN ]' : '[ TAP TO ANSWER ]'}</div>
         </div>
       )}
       {intro && <Logo glitch />}

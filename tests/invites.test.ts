@@ -169,6 +169,19 @@ test('decline reports who to nudge', async () => {
   assert.equal(res.inviter?.name, 'MIA');
   assert.equal(res.inviter?.slot, 2);
   assert.equal(res.inviter?.invitedName, 'JESS');
+  // No address left: nobody to mail.
+  assert.equal(res.inviter?.email, null);
+});
+
+test('decline hands back the inviter\'s address and their own way back in', async () => {
+  await reset(40);
+  const g = await guest('MIA');
+  await q(`UPDATE codes SET email = 'mia@example.com', url_token = 'tok-mia' WHERE code = $1`, [g.code]);
+  const res = await declineInvite(g.invites[0].code);
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.inviter?.email, 'mia@example.com');
+  assert.equal(res.inviter?.urlToken, 'tok-mia');
 });
 
 test('declining a seed code reports nobody to nudge', async () => {

@@ -327,6 +327,44 @@ export function accessPrompt(cfg: Settings): Line[] {
   return cfg.guestMail ? [...ACCESS_PROMPT, BLANK, LOST_CODE_LINE] : ACCESS_PROMPT;
 }
 
+/**
+ * /back — the link a guest who declined texts to whoever invited them — on
+ * the phone the inviter accepted on, where their session is saved: welcomed
+ * back by name, then straight to their board, where the freed slot waits as
+ * a new code. No code to type.
+ */
+export function welcomeBackLines(name: string): Line[] {
+  const who = name.trim().split(/\s+/)[0]?.toUpperCase() ?? '';
+  return [
+    BLANK,
+    L(who ? `WELCOME BACK, ${who}.` : 'WELCOME BACK.'),
+    L('AN INVITE YOU SENT CAME BACK TO YOU.'),
+    BLANK,
+    L("IT'S YOURS TO GIVE AGAIN.", 'dim'),
+    L('NAME SOMEONE NEW AND SEND IT.', 'dim'),
+  ];
+}
+
+/**
+ * /back somewhere their session isn't saved — another browser, another
+ * phone. The link can't sign them in by itself: the guest who declined
+ * sent it, so it carries nothing of the inviter's. Their own link can, and
+ * the node mails it to them when the invite comes back (inviteBackMail in
+ * lib/guestmail.ts); or the code, which still opens their node here.
+ */
+export function welcomeBackElsewhere(cfg: Settings): Line[] {
+  return [
+    BLANK,
+    L('WELCOME BACK.'),
+    L('AN INVITE YOU SENT CAME BACK TO YOU.'),
+    BLANK,
+    ...(cfg.guestMail
+      ? [L('YOUR LINK IS IN YOUR EMAIL. IT OPENS'), L('YOUR NODE — NO CODE NEEDED.'), BLANK]
+      : []),
+    ...accessPrompt(cfg),
+  ];
+}
+
 export const CLAIM_NAME_PROMPT: Line[] = [
   BLANK,
   L('THIS INVITATION HAS A NAME ON IT.'),

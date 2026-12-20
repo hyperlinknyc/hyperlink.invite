@@ -467,6 +467,11 @@ export type DeclineResult =
         slot: number;
         /** First name the slot had been addressed to, if any. */
         invitedName: string | null;
+        /** Where to tell them, and their own way back in (/n/<token>), so
+         *  the news reaches them privately with a link that needs no code —
+         *  never through the guest who declined. Null when they left none. */
+        email: string | null;
+        urlToken: string | null;
       } | null;
       world: World;
     }
@@ -496,7 +501,8 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
      )
      SELECT d.slot, d.invited_name, d.world,
             p.code AS inviter_code, p.guest_name AS inviter_name,
-            p.chain_color AS inviter_chain
+            p.chain_color AS inviter_chain, p.email AS inviter_email,
+            p.url_token AS inviter_token
      FROM declined d
      LEFT JOIN codes p ON p.id = d.issuer_id`,
     [code]
@@ -520,6 +526,8 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
           chainColor: (r.inviter_chain as string) ?? null,
           slot: Number(r.slot),
           invitedName: (r.invited_name as string) ?? null,
+          email: (r.inviter_email as string) || null,
+          urlToken: (r.inviter_token as string) || null,
         }
       : null,
   };
