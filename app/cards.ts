@@ -1023,15 +1023,19 @@ export function handleSkippedLines(cfg: Settings): Line[] {
  * on their phone is also the way back in, long after the text it came in
  * has scrolled away.
  */
-export function calendarLink(cfg: Settings, code?: string, ask = 'SAVE THE DATE'): Line[] {
+export function calendarLink(cfg: Settings, code?: string, last = false): Line[] {
   const href = code ? `/api/ical?c=${encodeURIComponent(code)}` : '/api/ical';
+  // Guests read past a bare button and tapped on; the line above it says
+  // why to tap. With their code the event carries it, and their link, so
+  // that is the reason given. (Links are no longer green: they take the
+  // chain's colour, so the line no longer names one.)
+  const ask: Line[] = code
+    ? last
+      ? [L('LAST STEP: YOUR CODE BACK IN', 'next'), L('IS SAVED IN THE CALENDAR.', 'next')]
+      : [L('YOUR CODE BACK IN IS SAVED', 'next'), L('IN THE CALENDAR.', 'next')]
+    : [L(last ? 'LAST STEP: SAVE THE DATE.' : 'SAVE THE DATE.', 'next')];
   return cfg.hasCalendar
-    ? [
-        // Guests read past a bare button and tapped on; the instruction sits
-        // right above it, as it does for Instagram.
-        L(`${ask}: TAP THE GREEN LINK`, 'next'),
-        { spans: [{ t: '>> ADD TO CALENDAR <<', href, cls: 'cta' }] },
-      ]
+    ? [...ask, { spans: [{ t: '>> ADD TO CALENDAR <<', href, cls: 'cta' }] }]
     : [];
 }
 
@@ -1044,7 +1048,7 @@ export function calendarLink(cfg: Settings, code?: string, ask = 'SAVE THE DATE'
  */
 export function noInstagramClosingLines(cfg: Settings, code?: string): Line[] {
   return [
-    ...calendarLink(cfg, code, 'LAST STEP'),
+    ...calendarLink(cfg, code, true),
     ...(cfg.hasCalendar ? [BLANK] : []),
     ...handleSkippedLines(cfg),
   ];

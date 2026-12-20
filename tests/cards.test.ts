@@ -174,7 +174,9 @@ function lastStep(old: string[], key: string): string[] {
   const at = out.indexOf('TAP THE GREEN LINK TO FOLLOW');
   if (at >= 0) out.splice(at, 1, ...FOLLOW_CARD);
   const cal = out.indexOf('>> ADD TO CALENDAR <<');
-  if (cal >= 0) out.splice(cal, 0, 'SAVE THE DATE: TAP THE GREEN LINK');
+  // Agreed since: the line above the calendar says their code back in is
+  // saved there (the event carries it), instead of naming a green link.
+  if (cal >= 0) out.splice(cal, 0, 'YOUR CODE BACK IN IS SAVED', 'IN THE CALENDAR.');
   return out;
 }
 
@@ -229,7 +231,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
 
   test(`closing cards keep the copy, in order (${key})`, () => {
     const cards = [
-      ...C.doneLines(s),
+      ...C.doneLines(s, 'ABC234'),
       ...C.signOff(CHAIN, false),
       ...C.instagramLines(s),
     ];
@@ -252,7 +254,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
       const sess = session({ invites: [], settings: s });
       const cards = [
         ...C.payoffLines(sess, restored),
-        ...C.finalDoneLines(s),
+        ...C.finalDoneLines(s, 'ABC234'),
         ...C.signOff(CHAIN, false),
         ...C.instagramLines(s),
       ];
@@ -635,7 +637,7 @@ test('their last card makes the calendar the step, not the follow', () => {
   const hrefs = last.flatMap((l) => l.spans).map((sp) => sp.href).filter(Boolean);
   assert.deepEqual(hrefs, ['/api/ical?c=ABC123']);
   const t = text(last);
-  assert.equal(t[0], 'LAST STEP: TAP THE GREEN LINK');
+  assert.deepEqual(t.slice(0, 2), ['LAST STEP: YOUR CODE BACK IN', 'IS SAVED IN THE CALENDAR.']);
   assert.ok(!t.some((l) => l.includes('INSTAGRAM <<')));
   assert.equal(t[t.length - 1], 'SEE YOU IN THE DARK.');
   // So the done card before it does not offer the calendar a second time.
@@ -771,4 +773,12 @@ test('the decision card holds the night itself, above the answer', () => {
   const welcome = C.invitationLines('Jo', 'KERA').map(lineText);
   assert.ok(welcome.includes('THE CHAIN IS THE GUEST LIST.'));
   assert.ok(!welcome.includes(SETTINGS.off.hood));
+});
+
+test('the calendar line says their code is in it only when it is', () => {
+  const cal = { ...s, hasCalendar: true };
+  assert.deepEqual(text(C.calendarLink(cal, 'ABC123')).slice(0, 2), ['YOUR CODE BACK IN IS SAVED', 'IN THE CALENDAR.']);
+  // No code in the link, no code in the event: it only saves the date.
+  assert.equal(text(C.calendarLink(cal))[0], 'SAVE THE DATE.');
+  assert.ok(!text([...C.calendarLink(cal, 'ABC123'), ...C.calendarLink(cal, 'ABC123', true)]).some((l) => /GREEN/.test(l)));
 });
