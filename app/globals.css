@@ -164,11 +164,105 @@ a {
   justify-content: space-between;
 }
 
+/* ── the invite's colour ─────────────────────────────────────────
+   From the moment they accept, the chain and the card's edge take on a
+   colour that keeps moving through every chain colour there is — never
+   resting on one, because which one is theirs is the reveal. Each step
+   they take makes it richer and quicker; on the beat it changes with each
+   bar; and when the colour is revealed the cycle stops on theirs.
+
+   The cycle is the palette in lib/config.ts (CHAIN_PALETTE), round the
+   wheel: yellow, green, blue, violet, pink, white. A test keeps the two in
+   step, so this never shows a colour no chain has. Which colour is whose
+   stays out of the browser until the accept, as before: every guest sees
+   the same cycle. */
+@property --cb-hue {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e6e6e3;
+}
+.log {
+  /* How much of the moving colour comes through, over the off-white. */
+  --cb-mix: 0%;
+  --cb-tint: color-mix(in oklab, var(--cb-hue) var(--cb-mix), #e6e6e3);
+  /* The card's edge: the brand green until the colour starts to move. */
+  --card-edge: #3ee63e;
+  --card-edge-a: 16%;
+  --card-halo: 0%;
+  transition: --cb-hue 1.2s ease;
+}
+.log:has(.chainbar[data-charge='in']) {
+  --cb-mix: 30%;
+  animation: cb-hue 24s linear infinite;
+}
+.log:has(.chainbar[data-charge='naming']) {
+  --cb-mix: 50%;
+  animation: cb-hue 15s linear infinite;
+}
+.log:has(.chainbar[data-charge='linked']) {
+  --cb-mix: 70%;
+  animation: cb-hue 9s linear infinite;
+}
+/* On the beat: one colour a bar, cut on the downbeat. Six bars round. */
+.log:has(.chainbar[data-charge='paid']) {
+  --cb-mix: 88%;
+  animation: cb-hue-bars 11612.904ms linear infinite;
+}
+/* Revealed: the cycle stops, and settles on theirs. */
+.log:has(.chainbar.lit) {
+  --cb-mix: 100%;
+  --cb-hue: var(--chain-lit, #e6e6e3);
+}
+.crt:not(.demo) .log:has(.chainbar[data-charge='in']) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 22%;
+}
+.crt:not(.demo) .log:has(.chainbar[data-charge='naming']) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 28%;
+  --card-halo: 5%;
+}
+.crt:not(.demo) .log:has(.chainbar[data-charge='linked']) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 34%;
+  --card-halo: 9%;
+}
+.crt:not(.demo) .log:has(.chainbar[data-charge='paid']),
+.crt:not(.demo) .log:has(.chainbar.lit) {
+  --card-edge: var(--cb-hue);
+  --card-edge-a: 40%;
+  --card-halo: 13%;
+}
+@keyframes cb-hue {
+  0%, 100% { --cb-hue: #f4ea68; }
+  16.667% { --cb-hue: #3ee63e; }
+  33.333% { --cb-hue: #73b6fa; }
+  50% { --cb-hue: #bb9af4; }
+  66.667% { --cb-hue: #f496bb; }
+  83.333% { --cb-hue: #e9e8e2; }
+}
+@keyframes cb-hue-bars {
+  0%, 15.5% { --cb-hue: #f4ea68; }
+  16.667%, 32.2% { --cb-hue: #3ee63e; }
+  33.333%, 48.8% { --cb-hue: #73b6fa; }
+  50%, 65.5% { --cb-hue: #bb9af4; }
+  66.667%, 82.2% { --cb-hue: #f496bb; }
+  83.333%, 98.8% { --cb-hue: #e9e8e2; }
+  100% { --cb-hue: #f4ea68; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No moving colour: the chain stays off-white, the card green, until
+     the reveal. */
+  .log { animation: none !important; }
+}
+
 /* ── the chain, just above the card ──────────────────────────────
-   Off-white and grey on purpose until the chain's colour is revealed on the
-   last cards: green here would read as a colour, and the brand green is one
-   of the chains. Each link draws half of the line to each neighbour, so the
-   line meets in the middle whatever width the links end up. */
+   Never one steady colour before the chain's own is revealed on the last
+   cards: a single colour here would read as theirs, and the brand green is
+   one of the chains. Off-white and grey until they accept; after that, only
+   the invite's colour, which moves through every chain colour (above).
+   Each link draws half of the line to each neighbour, so the line meets in
+   the middle whatever width the links end up. */
 
 .chainbar {
   flex: none;
@@ -191,8 +285,11 @@ a {
   --lk: 0px;
   /* The colour moves on one link per step. Matches LIT_STEP_MS. */
   --cb-step: 120ms;
-  /* A line between two links that are both in. */
-  --cb-live: #5c5c59;
+  /* A line between two links that are both in, and a link that is in —
+     the grey they always were, until the invite's colour starts to come
+     through (see "the invite's colour" below). */
+  --cb-live: color-mix(in oklab, var(--cb-tint) 38%, var(--bg));
+  --cb-ink: color-mix(in oklab, var(--cb-tint) 56%, var(--bg));
   /* The small words — YOUR CHAIN, seat numbers, INVITED. Lighter than
      --dim, which is too faint at this size to read on a phone. */
   --cb-label: #a3a39e;
@@ -308,8 +405,11 @@ a {
   align-items: center;
   color: var(--dim);
 }
+.cb-node.up .cb-link {
+  border-color: var(--cb-ink);
+}
 .cb-node.you .cb-link {
-  border-color: var(--text);
+  border-color: var(--cb-tint);
   box-shadow: var(--glow);
 }
 .cb-node.pick .cb-link {
@@ -318,11 +418,11 @@ a {
 }
 .cb-node.pick.named .cb-link {
   border-style: solid;
-  border-color: var(--dim);
+  border-color: var(--cb-ink);
 }
 /* Paid: their own link is filled in, not just drawn. */
 .cb-node.you.paid .cb-link {
-  background: rgba(230, 230, 227, 0.3);
+  background: color-mix(in srgb, var(--cb-tint) 30%, transparent);
 }
 
 /* The spark: a bright head with a short tail, run along the line by
@@ -337,7 +437,7 @@ a {
   opacity: 0;
   pointer-events: none;
   z-index: 1;
-  color: var(--text);
+  color: var(--cb-tint);
 }
 .cb-spark::before {
   content: '';
@@ -387,21 +487,21 @@ a {
   --cb-pass: 1.3s;
   --cb-pulse: 2s;
   --cb-heat: 5px;
-  --cb-heat-a: 0.35;
+  --cb-heat-a: 35%;
   --cb-bead: 0.7;
 }
 .chainbar[data-charge='naming'] {
   --cb-pass: 1.1s;
   --cb-pulse: 1.4s;
   --cb-heat: 8px;
-  --cb-heat-a: 0.5;
+  --cb-heat-a: 50%;
   --cb-bead: 0.85;
 }
 .chainbar[data-charge='linked'] {
   --cb-pass: 1.45s;
   --cb-pulse: 1s;
   --cb-heat: 11px;
-  --cb-heat-a: 0.65;
+  --cb-heat-a: 65%;
   --cb-bead: 1;
 }
 /* The beat: 124 a minute, so 483.871ms a beat, four to a bar, sixteen to
@@ -414,7 +514,7 @@ a {
   --cb-phrase: 7741.935ms;
   --cb-pass: 967.742ms;
   --cb-bead: 1;
-  --cb-glow: rgba(230, 230, 227, 0.75);
+  --cb-glow: color-mix(in srgb, var(--cb-tint) 75%, transparent);
 }
 .chainbar[data-charge='lit'] {
   --cb-glow: color-mix(in srgb, var(--chain) 80%, transparent);
@@ -430,7 +530,7 @@ a {
   height: 0;
   pointer-events: none;
   z-index: 1;
-  color: var(--text);
+  color: var(--cb-tint);
   transform-origin: 0 0;
   opacity: var(--cb-bead, 1);
   transition: opacity 0.2s ease;
@@ -495,8 +595,8 @@ a {
   animation: cb-line var(--cb-pulse) ease-in-out infinite;
 }
 @keyframes cb-hot {
-  0%, 100% { box-shadow: 0 0 3px rgba(230, 230, 227, 0.18); }
-  50% { box-shadow: 0 0 var(--cb-heat) rgba(230, 230, 227, var(--cb-heat-a)); }
+  0%, 100% { box-shadow: 0 0 3px color-mix(in srgb, var(--cb-tint) 18%, transparent); }
+  50% { box-shadow: 0 0 var(--cb-heat) color-mix(in srgb, var(--cb-tint) var(--cb-heat-a), transparent); }
 }
 .chainbar[data-charge='in'] .cb-node.hl::before,
 .chainbar[data-charge='in'] .cb-node.hr::after,
@@ -504,7 +604,7 @@ a {
 .chainbar[data-charge='naming'] .cb-node.hr::after,
 .chainbar[data-charge='linked'] .cb-node.hl::before,
 .chainbar[data-charge='linked'] .cb-node.hr::after {
-  background: #8c8c88;
+  background: color-mix(in oklab, var(--cb-tint) 60%, var(--bg));
   animation: cb-line var(--cb-pulse) ease-in-out infinite;
 }
 @keyframes cb-line {
@@ -545,7 +645,7 @@ a {
 }
 .chainbar[data-charge='paid'] .cb-node::before,
 .chainbar[data-charge='paid'] .cb-node::after {
-  background: #9a9a96;
+  background: color-mix(in oklab, var(--cb-tint) 66%, var(--bg));
 }
 .chainbar[data-charge='paid'] .cb-node::before,
 .chainbar[data-charge='paid'] .cb-node::after,
@@ -1266,15 +1366,18 @@ a.ticket-btn:active {
   position: relative;
   z-index: 1;
   padding: 18px 14px 16px;
-  border: 1px solid rgba(62, 230, 62, 0.16);
+  /* The edge, the wash at the top and the halo follow the invite's colour
+     (above); green until it starts to move. */
+  border: 1px solid color-mix(in srgb, var(--card-edge, #3ee63e) var(--card-edge-a, 16%), transparent);
   border-radius: 14px;
   background:
-    linear-gradient(180deg, rgba(62, 230, 62, 0.035), rgba(62, 230, 62, 0) 40%),
+    linear-gradient(180deg, color-mix(in srgb, var(--card-edge, #3ee63e) 3.5%, transparent), transparent 40%),
     #0b0d0c;
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.03) inset,
     0 24px 60px rgba(0, 0, 0, 0.6),
-    0 0 0 1px rgba(0, 0, 0, 0.7);
+    0 0 0 1px rgba(0, 0, 0, 0.7),
+    0 0 40px color-mix(in srgb, var(--card-edge, #3ee63e) var(--card-halo, 0%), transparent);
   transition:
     transform 200ms cubic-bezier(0.4, 0, 0.6, 1),
     opacity 200ms ease-in;
@@ -1315,34 +1418,34 @@ a.ticket-btn:active {
   0% {
     opacity: 0;
     transform: scale(0.96);
-    border-color: rgba(62, 230, 62, 0.5);
+    border-color: color-mix(in srgb, var(--card-edge, #3ee63e) 50%, transparent);
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.03) inset,
       0 24px 60px rgba(0, 0, 0, 0.6),
       0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 0 0 1px rgba(62, 230, 62, 0.22),
-      0 0 36px rgba(62, 230, 62, 0.2);
+      0 0 0 1px color-mix(in srgb, var(--card-edge, #3ee63e) 22%, transparent),
+      0 0 36px color-mix(in srgb, var(--card-edge, #3ee63e) 20%, transparent);
   }
   45% {
     opacity: 1;
     transform: scale(1);
-    border-color: rgba(62, 230, 62, 0.38);
+    border-color: color-mix(in srgb, var(--card-edge, #3ee63e) 38%, transparent);
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.03) inset,
       0 24px 60px rgba(0, 0, 0, 0.6),
       0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 0 0 1px rgba(62, 230, 62, 0.12),
-      0 0 28px rgba(62, 230, 62, 0.12);
+      0 0 0 1px color-mix(in srgb, var(--card-edge, #3ee63e) 12%, transparent),
+      0 0 28px color-mix(in srgb, var(--card-edge, #3ee63e) 12%, transparent);
   }
   100% {
     opacity: 1;
-    border-color: rgba(62, 230, 62, 0.16);
+    border-color: color-mix(in srgb, var(--card-edge, #3ee63e) var(--card-edge-a, 16%), transparent);
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.03) inset,
       0 24px 60px rgba(0, 0, 0, 0.6),
       0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 0 0 1px rgba(62, 230, 62, 0),
-      0 0 28px rgba(62, 230, 62, 0);
+      0 0 0 1px color-mix(in srgb, var(--card-edge, #3ee63e) 0%, transparent),
+      0 0 40px color-mix(in srgb, var(--card-edge, #3ee63e) var(--card-halo, 0%), transparent);
   }
 }
 @keyframes card-fade {

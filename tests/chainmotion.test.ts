@@ -151,3 +151,19 @@ test('a seed has nobody above, so the first stretch reaches out to their first p
   // A seed who took the final seat is a chain of one: nothing to run along.
   assert.equal(liveSpan(bar({ ...seed, you: 1, picks: [] })), null);
 });
+
+// ── the invite's colour ──────────────────────────────────────────────
+
+test("the invite's moving colour is the chain palette, all of it and nothing else", async () => {
+  const { readFileSync } = await import('node:fs');
+  const { CHAIN_PALETTE } = await import('../lib/config');
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  const palette = new Set(CHAIN_PALETTE.map((c) => c.hex.toLowerCase()));
+  for (const name of ['cb-hue', 'cb-hue-bars']) {
+    const body = new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1];
+    assert.ok(body, `@keyframes ${name} is in globals.css`);
+    const shown = new Set([...body.matchAll(/--cb-hue:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase()));
+    // A colour no chain has would mislead; one left out would be a tell.
+    assert.deepEqual([...shown].sort(), [...palette].sort(), name);
+  }
+});

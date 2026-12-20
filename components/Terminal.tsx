@@ -695,7 +695,12 @@ export function Screen({
           ))}
         </div>
       )}
-      <div className="log" ref={logRef}>
+      <div
+        className="log"
+        ref={logRef}
+        // The revealed chain colour, for the card's edge to settle on.
+        style={chain?.lit ? ({ '--chain-lit': chain.lit.hex } as React.CSSProperties) : undefined}
+      >
         {/* Just above the card and centred with it, so the two read as one. */}
         {progress && chain && <ChainBarView bar={chain} />}
         {/* Nothing until the first card: an empty card is a bare outlined

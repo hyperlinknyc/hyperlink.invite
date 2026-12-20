@@ -66,8 +66,8 @@ export type Progress = { step: number; total: number };
 /**
  * The guest's place in their chain, pinned above the step strip on a first
  * visit: the people above them, them, and the people they get to bring.
- * Uncoloured until the chain's colour is revealed on the last cards, so the
- * bar never gives it away early. How it moves as these change is in
+ * Never one steady colour until the chain's colour is revealed on the last
+ * cards, so the bar never gives it away early. How it moves as these change is in
  * chainMotion.ts.
  */
 export type ChainBar = {

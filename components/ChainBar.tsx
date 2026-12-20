@@ -139,9 +139,11 @@ function nodesOf(b: ChainBar): Node[] {
  * named. The guest's own link carries the time their code has left
  * until they accept, and their number after.
  *
- * Off-white and grey until the chain's colour is revealed on the last cards,
- * then the colour runs down every link from the top: the bar never gives it
- * away. Everything that moves is described in chainMotion.ts.
+ * Never one steady colour before the chain's own is revealed on the last
+ * cards — off-white until they accept, then only the invite's colour, which
+ * moves through every chain colour (globals.css) — and then theirs runs down
+ * every link from the top: the bar never gives it away. Everything that
+ * moves is described in chainMotion.ts.
  */
 export function ChainBarView({ bar }: { bar: ChainBar }) {
   const secs = useSecondsLeft(bar.you === null ? bar.deadline : null);
@@ -251,7 +253,9 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
 
     const spark = sparkRef.current;
     if (spark && dur > 0) {
-      spark.style.color = `rgb(${colour})`;
+      // The colour's own spark carries it; any other takes the invite's
+      // colour of the moment from the CSS.
+      spark.style.color = ev.kind === 'lit' ? `rgb(${colour})` : '';
       // Through each link at the moment `at` gives it.
       const path: Keyframe[] = [];
       for (let i = from; i <= to; i++) {
