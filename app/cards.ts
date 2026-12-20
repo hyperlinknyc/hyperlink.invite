@@ -653,11 +653,11 @@ export function addressLines(a: { state: string; address?: string; at?: string }
  * this, about forty lines that scrolled past before [ACCEPT]; nothing in it
  * changed, it was only cut where a reader would draw breath.
  *
- * Card 3: the invitation itself. The event block is fenced off with rules so
- * edition, date and place are the brightest lines on the card.
+ * Card 3: the invitation itself — who it is for, who saved the spot, and
+ * what holding it means. The event itself (edition, date, place) waits for
+ * the decision card, so it is on screen when they answer.
  */
 export function invitationLines(
-  s: Settings,
   invitedName?: string | null,
   /** The first name of whoever sent it, when known: it says who saved the
    *  spot rather than SOMEONE. */
@@ -676,17 +676,12 @@ export function invitationLines(
       : sender
         ? [L(saved), BLANK]
         : []),
-    /* `warn` is danger only and `cta` belongs to Instagram, so weight comes
-       from the rules and from dimming everything around them. */
-    RULE,
-    L(`${EVENT_NAME} — ${s.edition}`),
-    // What the night is, in two beats: how it travels, then how it feels.
-    L("A PARTY YOU CAN'T SEARCH FOR"),
-    L('LOSE THE SIGNAL. FOLLOW THE SOUND.'),
-    // Both halves can be blank while a date is still being settled.
-    ...dateLine(s),
-    L(s.hood),
-    RULE,
+    L('THE CHAIN IS THE GUEST LIST.'),
+    L('YOU ARE HOLDING A LINK.'),
+    // A norm, not a rule, so it sits outside the numbered block. Matched
+    // construction so the pair reads as a single statement.
+    L('NOBODY CARES WHAT YOU DO OUT THERE'),
+    L('NOBODY CARES WHAT YOU DO IN HERE.'),
   ];
 }
 
@@ -778,17 +773,24 @@ export function rules34Lines(): Line[] {
 }
 
 /**
- * Card 6: the decision, and nothing else to read past to reach it. What
- * declining costs is spelled out on the confirmation, where it is needed.
+ * Card 6: the decision, with the night itself right above it — edition,
+ * date, place — so a guest can tell whether they can make it on the screen
+ * where they answer, rather than finding out after. What declining costs is
+ * spelled out on the confirmation, where it is needed.
  */
-export function acceptLines(): Line[] {
+export function acceptLines(s: Settings): Line[] {
   return [
-    L('THE CHAIN IS THE GUEST LIST.'),
-    L('YOU ARE HOLDING A LINK.'),
-    // A norm, not a rule, so it sits outside the numbered block. Matched
-    // construction so the pair reads as a single statement.
-    L('NOBODY CARES WHAT YOU DO OUT THERE'),
-    L('NOBODY CARES WHAT YOU DO IN HERE.'),
+    /* `warn` is danger only and `cta` belongs to Instagram, so weight comes
+       from the rules and from dimming everything around them. */
+    RULE,
+    L(`${EVENT_NAME} — ${s.edition}`),
+    // What the night is, in two beats: how it travels, then how it feels.
+    L("A PARTY YOU CAN'T SEARCH FOR"),
+    L('LOSE THE SIGNAL. FOLLOW THE SOUND.'),
+    // Both halves can be blank while a date is still being settled.
+    ...dateLine(s),
+    L(s.hood),
+    RULE,
     BLANK,
     // The answer is a button. ACCEPT is lit; DECLINE is framed but not lit,
     // and only asks — the code burns on the confirmation after it.

@@ -91,6 +91,30 @@ function agenda(lines: string[], emailInForm: boolean): string[] {
  *  capacity with it. (The plan card's 12 and 1 left are under it: unchanged.) */
 const QUIET_SEAT = /^(GUEST \d+) OF \d+ — \d+ SPOTS REMAIN BEHIND YOU$/;
 
+/** Agreed since: the event block (edition, date, place, between its two
+ *  rules) moved down onto the decision card, so a guest can tell whether
+ *  they can make it on the screen where they answer. The chain's four lines
+ *  took its place under the welcome. No words changed. */
+const CHAIN_LINES = [
+  'THE CHAIN IS THE GUEST LIST.',
+  'YOU ARE HOLDING A LINK.',
+  'NOBODY CARES WHAT YOU DO OUT THERE',
+  'NOBODY CARES WHAT YOU DO IN HERE.',
+];
+function eventDown(lines: string[]): string[] {
+  const rule = (t: string) => /^─+$/.test(t);
+  const a = lines.findIndex(rule);
+  const b = lines.findIndex((t, i) => i > a && rule(t));
+  if (a < 0 || b < 0) return lines;
+  const block = lines.slice(a, b + 1);
+  const out = [...lines.slice(0, a), ...lines.slice(b + 1)];
+  const chain = out.splice(out.indexOf(CHAIN_LINES[0]), CHAIN_LINES.length);
+  assert.deepEqual(chain, CHAIN_LINES);
+  out.splice(a, 0, ...chain);
+  out.splice(out.indexOf('[ACCEPT] OR [DECLINE]'), 0, ...block);
+  return out;
+}
+
 /** The old copy with exactly the agreed changes applied. */
 function agreed(old: string[], tickets: boolean, emailInForm = false): string[] {
   const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS]);
@@ -164,13 +188,13 @@ for (const [key, s] of Object.entries(SETTINGS)) {
           const old = before[`reveal.${key}.${named ?? 'anon'}.${demo ? 'demo' : 'live'}.${spots}`];
           assert.ok(old, 'fixture present');
           const now = [
-            ...C.invitationLines(s, named),
+            ...C.invitationLines(named),
             ...C.planLines(spots, 40, s),
             ...C.rules12Lines(),
             ...C.rules34Lines(),
-            ...C.acceptLines(),
+            ...C.acceptLines(s),
           ];
-          assert.deepEqual(words(text(now)), agreed(old, tickets, C.emailAtCheckout(s)));
+          assert.deepEqual(words(text(now)), eventDown(agreed(old, tickets, C.emailAtCheckout(s))));
         }
       }
     }
@@ -251,7 +275,7 @@ test('rule 5 now lives on the decline confirmation, said once', () => {
   assert.deepEqual(old.filter((t) => !now.includes(t)), []);
   assert.equal(new Set(now).size, now.length, 'no line repeated');
   // And nowhere else.
-  const deck = text([...C.rules12Lines(), ...C.rules34Lines(), ...C.acceptLines()]).join(' ');
+  const deck = text([...C.rules12Lines(), ...C.rules34Lines(), ...C.acceptLines(SETTINGS.off)]).join(' ');
   assert.doesNotMatch(deck, /POOL|NEVER OPEN|5\./);
 });
 
@@ -314,16 +338,16 @@ const CARDS: [string, Line[], number][] = [
     }),
     BUDGET,
   ],
-  ['invitation', C.invitationLines(s, null), BUDGET],
-  ['invitation, named', C.invitationLines(s, 'Jo'), BUDGET],
-  ['invitation, named and sent by', C.invitationLines(s, 'Jo', 'ALEXANDRIA'), BUDGET],
+  ['invitation', C.invitationLines(null), BUDGET],
+  ['invitation, named', C.invitationLines('Jo'), BUDGET],
+  ['invitation, named and sent by', C.invitationLines('Jo', 'ALEXANDRIA'), BUDGET],
   ['pitch', C.pitchLines(s), BUDGET],
   ['pitch, no tickets', C.pitchLines(SETTINGS.off), BUDGET],
   ['pitch, sliding scale', C.pitchLines({ ...s, ticketTiers: true }), BUDGET],
   ['plan', C.planLines(12, 40, s), BUDGET],
   ['rules 1–2', C.rules12Lines(), BUDGET],
   ['rules 3–4', C.rules34Lines(), BUDGET],
-  ['accept', C.acceptLines(), BUDGET],
+  ['accept', C.acceptLines(s), BUDGET],
   ['confirm decline', C.CONFIRM_DECLINE, BUDGET],
   ['confirm decline, invite goes back', C.confirmDeclineLines('ALEXANDRIA'), BUDGET],
   ['declined', C.DECLINED_LINES, BUDGET + 1],
@@ -435,7 +459,7 @@ const acts = (ls: Line[]) =>
 
 test('every decision is a button you can see', () => {
   // The lit one is the thing to do; the other choice is framed, not hidden.
-  assert.deepEqual(acts(C.acceptLines()), { accept: 'cta', decline: 'btn2' });
+  assert.deepEqual(acts(C.acceptLines(SETTINGS.off)), { accept: 'cta', decline: 'btn2' });
   assert.deepEqual(acts(C.inviteeConfirmLines('Jo')), { 'invitee-confirm': 'cta', 'invitee-retype': 'btn2' });
   assert.deepEqual(acts(C.contactConfirmLines({ email: 'a@b.co', instagram: 'jo' })), {
     'email-confirm': 'cta',
@@ -443,7 +467,7 @@ test('every decision is a button you can see', () => {
   });
   // Nothing is left styled as the swipe's quiet fallback.
   const all = [
-    ...C.acceptLines(),
+    ...C.acceptLines(SETTINGS.off),
     ...C.inviteeConfirmLines('Jo'),
     ...C.alreadySentLines(1),
     ...C.inviteStep({ ...named }, 2),
@@ -733,4 +757,18 @@ test('the send-back message carries its token when it has one', () => {
   assert.equal(end[0], 'ALEX HAS YOUR INVITE NOW.');
   assert.ok(end.some((l) => /YOUR OWN INVITE LINK/.test(l)));
   assert.equal(lineText(C.backNothingLines(true)[0]), 'THE ROOM SEALED — NOTHING LEFT TO SEND.');
+});
+
+test('the decision card holds the night itself, above the answer', () => {
+  const lines = C.acceptLines(SETTINGS.off).map(lineText);
+  const answer = lines.indexOf('[ACCEPT] OR [DECLINE]');
+  const date = C.dateLine(SETTINGS.off).map(lineText)[0];
+  for (const t of [`HYPERLINK — ${SETTINGS.off.edition}`, SETTINGS.off.hood, ...(date ? [date] : [])]) {
+    const at = lines.indexOf(t);
+    assert.ok(at >= 0 && at < answer, `${t} is above the answer`);
+  }
+  // And the welcome says what holding the link means, not where or when.
+  const welcome = C.invitationLines('Jo', 'KERA').map(lineText);
+  assert.ok(welcome.includes('THE CHAIN IS THE GUEST LIST.'));
+  assert.ok(!welcome.includes(SETTINGS.off.hood));
 });

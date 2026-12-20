@@ -1267,13 +1267,14 @@ export default function Home() {
     await runDeck(
       [
         // Whoever sent it is the nearest name above.
-        invitationLines(cfg, res.invitedName, above[above.length - 1]?.name),
+        invitationLines(res.invitedName, above[above.length - 1]?.name),
         // What the night is, and why it is worth the ticket, before any terms.
         pitchLines(cfg),
         planLines(res.spotsRemaining, res.capacity, cfg),
         rules12Lines(),
         rules34Lines(),
-        acceptLines(),
+        // The night itself, beside the answer.
+        acceptLines(cfg),
       ],
       (i) => setBanner(!!res.demo && i === 0)
     );
