@@ -1007,6 +1007,21 @@ a.cta:active {
   opacity: 0;
 }
 
+/* The colour reveal's blast: rings off the mark as it slams onto the chain's
+   colour (set inline), crossing the whole screen. Made by Logo.tsx for the
+   moment; .cb-flash (above) is its flash. */
+.logo-shock {
+  position: fixed;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  box-shadow: 0 0 16px currentColor, inset 0 0 10px currentColor;
+  pointer-events: none;
+  z-index: 49;
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .logo { animation: none; }
   .logo-flicker, .logo-glitching { animation: none; }

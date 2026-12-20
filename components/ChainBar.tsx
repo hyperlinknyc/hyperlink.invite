@@ -6,6 +6,7 @@ import type { ChainBar } from './lines';
 import { chainBarLabel, countdown, reducedMotion } from '@/app/cards';
 import { chainEvent, chargeOf, heldBack, liveSpan, sparkPath, type ChainEvent } from './chainMotion';
 import { useChainWave } from './chainWave';
+import { SLAM_WIND_EASING, SLAM_WIND_MS, flash, jolt, thud } from './slam';
 
 /** Seconds until `deadline`, ticking once a second while there is one. */
 function useSecondsLeft(deadline: number | null): number | null {
@@ -38,8 +39,6 @@ const ARRIVE_DELAY_MS = 650;
 const STEP_DELAY_MS = 300;
 /** The colour moves on one link per this many ms. Matches --cb-step in CSS. */
 const LIT_STEP_MS = 120;
-/** The slam's wind-up: the chain draws in before it hits. */
-const SLAM_WIND_MS = 420;
 /** The hit travels out from the guest's link one link per this many ms. */
 const SLAM_STEP_MS = 45;
 
@@ -387,7 +386,7 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
             { transform: 'scale(0.78)', filter: 'brightness(0.5)', offset: wind / (wind + reach) },
             { transform: 'scale(0.78)', filter: 'brightness(0.5)' },
           ],
-          { duration: wind + reach, delay, easing: 'cubic-bezier(0.55, 0, 0.9, 0.45)' }
+          { duration: wind + reach, delay, easing: SLAM_WIND_EASING }
         )
       );
       add(
@@ -431,20 +430,7 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
       )
     );
     // The jolt goes through everything on screen, card and all.
-    add(
-      barRef.current?.closest('.log')?.animate(
-        [
-          { transform: 'none' },
-          { transform: 'translate(-7px, 5px)', offset: 0.08 },
-          { transform: 'translate(6px, -4px)', offset: 0.2 },
-          { transform: 'translate(-4px, 3px)', offset: 0.34 },
-          { transform: 'translate(3px, -2px)', offset: 0.5 },
-          { transform: 'translate(-1px, 1px)', offset: 0.7 },
-          { transform: 'none' },
-        ],
-        { duration: 600, delay: hit, easing: 'ease-out' }
-      )
-    );
+    add(jolt(barRef.current?.closest('.log'), hit));
 
     // Two rings off their link, the second a moment behind the first.
     const row = rowRef.current;
@@ -471,33 +457,13 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
     // The screen flashes, brightest where their link is.
     const box = marks[you]?.getBoundingClientRect();
     if (box) {
-      const flash = document.createElement('div');
-      flash.className = 'cb-flash';
-      flash.style.background = `radial-gradient(circle at ${box.left + box.width / 2}px ${
-        box.top + box.height / 2
-      }px, ${tint} 0%, color-mix(in srgb, ${tint} 35%, transparent) 22%, transparent 70%)`;
-      document.body.appendChild(flash);
-      extras.current.push(flash);
-      add(
-        flash.animate([{ opacity: 0 }, { opacity: 0.55, offset: 0.06 }, { opacity: 0 }], {
-          duration: 900,
-          delay: hit,
-          easing: 'ease-out',
-          fill: 'backwards',
-        })
-      );
+      const f = flash(box.left + box.width / 2, box.top + box.height / 2, tint, hit);
+      extras.current.push(f.el);
+      add(f.anim);
     }
 
     // A thud in the hand, where the phone can.
-    timers.current.push(
-      window.setTimeout(() => {
-        try {
-          navigator.vibrate?.([40, 30, 110]);
-        } catch {
-          // Not everywhere, and never required.
-        }
-      }, hit)
-    );
+    timers.current.push(window.setTimeout(thud, hit));
     // Gone once it is over.
     timers.current.push(
       window.setTimeout(() => {
