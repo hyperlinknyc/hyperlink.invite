@@ -206,7 +206,7 @@ a {
 /* On the beat: one colour a bar, cut on the downbeat. Six bars round. */
 .log:has(.chainbar[data-charge='paid']) {
   --cb-mix: 88%;
-  animation: cb-hue-bars 11612.904ms linear infinite;
+  animation: cb-hue-bars 11162.791ms linear infinite;
 }
 /* Revealed: the cycle stops, and settles on theirs. */
 .log:has(.chainbar.lit) {
@@ -482,23 +482,24 @@ a {
 /* How hot each level runs: one round trip of the light, one pulse of the
    glow, and how far the glow reaches. The stretch widens at each level
    too, so the light moves faster each time even where the trip does not
-   get shorter: roughly 100, 240, then 450 px a second. */
+   get shorter — but unhurried, so the eye can follow what is being
+   passed: roughly 50, 120, then 230 px a second. */
 .chainbar[data-charge='in'] {
-  --cb-pass: 1.3s;
+  --cb-pass: 2.6s;
   --cb-pulse: 2s;
   --cb-heat: 5px;
   --cb-heat-a: 35%;
   --cb-bead: 0.7;
 }
 .chainbar[data-charge='naming'] {
-  --cb-pass: 1.1s;
+  --cb-pass: 2.2s;
   --cb-pulse: 1.4s;
   --cb-heat: 8px;
   --cb-heat-a: 50%;
   --cb-bead: 0.85;
 }
 .chainbar[data-charge='linked'] {
-  --cb-pass: 1.45s;
+  --cb-pass: 2.8s;
   --cb-pulse: 1s;
   --cb-heat: 11px;
   --cb-heat-a: 65%;
@@ -529,7 +530,7 @@ a {
   transform-origin: 0 0;
   opacity: var(--cb-bead, 1);
   transition: opacity 0.2s ease;
-  animation: cb-shuttle var(--cb-pass, 1.3s) infinite;
+  animation: cb-shuttle var(--cb-pass, 2.6s) infinite;
 }
 .chainbar[data-charge='lit'] .cb-shuttle {
   color: var(--chain);
@@ -616,6 +617,30 @@ a {
 .chainbar.wave .cb-node.lin::before,
 .chainbar.wave .cb-node.rin::after {
   visibility: hidden;
+}
+
+/* The slam's blast: rings that leave the guest's link and cross the chain,
+   and a flash over the whole screen, brightest at their link. Made by
+   ChainBar.tsx for the moment, then taken away. */
+.cb-shock {
+  position: absolute;
+  top: calc(var(--lk) + 6px);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--cb-tint);
+  box-shadow: 0 0 10px var(--cb-tint), inset 0 0 6px var(--cb-tint);
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+}
+.cb-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0;
+  mix-blend-mode: screen;
 }
 
 .cb-name,

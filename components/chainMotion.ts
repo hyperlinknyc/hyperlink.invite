@@ -24,7 +24,7 @@ import type { ChainBar } from './lines';
  *  naming  someone named — their link joins the run; brighter, quicker
  *  linked  everyone they get is named — the whole chain runs, brighter still
  *  paid    the ticket — after the slam, the line becomes the waveform of a
- *          song at 124 BPM, rolling out from their link (see songLevel)
+ *          song at 129 BPM, rolling out from their link (see songLevel)
  *  lit     the colour has landed, and the song carries on in it
  */
 export type Charge = 'open' | 'in' | 'naming' | 'linked' | 'paid' | 'lit';
@@ -65,25 +65,55 @@ export function liveSpan(
   return far > top ? { from: top, to: far } : null;
 }
 
-/** 124 beats a minute: one beat, in ms. */
-export const BEAT_MS = 60000 / 124;
+/**
+ * The tempo of the song the chain plays once the ticket is paid: 129 beats
+ * a minute, the tempo of "VOGUE" (Don Toliver, Tame Impala and FKA twigs,
+ * on NITROUS) as Spotify gives it. One beat, in ms. The bar's colour cuts
+ * once a bar on the same clock (cb-hue-bars in globals.css).
+ */
+export const BEAT_MS = 60000 / 129;
 
 // ── the song ─────────────────────────────────────────────────────────
 // Once the ticket is paid the line between the links becomes the waveform
-// of a song nobody hears: a house track at 124, written out here as how
-// loud it is at each moment. It rolls outward from the guest's own link —
-// up the chain one way, out to the people they brought the other — so a
-// kick leaves them on the beat and reaches each link a moment later, and
-// every link is somewhere else in the song. The two sides are the two
-// channels: the hats sit right, the shaker left, the stabs move between.
+// of a song nobody hears, written out here as how loud it is at each
+// moment. It is shaped like a finished, mastered track rather than a drum
+// loop: dense and loud in the chorus, a vocal riding over everything, thin
+// out again for the verse, a build, then the chorus drops back in. It is
+// at VOGUE's tempo, but it is drawn, not traced: the arrangement is a
+// stand-in, since no audio is read anywhere.
+//
+// It rolls outward from the guest's own link — up the chain one way, out
+// to the people they brought the other — so a kick leaves them on the beat
+// and reaches each link a moment later, and every link is somewhere else
+// in the song. The two sides are the two channels: hats right, shaker
+// left, the stabs moving between.
 
 /** One sixteenth: the grid everything in the song sits on. */
 export const STEP_MS = BEAT_MS / 4;
-/** Sixteenths in a bar, and in the four-phrase loop the song repeats. */
 const BAR = 16;
-const LOOP = BAR * 16;
 
-/** The chain above the guest (-1), or the people they bring (+1). */
+/** The song, in bars, as it goes round: it starts on the drop — the slam
+ *  is the drop — then a verse, then a build back into it. */
+const DROP_BARS = 8;
+const VERSE_BARS = 8;
+const BUILD_BARS = 4;
+const CYCLE_BARS = DROP_BARS + VERSE_BARS + BUILD_BARS;
+
+type Part = 'drop' | 'verse' | 'build';
+
+/** Which part of the song sixteenth `k` is in, and how far through it, 0 to 1. */
+function partOf(k: number): { part: Part; bar: number; through: number } {
+  const bar = Math.floor(k / BAR) % CYCLE_BARS;
+  const at = (k % (CYCLE_BARS * BAR)) / BAR; // bars into the cycle, fractional
+  if (bar < DROP_BARS) return { part: 'drop', bar, through: at / DROP_BARS };
+  if (bar < DROP_BARS + VERSE_BARS) {
+    return { part: 'verse', bar: bar - DROP_BARS, through: (at - DROP_BARS) / VERSE_BARS };
+  }
+  const b = bar - DROP_BARS - VERSE_BARS;
+  return { part: 'build', bar: b, through: (at - DROP_BARS - VERSE_BARS) / BUILD_BARS };
+}
+
+/** The song's sides: the chain above the guest (-1), the people they bring (+1). */
 export type Side = -1 | 1;
 
 /** Chord stabs over four bars: the sixteenth each lands on, and its side. */
@@ -94,52 +124,73 @@ const STABS: [number, Side][][] = [
   [[7, 1]],
 ];
 
-/** The last two bars of every fourth phrase drop the drums and build. */
-const inBreak = (k: number) => {
-  const bar = Math.floor(k / BAR) % 16;
-  return bar === 14 || bar === 15;
-};
-
-/** How loud one sixteenth's hits are, on one side, and how long they ring. */
+/** Every hit that starts on sixteenth `k`, on one side: how hard, how long it rings. */
 function hitsAt(k: number, side: Side, out: (amp: number, ms: number) => void) {
   if (k < 0) return;
   const p = k % BAR;
-  const bar = Math.floor(k / BAR);
-  const loop = k % LOOP;
-  const brk = inBreak(k);
-  // The drop: every time round, the first beat back lands with a crash and
-  // a hit under it — the slam, the first time.
-  if (loop === 0) {
+  const { part, bar } = partOf(k);
+  const first = p === 0 && bar === 0;
+  // Into the drop: a crash and a hit under it — the slam, the first time.
+  if (part === 'drop' && first) {
     out(0.7, 900);
     out(0.9, 160);
   }
-  if (!brk) {
-    if (p % 4 === 0) out(1.6, 95); // kick
-    if (p === 4 || p === 12) out(0.62, 75); // clap
-    // Off-beat bass, with a pickup into every other bar.
-    if (p % 4 === 2 || (p === 15 && bar % 2 === 1)) out(0.3, 160);
+  if (part === 'verse' && first) out(0.35, 600);
+  // The drums: four on the floor, a clap on two and four, through all but
+  // the last two bars of the build.
+  const drums = part !== 'build' || bar < 2;
+  if (drums) {
+    if (p % 4 === 0) out(part === 'drop' ? 1.6 : 1.35, 95);
+    if (p === 4 || p === 12) out(0.62, 75);
   }
-  // Open hat on the off-beat, right of centre; a shaker on the sixteenths,
-  // left of it.
-  if (p % 4 === 2) out(side > 0 ? 0.32 : 0.18, 55);
-  if (p % 2 === 1) out((side < 0 ? 0.16 : 0.07) + (p % 4 === 3 ? 0.04 : 0), 28);
-  // A ride through the second phrase of the loop, right.
-  if (side > 0 && Math.floor(loop / (BAR * 4)) === 1 && p % 4 === 0) out(0.2, 220);
-  for (const [at, pan] of STABS[bar % 4]) if (at === p) out(pan === side ? 0.5 : 0.18, 120);
-  // Through the build, a snare roll that climbs to the drop.
-  if (brk && Math.floor(k / BAR) % 16 === 15) out(0.15 + 0.55 * (p / BAR), 45);
+  // Bass: rolling eighths in the drop, off-beats in the verse.
+  if (part === 'drop' && p % 2 === 0 && p % 4 !== 0) out(0.32, 140);
+  if (part === 'drop' && p % 4 === 0) out(0.18, 140);
+  if (part === 'verse' && (p % 4 === 2 || (p === 15 && bar % 2 === 1))) out(0.3, 160);
+  // Hats right of centre, a shaker left of it; sixteenths all through the drop.
+  if (p % 4 === 2) out(side > 0 ? 0.3 : 0.16, 55);
+  if (part === 'drop') out(side > 0 ? 0.12 : 0.06, 26);
+  else if (p % 2 === 1) out((side < 0 ? 0.16 : 0.07) + (p % 4 === 3 ? 0.04 : 0), 28);
+  // Stabs, moving side to side, softer under the drop's chords.
+  for (const [at, pan] of STABS[bar % 4]) {
+    if (at === p && part !== 'build') out((pan === side ? 0.5 : 0.18) * (part === 'drop' ? 0.7 : 1), 120);
+  }
+  // The build's roll: eighths, then sixteenths, climbing to the drop.
+  if (part === 'build') {
+    const climb = (bar * BAR + p) / (BUILD_BARS * BAR);
+    if (bar >= 2 || p % 2 === 0) out(0.12 + 0.6 * climb, 45);
+  }
+}
+
+/**
+ * The vocal: in phrases two bars long with a breath at the end of each,
+ * and a syllable every sixteenth or two inside them — the part of a real
+ * track's waveform that is never on the grid, and never quite still.
+ */
+function vocal(ms: number, part: Part): number {
+  const beat = Math.floor(ms / BEAT_MS + 1e-6);
+  const inPhrase = beat % 8;
+  // A breath before each phrase; in the build the line is held instead.
+  if (part !== 'build' && inPhrase >= 7) return 0;
+  const level = part === 'drop' ? 0.4 : part === 'verse' ? 0.32 : 0.26;
+  if (part === 'build') return level * (0.85 + 0.15 * Math.sin(ms / 90));
+  const syl = STEP_MS * (1 + Math.floor(grain(beat, 1) * 2));
+  const into = ms - beat * BEAT_MS;
+  return level * (0.45 + 0.55 * Math.abs(Math.sin((Math.PI * into) / syl)));
 }
 
 /**
  * How loud the song is `ms` after it started, on one side, from 0 (before
  * it starts) to 1. Not a sound: a picture of one, so the shape matters and
- * the numbers only have to look right. A kick is the loudest thing in a
- * bar, the off-beat next, and just before a kick the quietest.
+ * the numbers only have to look right. The drop is loud nearly all the way
+ * through, with the kick standing out of it; the verse leaves room between
+ * kicks; the build thins out and climbs.
  */
 export function songLevel(ms: number, side: Side): number {
   if (!(ms >= 0)) return 0;
   // A hair over, so a time computed to land on a sixteenth lands on it.
   const k = Math.floor(ms / STEP_MS + 1e-6);
+  const { part, through } = partOf(k);
   let sum = 0;
   // Hits from the last few sixteenths are still ringing.
   for (let j = k - 3; j <= k; j++) {
@@ -148,18 +199,18 @@ export function songLevel(ms: number, side: Side): number {
       sum += amp * Math.exp(-dt / ring);
     });
   }
-  // The crash rings long; reach back for it.
-  const loopStart = k - (k % LOOP);
-  if (k - loopStart > 3) sum += 0.7 * Math.exp(-(ms - loopStart * STEP_MS) / 900);
-  // A pad underneath that never quite goes silent, swelling through the build.
-  const bar = Math.floor(k / BAR) % 16;
-  const build = bar >= 14 ? (k % (BAR * 2)) / (BAR * 2) : 0;
-  sum +=
-    0.14 +
-    0.05 * Math.sin((2 * Math.PI * ms) / (BEAT_MS * 4)) +
-    (bar >= 14 ? 0.18 + 0.6 * build * build : 0);
-  // Squeezed into 0 to 1, then spread back out so the quiet parts are quiet.
-  return Math.pow(1 - Math.exp(-sum), 1.6);
+  // A crash rings long; reach back for the last one.
+  const cycle = CYCLE_BARS * BAR;
+  const dropAt = k - (k % cycle);
+  if (k - dropAt > 3) sum += 0.7 * Math.exp(-(ms - dropAt * STEP_MS) / 900);
+  // The chords and pads under it all: full in the drop, thin in the verse,
+  // swelling through the build.
+  const swell = 0.05 * Math.sin((2 * Math.PI * ms) / (BEAT_MS * 4));
+  sum += swell + (part === 'drop' ? 0.26 : part === 'verse' ? 0.14 : 0.14 + 0.5 * through * through);
+  sum += vocal(ms, part);
+  // Squeezed into 0 to 1 the way a master is — loud, but the kick still
+  // shows — then spread back out a little so the quiet parts read.
+  return Math.pow(1 - Math.exp(-1.1 * sum), 1.5);
 }
 
 /**

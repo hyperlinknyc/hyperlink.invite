@@ -38,6 +38,10 @@ const ARRIVE_DELAY_MS = 650;
 const STEP_DELAY_MS = 300;
 /** The colour moves on one link per this many ms. Matches --cb-step in CSS. */
 const LIT_STEP_MS = 120;
+/** The slam's wind-up: the chain draws in before it hits. */
+const SLAM_WIND_MS = 420;
+/** The hit travels out from the guest's link one link per this many ms. */
+const SLAM_STEP_MS = 45;
 
 const OFF_WHITE = '230, 230, 227';
 
@@ -184,12 +188,16 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
   const waveRef = useRef<HTMLCanvasElement>(null);
   const timers = useRef<number[]>([]);
   const anims = useRef<Animation[]>([]);
+  // Things made for one moment (the slam's rings and flash), taken away after.
+  const extras = useRef<HTMLElement[]>([]);
 
   const stop = () => {
     timers.current.forEach((t) => window.clearTimeout(t));
     timers.current = [];
     anims.current.forEach((a) => a.cancel());
     anims.current = [];
+    extras.current.forEach((el) => el.remove());
+    extras.current = [];
   };
   useEffect(() => stop, []);
 
@@ -301,7 +309,8 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
       );
     }
 
-    const hit = at(to);
+    // The slam winds up before it lands.
+    const hit = at(to) + (ev.kind === 'paid' ? SLAM_WIND_MS : 0);
     const target = marks[to];
     if (ev.kind === 'grow' && target) {
       // A new link forms where the spark lands; hidden until then.
@@ -323,40 +332,8 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
       const you = (b.more ? 1 : 0) + b.above.length;
       add(clasp(marks[you], at(you) + 200, colour, false));
     } else if (ev.kind === 'paid') {
-      // The slam: every link punches at once, the bar takes the hit, and
-      // the song starts on it, rolling out from their link as `paid` lands.
-      marks.forEach((m) =>
-        add(
-          m?.animate(
-            [
-              { transform: 'scale(1)', filter: 'brightness(1)' },
-              { transform: 'scale(1.38)', filter: 'brightness(2.8)', offset: 0.14 },
-              { transform: 'scale(0.94)', filter: 'brightness(1.4)', offset: 0.4 },
-              { transform: 'scale(1)', filter: 'brightness(1)' },
-            ],
-            { duration: 560, delay: hit, easing: 'ease-out' }
-          )
-        )
-      );
-      add(
-        barRef.current?.animate(
-          [
-            { transform: 'none' },
-            { transform: 'translateY(-3px) scale(1.035)', offset: 0.1 },
-            { transform: 'translateY(2px) scale(0.99)', offset: 0.3 },
-            { transform: 'translateY(-1px) scale(1.004)', offset: 0.55 },
-            { transform: 'none' },
-          ],
-          { duration: 520, delay: hit, easing: 'ease-out' }
-        )
-      );
-      add(
-        rowRef.current?.animate(
-          [{ filter: 'brightness(2.2)' }, { filter: 'brightness(1)' }],
-          { duration: 700, delay: hit, easing: 'ease-out' }
-        )
-      );
-      add(clasp(target, hit, colour, false));
+      // Their link takes the hardest punch of all; no clasp over it.
+      slam(b, xs, delay, hit, add);
     } else {
       add(clasp(target, hit, colour, ev.kind === 'arrive'));
     }
@@ -378,6 +355,157 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
         )
       );
     }
+  }
+
+  /**
+   * The ticket: the biggest moment the bar has. The chain draws in and dims
+   * for a breath; then it hits — the guest's link first and outward from
+   * there link by link, a ring blasting off their link across the chain,
+   * the screen flashing in the invite's colour, the whole card taking the
+   * jolt — and the song bursts out of their link on the impact (the
+   * waveform starts as `paid` lands, at `hit`).
+   */
+  function slam(
+    b: ChainBar,
+    xs: number[],
+    delay: number,
+    hit: number,
+    add: (a: Animation | undefined) => void
+  ) {
+    const marks = markRefs.current;
+    const you = (b.more ? 1 : 0) + b.above.length;
+    const tint = (sparkRef.current && getComputedStyle(sparkRef.current).color) || `rgb(${OFF_WHITE})`;
+    const wind = hit - delay;
+
+    marks.forEach((m, i) => {
+      if (!m) return;
+      // Drawn in, held until the hit reaches this link, then punched out.
+      const reach = Math.abs(i - you) * SLAM_STEP_MS;
+      add(
+        m.animate(
+          [
+            { transform: 'scale(1)', filter: 'brightness(1)' },
+            { transform: 'scale(0.78)', filter: 'brightness(0.5)', offset: wind / (wind + reach) },
+            { transform: 'scale(0.78)', filter: 'brightness(0.5)' },
+          ],
+          { duration: wind + reach, delay, easing: 'cubic-bezier(0.55, 0, 0.9, 0.45)' }
+        )
+      );
+      add(
+        m.animate(
+          [
+            { transform: 'scale(0.78)', filter: 'brightness(0.5)' },
+            { transform: 'scale(1.75)', filter: 'brightness(3.4)', offset: 0.09 },
+            { transform: 'scale(0.9)', filter: 'brightness(1.6)', offset: 0.32 },
+            { transform: 'scale(1.12)', filter: 'brightness(1.5)', offset: 0.52 },
+            { transform: 'scale(1)', filter: 'brightness(1)' },
+          ],
+          { duration: 820, delay: hit + reach, easing: 'ease-out' }
+        )
+      );
+    });
+
+    // The bar lifts on the wind-up and comes down hard.
+    add(
+      barRef.current?.animate(
+        [
+          { transform: 'none' },
+          { transform: 'translateY(3px) scale(0.97)', offset: wind / (wind + 640) },
+          { transform: 'translateY(-7px) scale(1.07)', offset: (wind + 50) / (wind + 640) },
+          { transform: 'translateY(4px) scale(0.985)', offset: (wind + 170) / (wind + 640) },
+          { transform: 'translateY(-2px) scale(1.01)', offset: (wind + 320) / (wind + 640) },
+          { transform: 'none' },
+        ],
+        { duration: wind + 640, delay, easing: 'ease-out' }
+      )
+    );
+    // The line dims with the chain, then flares.
+    add(
+      rowRef.current?.animate(
+        [
+          { filter: 'brightness(1)' },
+          { filter: 'brightness(0.45)', offset: wind / (wind + 1000) },
+          { filter: 'brightness(3)', offset: (wind + 30) / (wind + 1000) },
+          { filter: 'brightness(1)' },
+        ],
+        { duration: wind + 1000, delay, easing: 'ease-out' }
+      )
+    );
+    // The jolt goes through everything on screen, card and all.
+    add(
+      barRef.current?.closest('.log')?.animate(
+        [
+          { transform: 'none' },
+          { transform: 'translate(-7px, 5px)', offset: 0.08 },
+          { transform: 'translate(6px, -4px)', offset: 0.2 },
+          { transform: 'translate(-4px, 3px)', offset: 0.34 },
+          { transform: 'translate(3px, -2px)', offset: 0.5 },
+          { transform: 'translate(-1px, 1px)', offset: 0.7 },
+          { transform: 'none' },
+        ],
+        { duration: 600, delay: hit, easing: 'ease-out' }
+      )
+    );
+
+    // Two rings off their link, the second a moment behind the first.
+    const row = rowRef.current;
+    if (row) {
+      [0, 110].forEach((lag, n) => {
+        const ring = document.createElement('span');
+        ring.className = 'cb-shock';
+        ring.style.left = `${xs[you]}px`;
+        row.appendChild(ring);
+        extras.current.push(ring);
+        add(
+          ring.animate(
+            [
+              { transform: 'translate(-50%, -50%) scale(0.3)', opacity: n ? 0.6 : 1 },
+              { transform: `translate(-50%, -50%) scale(${n ? 9 : 15})`, opacity: 0 },
+            ],
+            // Unseen until it fires: the ring's own style is transparent.
+            { duration: n ? 900 : 760, delay: hit + lag, easing: 'cubic-bezier(0.1, 0.7, 0.3, 1)' }
+          )
+        );
+      });
+    }
+
+    // The screen flashes, brightest where their link is.
+    const box = marks[you]?.getBoundingClientRect();
+    if (box) {
+      const flash = document.createElement('div');
+      flash.className = 'cb-flash';
+      flash.style.background = `radial-gradient(circle at ${box.left + box.width / 2}px ${
+        box.top + box.height / 2
+      }px, ${tint} 0%, color-mix(in srgb, ${tint} 35%, transparent) 22%, transparent 70%)`;
+      document.body.appendChild(flash);
+      extras.current.push(flash);
+      add(
+        flash.animate([{ opacity: 0 }, { opacity: 0.55, offset: 0.06 }, { opacity: 0 }], {
+          duration: 900,
+          delay: hit,
+          easing: 'ease-out',
+          fill: 'backwards',
+        })
+      );
+    }
+
+    // A thud in the hand, where the phone can.
+    timers.current.push(
+      window.setTimeout(() => {
+        try {
+          navigator.vibrate?.([40, 30, 110]);
+        } catch {
+          // Not everywhere, and never required.
+        }
+      }, hit)
+    );
+    // Gone once it is over.
+    timers.current.push(
+      window.setTimeout(() => {
+        extras.current.forEach((el) => el.remove());
+        extras.current = [];
+      }, hit + 1200)
+    );
   }
 
   return (

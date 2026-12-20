@@ -533,7 +533,7 @@ export default function Home() {
           setChainBar((c) => c && { ...c, picks: ['Maya', 'Jordan'] });
           await step(4, say('SECOND GUEST NAMED.', 'THE WHOLE CHAIN RUNS. HOTTER STILL.'));
           setChainBar((c) => c && { ...c, paid: true });
-          await step(5, say('TICKET PAID.', 'THE SLAM, THEN THE SONG: 124 BPM.'));
+          await step(5, say('TICKET PAID.', 'THE SLAM, THEN THE SONG: 129 BPM.'));
           setChainBar((c) => c && { ...c, picks: [...c.picks, null] });
           await step(5, say('A TIER THAT CAME WITH AN EXTRA INVITE.', 'A NEW LINK FORMS ON THE END.'));
           setChainBar((c) => c && { ...c, picks: [...c.picks.slice(0, -1), 'Sam'] });

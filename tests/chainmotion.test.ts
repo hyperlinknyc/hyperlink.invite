@@ -2,6 +2,7 @@
 // guest just took, how charged the chain is, which stretch of it is live,
 // and where each spark runs. The drawing itself is in the browser; these are
 // the decisions it is drawn from.
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -65,9 +66,15 @@ test('where nothing is sold, paid is absent and reads as unpaid', () => {
   assert.equal(chargeOf(b), 'linked');
 });
 
-test('the beat is 124 a minute', () => {
-  assert.ok(Math.abs(BEAT_MS - 483.871) < 0.001);
+test('the beat is 129 a minute, VOGUE\'s tempo', () => {
+  assert.ok(Math.abs(BEAT_MS - 465.116) < 0.001);
   assert.equal(STEP_MS * 4, BEAT_MS);
+});
+
+test('the colour cuts once a bar on the same clock: six bars round', () => {
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  const ms = Number(css.match(/cb-hue-bars ([\d.]+)ms/)?.[1]);
+  assert.ok(Math.abs(ms - BEAT_MS * 4 * 6) < 0.01, `${ms}`);
 });
 
 // ── the song ─────────────────────────────────────────────────────────
@@ -91,13 +98,44 @@ test('the song stays between silence and full, all the way round', () => {
   }
 });
 
-test('in a bar, the kick is loudest, then the off-beat, and just before the kick is quietest', () => {
-  for (const side of [-1, 1] as const) {
-    const kick = at(1, 0, side);
-    const off = at(1, 2, side);
-    const before = at(1, 3, side);
-    assert.ok(kick > off && off > before, `${side}: ${kick} > ${off} > ${before}`);
+test('the kick is the loudest thing in a beat; the off-beat beats the moment before the kick', () => {
+  // Drop bars 1–7 and verse bars 8–15, both sides. The vocal is off the
+  // grid, so one beat can break the order; across a part it holds.
+  for (const [from, to] of [[1, 8], [8, 16]]) {
+    for (const side of [-1, 1] as const) {
+      let off = 0;
+      let before = 0;
+      for (let bar = from; bar < to; bar++) {
+        for (const beat of [0, 4, 8, 12]) {
+          const kick = at(bar, beat, side);
+          assert.ok(kick > at(bar, beat + 2, side) && kick > at(bar, beat + 3, side), `bar ${bar} beat ${beat}`);
+          off += at(bar, beat + 2, side);
+          before += at(bar, beat + 3, side);
+        }
+      }
+      assert.ok(off > before, `bars ${from}–${to}, ${side}: ${off} > ${before}`);
+    }
   }
+});
+
+test('like a finished track: the drop is loud nearly throughout, the verse leaves room', () => {
+  const mean = (from: number, to: number) => {
+    let sum = 0;
+    let n = 0;
+    for (let ms = from * BAR_MS; ms < to * BAR_MS; ms += 11) {
+      sum += songLevel(ms, 1);
+      n++;
+    }
+    return sum / n;
+  };
+  const drop = mean(1, 8);
+  const verse = mean(8, 16);
+  assert.ok(drop > verse + 0.1, `${drop} > ${verse}`);
+  // Never silent while it plays: even the drop's breaths stay up.
+  let low = 1;
+  for (let ms = BAR_MS; ms < 8 * BAR_MS; ms += 7) low = Math.min(low, songLevel(ms, 1));
+  assert.ok(low > 0.12, `${low}`);
+  assert.ok(drop > 0.55, `${drop}`);
 });
 
 test('it starts on the slam: the first moment is the loudest of its bar', () => {
@@ -105,21 +143,21 @@ test('it starts on the slam: the first moment is the loudest of its bar', () => 
   for (let s = 1; s < 16; s++) assert.ok(first > at(0, s), `sixteenth ${s}`);
 });
 
-test('every fourth phrase drops the drums for a build, and comes back in on a crash', () => {
-  const groove = at(13, 0);
-  assert.ok(at(14, 0) < groove / 2, 'the kick is out in the break');
-  // The build climbs through its last bar.
-  assert.ok(at(15, 14) > at(15, 2));
-  // The drop: the loop starts again louder than any downbeat in the groove.
-  assert.ok(at(16, 0) > groove);
-  // And it is the same song again (but for the roll still ringing).
-  assert.ok(Math.abs(at(16, 0) - at(0, 0)) < 0.02);
-  assert.equal(at(17, 6).toFixed(3), at(1, 6).toFixed(3));
+test('a build drops the drums, climbs, and the drop comes back in on a crash', () => {
+  // Drop 8 bars, verse 8, build 4: the drums go for its last two.
+  const verse = at(15, 0);
+  assert.ok(at(18, 0) < verse * 0.75, 'the kick is out');
+  assert.ok(at(19, 14) > at(18, 2), 'the build climbs');
+  // The drop: louder than any downbeat in the verse, and the same song again
+  // (but for the roll still ringing).
+  assert.ok(at(20, 0) > verse);
+  assert.ok(Math.abs(at(20, 0) - at(0, 0)) < 0.02);
+  assert.equal(at(21, 6).toFixed(3), at(1, 6).toFixed(3));
 });
 
 test('the two sides are two channels: hats on the right, the shaker on the left', () => {
   assert.ok(at(1, 2, 1) > at(1, 2, -1), 'off-beat hat');
-  assert.ok(at(1, 1, -1) > at(1, 1, 1), 'shaker sixteenth');
+  assert.ok(at(9, 1, -1) > at(9, 1, 1), 'shaker sixteenth, in the verse');
   // The kick sits in the middle.
   assert.equal(at(1, 0, 1).toFixed(2), at(1, 0, -1).toFixed(2));
 });

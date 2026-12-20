@@ -30,6 +30,10 @@ const CLEAR = 3;
 /** Where a guest who would rather nothing moved sees the song stopped: far
  *  enough in that it has reached both ends of the chain. */
 const STILL_AT_MS = 6000;
+/** On the slam the song bursts out of their link this much louder than it
+ *  plays, and settles over about this long. */
+const BURST = 1.1;
+const BURST_MS = 520;
 /** The colour runs down the chain one link per this many ms (--cb-step), and
  *  a stretch of line takes it once its links are about halfway there. */
 const LIT_STEP_MS = 120;
@@ -144,6 +148,7 @@ export function useChainWave({
       side === 0 ? (songLevel(ms, -1) + songLevel(ms, 1)) / 2 : songLevel(ms, side);
 
     const draw = (t: number, clock: number) => {
+      const burst = 1 + BURST * Math.exp(-Math.max(0, t) / BURST_MS);
       const colour = getComputedStyle(cv).color;
       last.current = colour;
       const fading = litAt.current !== null ? clock - litAt.current : null;
@@ -161,7 +166,10 @@ export function useChainWave({
         const v = songLevel(slice * SLICE_MS, c.side);
         // Drawn a little louder than the level, the way a waveform view
         // fills out a mastered track.
-        const h = Math.max(1, Math.pow(v, 0.8) * (0.45 + 0.55 * grain(slice, c.side)) * REACH);
+        const h = Math.min(
+          MID - 1,
+          Math.max(1, Math.pow(v, 0.8) * (0.45 + 0.55 * grain(slice, c.side)) * REACH * burst)
+        );
         ctx.globalAlpha = 0.45 + 0.55 * v;
         ctx.fillStyle =
           fading !== null && fading < c.at * LIT_STEP_MS + LIT_SETTLE_MS ? old : colour;
