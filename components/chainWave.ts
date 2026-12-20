@@ -84,6 +84,7 @@ export function useChainWave({
   canvas,
   nodes,
   marks,
+  slammed,
 }: {
   /** Paid or lit: the song is playing. */
   on: boolean;
@@ -97,6 +98,10 @@ export function useChainWave({
   canvas: RefObject<HTMLCanvasElement | null>;
   nodes: RefObject<(HTMLDivElement | null)[]>;
   marks: RefObject<(HTMLSpanElement | null)[]>;
+  /** The colour is landing by the reveal's slam (ChainBar.tsx): the whole
+   *  line takes it at once, and the song bursts again, as it did when it
+   *  started. */
+  slammed?: RefObject<boolean>;
 }) {
   // When the song started, kept while it plays so a change to the chain
   // (a name, the colour) carries on in the same song rather than restarting.
@@ -105,12 +110,15 @@ export function useChainWave({
   const litAt = useRef<number | null>(null);
   const before = useRef('');
   const last = useRef('');
+  // When the reveal's slam hit the song, for its burst.
+  const burstAt = useRef<number | null>(null);
   const joinedKey = joined.map(Number).join('');
 
   useLayoutEffect(() => {
     if (!on) {
       start.current = null;
       litAt.current = null;
+      burstAt.current = null;
       return;
     }
     const cv = canvas.current;
@@ -118,10 +126,19 @@ export function useChainWave({
     const ctx = cv?.getContext('2d');
     if (!cv || !rw || !ctx) return;
     const now = () => performance.now();
+    // A song starting now bursts as it starts: the slam's own burst is for
+    // one already playing.
+    const playing = start.current !== null;
     if (start.current === null) start.current = now();
     if (lit && litAt.current === null && !still) {
-      litAt.current = now();
-      before.current = last.current;
+      if (slammed?.current) {
+        // Landed everywhere at once: long past any column's turn.
+        litAt.current = -Infinity;
+        if (playing) burstAt.current = now();
+      } else {
+        litAt.current = now();
+        before.current = last.current;
+      }
     }
     if (!lit) litAt.current = null;
 
@@ -250,7 +267,10 @@ export function useChainWave({
     };
 
     const draw = (t: number, clock: number, held: boolean) => {
-      const burst = 1 + BURST * Math.exp(-Math.max(0, t) / BURST_MS);
+      const burst =
+        1 +
+        BURST * Math.exp(-Math.max(0, t) / BURST_MS) +
+        (burstAt.current === null ? 0 : BURST * Math.exp(-Math.max(0, clock - burstAt.current) / BURST_MS));
       const colour = getComputedStyle(cv).color;
       last.current = colour;
       const fading = litAt.current !== null ? clock - litAt.current : null;

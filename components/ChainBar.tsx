@@ -6,6 +6,7 @@ import type { ChainBar } from './lines';
 import { chainBarLabel, countdown, reducedMotion } from '@/app/cards';
 import { chainEvent, chargeOf, heldBack, liveSpan, sparkPath, type ChainEvent } from './chainMotion';
 import { useChainWave } from './chainWave';
+import { SLAM_WIND_EASING, SLAM_WIND_MS, flash, jolt, onReveal, thud } from './slam';
 
 /** Seconds until `deadline`, ticking once a second while there is one. */
 function useSecondsLeft(deadline: number | null): number | null {
@@ -38,10 +39,14 @@ const ARRIVE_DELAY_MS = 650;
 const STEP_DELAY_MS = 300;
 /** The colour moves on one link per this many ms. Matches --cb-step in CSS. */
 const LIT_STEP_MS = 120;
-/** The slam's wind-up: the chain draws in before it hits. */
-const SLAM_WIND_MS = 420;
 /** The hit travels out from the guest's link one link per this many ms. */
 const SLAM_STEP_MS = 45;
+/** The colour reaching the bar this soon after the mark's hit is that hit
+ *  landing here too: a slam, not the colour run down the chain. */
+const REVEAL_LANDS_MS = 1000;
+/** After the reveal's slam, when the bar hands its colour back to the
+ *  screen's (globals.css): the punch is over by then. */
+const REVEAL_DONE_MS = 1300;
 
 const OFF_WHITE = '230, 230, 227';
 
@@ -201,6 +206,54 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
   };
   useEffect(() => stop, []);
 
+  // The colour reveal (slam.ts): while the mark runs through every chain's
+  // colour, so does the chain — links, line and song — then it winds up with
+  // the mark and slams with it. The colour is set on the bar itself, over the
+  // screen's, and colour changes land at once while it runs ([data-reveal]
+  // in globals.css). `revealHitAt` is when the mark hit; `revealing` tells
+  // the waveform the colour is landing by slam (useChainWave).
+  const revealHitAt = useRef(-Infinity);
+  const revealing = useRef(false);
+  const revealOff = useRef(0);
+  const endReveal = () => {
+    revealing.current = false;
+    const bar = barRef.current;
+    if (!bar) return;
+    delete bar.dataset.reveal;
+    bar.style.removeProperty('--cb-tint');
+  };
+  useEffect(() => {
+    const quit = onReveal((beat) => {
+      const bar = barRef.current;
+      if (!bar || !canMove()) return;
+      if (beat.phase === 'off') {
+        stop();
+        endReveal();
+        return;
+      }
+      if (beat.phase === 'wind') {
+        windUp();
+        return;
+      }
+      bar.dataset.reveal = '';
+      bar.style.setProperty('--cb-tint', beat.hex);
+      if (beat.phase === 'hit') {
+        revealHitAt.current = performance.now();
+        // Should the colour not reach the bar after all, it stands down.
+        window.clearTimeout(revealOff.current);
+        revealOff.current = window.setTimeout(() => {
+          stop();
+          endReveal();
+        }, REVEAL_LANDS_MS);
+      }
+    });
+    return () => {
+      quit();
+      window.clearTimeout(revealOff.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Before paint, so a link that forms on arrival is hidden from the first
   // frame. A new cue cancels whatever the last one had left to do.
   useLayoutEffect(() => {
@@ -245,7 +298,32 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
     canvas: waveRef,
     nodes: nodeRefs,
     marks: markRefs,
+    slammed: revealing,
   });
+
+  /** The reveal's wind-up, as the ticket's: every link drawn in and dimmed,
+   *  the line with them, the bar lifted — held until the hit. */
+  function windUp() {
+    const opts: KeyframeAnimationOptions = {
+      duration: SLAM_WIND_MS,
+      easing: SLAM_WIND_EASING,
+      fill: 'forwards',
+    };
+    const add = (a: Animation | undefined) => a && anims.current.push(a);
+    markRefs.current.forEach((m) =>
+      add(
+        m?.animate(
+          [
+            { transform: 'scale(1)', filter: 'brightness(1)' },
+            { transform: 'scale(0.78)', filter: 'brightness(0.5)' },
+          ],
+          opts
+        )
+      )
+    );
+    add(rowRef.current?.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(0.45)' }], opts));
+    add(barRef.current?.animate([{ transform: 'none' }, { transform: 'translateY(3px) scale(0.97)' }], opts));
+  }
 
   /** Run the spark for one event, and land it. */
   function play(ev: ChainEvent, b: ChainBar, land: () => void) {
@@ -255,6 +333,17 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
     const colour = ev.kind === 'lit' && b.lit ? rgb(b.lit.hex) : OFF_WHITE;
     const delay = ev.kind === 'arrive' ? ARRIVE_DELAY_MS : ev.kind === 'lit' ? 0 : STEP_DELAY_MS;
     const add = (a: Animation | undefined) => a && anims.current.push(a);
+
+    // The colour, landing with the mark's hit: the chain has run the colours
+    // and wound up with it, so it slams now, on the spot, rather than running
+    // the colour down from the top.
+    if (ev.kind === 'lit' && performance.now() - revealHitAt.current < REVEAL_LANDS_MS) {
+      window.clearTimeout(revealOff.current);
+      revealing.current = true;
+      slam(b, xs, 0, 0, add, true);
+      timers.current.push(window.setTimeout(land, 0), window.setTimeout(endReveal, REVEAL_DONE_MS));
+      return;
+    }
 
     // When the spark reaches each link on its way. The colour keeps a fixed
     // step per link, so it lands where the CSS stagger puts it; everything
@@ -363,41 +452,57 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
    * the screen flashing in the invite's colour, the whole card taking the
    * jolt — and the song bursts out of their link on the impact (the
    * waveform starts as `paid` lands, at `hit`).
+   *
+   * `reveal`: the colour reveal's slam, at once. Its wind-up has played
+   * already, on the mark's clock (windUp), so everything starts drawn in; and
+   * the mark sends out the rings, flashes, jolts and thuds on the same frame,
+   * so the bar does none of them.
    */
   function slam(
     b: ChainBar,
     xs: number[],
     delay: number,
     hit: number,
-    add: (a: Animation | undefined) => void
+    add: (a: Animation | undefined) => void,
+    reveal = false
   ) {
     const marks = markRefs.current;
     const you = (b.more ? 1 : 0) + b.above.length;
     const tint = (sparkRef.current && getComputedStyle(sparkRef.current).color) || `rgb(${OFF_WHITE})`;
     const wind = hit - delay;
+    // How it flares. The ticket's goes white-hot. The reveal's is the colour
+    // arriving, and any of these pale colours brightened that far is white,
+    // so it glows in the colour instead, barely brighter.
+    const glow = reveal ? (b.lit?.hex ?? null) : null;
+    const fx = (v: number) =>
+      glow
+        ? `brightness(${v <= 1 ? v : (1 + (v - 1) * 0.1).toFixed(2)}) drop-shadow(0 0 ${Math.max(0, (v - 1) * 5).toFixed(1)}px ${glow})`
+        : `brightness(${v})`;
 
     marks.forEach((m, i) => {
       if (!m) return;
       // Drawn in, held until the hit reaches this link, then punched out.
       const reach = Math.abs(i - you) * SLAM_STEP_MS;
+      if (wind + reach > 0) {
+        add(
+          m.animate(
+            [
+              { transform: 'scale(1)', filter: fx(1) },
+              { transform: 'scale(0.78)', filter: fx(0.5), offset: wind / (wind + reach) },
+              { transform: 'scale(0.78)', filter: fx(0.5) },
+            ],
+            { duration: wind + reach, delay, easing: SLAM_WIND_EASING }
+          )
+        );
+      }
       add(
         m.animate(
           [
-            { transform: 'scale(1)', filter: 'brightness(1)' },
-            { transform: 'scale(0.78)', filter: 'brightness(0.5)', offset: wind / (wind + reach) },
-            { transform: 'scale(0.78)', filter: 'brightness(0.5)' },
-          ],
-          { duration: wind + reach, delay, easing: 'cubic-bezier(0.55, 0, 0.9, 0.45)' }
-        )
-      );
-      add(
-        m.animate(
-          [
-            { transform: 'scale(0.78)', filter: 'brightness(0.5)' },
-            { transform: 'scale(1.75)', filter: 'brightness(3.4)', offset: 0.09 },
-            { transform: 'scale(0.9)', filter: 'brightness(1.6)', offset: 0.32 },
-            { transform: 'scale(1.12)', filter: 'brightness(1.5)', offset: 0.52 },
-            { transform: 'scale(1)', filter: 'brightness(1)' },
+            { transform: 'scale(0.78)', filter: fx(0.5) },
+            { transform: 'scale(1.75)', filter: fx(3.4), offset: 0.09 },
+            { transform: 'scale(0.9)', filter: fx(1.6), offset: 0.32 },
+            { transform: 'scale(1.12)', filter: fx(1.5), offset: 0.52 },
+            { transform: 'scale(1)', filter: fx(1) },
           ],
           { duration: 820, delay: hit + reach, easing: 'ease-out' }
         )
@@ -422,33 +527,20 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
     add(
       rowRef.current?.animate(
         [
-          { filter: 'brightness(1)' },
-          { filter: 'brightness(0.45)', offset: wind / (wind + 1000) },
-          { filter: 'brightness(3)', offset: (wind + 30) / (wind + 1000) },
-          { filter: 'brightness(1)' },
+          { filter: fx(1) },
+          { filter: fx(0.45), offset: wind / (wind + 1000) },
+          { filter: fx(3), offset: (wind + 30) / (wind + 1000) },
+          { filter: fx(1) },
         ],
         { duration: wind + 1000, delay, easing: 'ease-out' }
       )
     );
-    // The jolt goes through everything on screen, card and all.
-    add(
-      barRef.current?.closest('.log')?.animate(
-        [
-          { transform: 'none' },
-          { transform: 'translate(-7px, 5px)', offset: 0.08 },
-          { transform: 'translate(6px, -4px)', offset: 0.2 },
-          { transform: 'translate(-4px, 3px)', offset: 0.34 },
-          { transform: 'translate(3px, -2px)', offset: 0.5 },
-          { transform: 'translate(-1px, 1px)', offset: 0.7 },
-          { transform: 'none' },
-        ],
-        { duration: 600, delay: hit, easing: 'ease-out' }
-      )
-    );
 
-    // Two rings off their link, the second a moment behind the first.
+    // Two rings off their link, the second a moment behind the first. Not
+    // on the reveal: the mark's rings are the reveal's, and two sets at once
+    // read as clutter.
     const row = rowRef.current;
-    if (row) {
+    if (row && !reveal) {
       [0, 110].forEach((lag, n) => {
         const ring = document.createElement('span');
         ring.className = 'cb-shock';
@@ -468,36 +560,6 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
       });
     }
 
-    // The screen flashes, brightest where their link is.
-    const box = marks[you]?.getBoundingClientRect();
-    if (box) {
-      const flash = document.createElement('div');
-      flash.className = 'cb-flash';
-      flash.style.background = `radial-gradient(circle at ${box.left + box.width / 2}px ${
-        box.top + box.height / 2
-      }px, ${tint} 0%, color-mix(in srgb, ${tint} 35%, transparent) 22%, transparent 70%)`;
-      document.body.appendChild(flash);
-      extras.current.push(flash);
-      add(
-        flash.animate([{ opacity: 0 }, { opacity: 0.55, offset: 0.06 }, { opacity: 0 }], {
-          duration: 900,
-          delay: hit,
-          easing: 'ease-out',
-          fill: 'backwards',
-        })
-      );
-    }
-
-    // A thud in the hand, where the phone can.
-    timers.current.push(
-      window.setTimeout(() => {
-        try {
-          navigator.vibrate?.([40, 30, 110]);
-        } catch {
-          // Not everywhere, and never required.
-        }
-      }, hit)
-    );
     // Gone once it is over.
     timers.current.push(
       window.setTimeout(() => {
@@ -505,6 +567,20 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
         extras.current = [];
       }, hit + 1200)
     );
+    if (reveal) return;
+
+    // The jolt goes through everything on screen, card and all.
+    add(jolt(barRef.current?.closest('.log'), hit));
+    // The screen flashes, brightest where their link is.
+    const box = marks[you]?.getBoundingClientRect();
+    if (box) {
+      const f = flash(box.left + box.width / 2, box.top + box.height / 2, tint, hit);
+      extras.current.push(f.el);
+      add(f.anim);
+    }
+
+    // A thud in the hand, where the phone can.
+    timers.current.push(window.setTimeout(thud, hit));
   }
 
   return (
