@@ -2,26 +2,21 @@
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-import { grain, songLevel } from './chainMotion';
+import { bandHz, grain, spectrum } from './chainMotion';
 
-// ── the waveform ─────────────────────────────────────────────────────
-// After the ticket, the line between the links is drawn as the waveform of
-// the song in chainMotion.ts: thin bars either side of the line, the way an
-// audio file looks. It reads like one: earlier on the left, later on the
-// right, the whole chain one stretch of the track scrolling left as it
-// plays, passing behind each link and out the other side. The left channel
-// is drawn above the line and the right below, so a bar is lopsided the way
-// real audio is. Each link swells with whatever part of the song is passing
-// through it.
+// ── the analyzer ─────────────────────────────────────────────────────
+// After the ticket, the line between the links is drawn as the spectrum of
+// the song in chainMotion.ts, the way the EQ on a sampler shows what is
+// playing: the lows at the left end of the chain, the highs at the right,
+// one band per bar, each jumping in place with the song. Bars rise fast and
+// fall slowly, and each leaves a peak that hangs for a moment before it
+// drops, as a meter's does. Each link swells with the band behind it, so
+// the top of the chain thumps with the kick and the newest links shimmer
+// with the hats.
 
-/** How fast the song scrolls along the line, in px per ms: a beat apart is
- *  about 44px, so the chain holds a couple of bars. */
-const ROLL = 0.09;
 /** A bar every this many px: two drawn, one clear. */
 const PITCH = 3;
 const BAR_W = 2;
-/** The song a bar shows: one sliver per bar's width of roll. */
-const SLICE_MS = PITCH / ROLL;
 /** The furthest a bar reaches either side of the line, in px: short of the
  *  words above the chain, and of the names below, which sit under the
  *  links rather than the lines. */
@@ -29,13 +24,24 @@ const REACH = 11;
 /** The canvas's height, and where the line runs through it. Matches .cb-wave. */
 const HEIGHT = 26;
 const MID = HEIGHT / 2;
-/** Room either side of a link the waveform leaves clear, in px. */
+/** Room either side of a link the bars leave clear, in px. */
 const CLEAR = 3;
+/** A meter's ballistics, in ms: how fast a bar rises to a louder band, and
+ *  falls from a quieter one. */
+const ATTACK_MS = 12;
+const RELEASE_MS = 170;
+/** A peak hangs this long, then falls at this much of the reach per ms. */
+const PEAK_HOLD_MS = 380;
+const PEAK_FALL = 0.0011;
+/** How often the analyzer reads the song afresh, in ms. Between reads each
+ *  band wobbles a little, as a real one does. */
+const READ_MS = 45;
+const WOBBLE = 0.28;
 /** Where a guest who would rather nothing moved sees the song stopped: a
  *  few bars into the drop. */
 const STILL_AT_MS = 6000;
-/** On the slam the whole track lands this much louder than it plays, and
- *  settles over about this long. */
+/** On the slam the whole spectrum lands this much louder than it plays,
+ *  and settles over about this long. */
 const BURST = 1.1;
 const BURST_MS = 520;
 /** The colour runs down the chain one link per this many ms (--cb-step), and
@@ -43,11 +49,16 @@ const BURST_MS = 520;
 const LIT_STEP_MS = 120;
 const LIT_SETTLE_MS = 400;
 
-/** `ms`: how far ahead of the left end of the chain this point is in the
- *  song. `at`: its place between links, for when the colour reaches it. */
-type Column = { x: number; ms: number; at: number };
-type Mark = { el: HTMLElement; ms: number };
-type Layout = { w: number; cols: Column[]; segs: [number, number][]; marks: Mark[] };
+/** `at`: its place between links, for when the colour reaches it. */
+type Column = { x: number; at: number };
+type Layout = {
+  w: number;
+  cols: Column[];
+  segs: [number, number][];
+  marks: HTMLElement[];
+  /** The band each column, then each mark, shows: columns first. */
+  hz: Float32Array;
+};
 
 export function useChainWave({
   on,
@@ -65,7 +76,7 @@ export function useChainWave({
   lit: boolean;
   /** Reduced motion: one frame of the song, held. */
   still: boolean;
-  /** Which nodes are in: the waveform runs only between two that are. */
+  /** Which nodes are in: the bars run only between two that are. */
   joined: boolean[];
   row: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -99,7 +110,13 @@ export function useChainWave({
     }
     if (!lit) litAt.current = null;
 
-    let layout: Layout = { w: 0, cols: [], segs: [], marks: [] };
+    let layout: Layout = { w: 0, cols: [], segs: [], marks: [], hz: new Float32Array(0) };
+    // What the song is doing in each band now, what each bar shows, and
+    // each bar's peak and when it was set. Columns first, then marks.
+    let target = new Float32Array(0);
+    let shown = new Float32Array(0);
+    let peak = new Float32Array(0);
+    let peakAt = new Float32Array(0);
     let dpr = 1;
 
     const measure = () => {
@@ -110,14 +127,10 @@ export function useChainWave({
         return n ? n.offsetLeft + n.offsetWidth / 2 : 0;
       };
       const half = (i: number) => (ms[i]?.offsetWidth ?? 26) / 2;
-      // The playhead: the left end of the waveform is the song now, and
-      // each px to the right is that much further into it.
-      const first = joined.findIndex((j, i) => j && joined[i + 1]);
-      const origin = first < 0 ? 0 : centre(first) + half(first) + CLEAR;
-      const ahead = (x: number) => Math.max(0, x - origin) / ROLL;
       dpr = Math.min(3, window.devicePixelRatio || 1);
       const snap = (x: number) => Math.round(x * dpr) / dpr;
       const cols: Column[] = [];
+      const mids: number[] = [];
       const segs: [number, number][] = [];
       for (let i = 0; i + 1 < joined.length; i++) {
         if (!joined[i] || !joined[i + 1]) continue;
@@ -132,31 +145,62 @@ export function useChainWave({
         for (let c = 0; c < count; c++) {
           const x = snap(a + lead + c * PITCH);
           const mid = x + BAR_W / 2;
-          // Its place between the two links, for when the colour reaches it.
-          const at = i + (mid - ca) / (cb - ca || 1);
-          cols.push({ x, ms: ahead(mid), at });
+          cols.push({ x, at: i + (mid - ca) / (cb - ca || 1) });
+          mids.push(mid);
         }
       }
-      const out: Mark[] = [];
+      // The analyzer runs from the first bar to the last: the lowest band
+      // at the left end of the chain, the highest at the right.
+      const lo = segs.length ? segs[0][0] : 0;
+      const hi = segs.length ? segs[segs.length - 1][1] : 1;
+      const place = (x: number) => (x - lo) / (hi - lo || 1);
+      const els: HTMLElement[] = [];
+      const markX: number[] = [];
       ms.forEach((el, i) => {
-        if (el && joined[i]) out.push({ el, ms: ahead(centre(i)) });
+        if (el && joined[i]) {
+          els.push(el);
+          markX.push(centre(i));
+        }
       });
+      const hz = new Float32Array(cols.length + els.length);
+      mids.forEach((x, i) => (hz[i] = bandHz(place(x))));
+      markX.forEach((x, i) => (hz[cols.length + i] = bandHz(place(x))));
       const w = rw.clientWidth;
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(HEIGHT * dpr)) {
         cv.width = Math.round(w * dpr);
         cv.height = Math.round(HEIGHT * dpr);
       }
-      layout = { w, cols, segs, marks: out };
+      layout = { w, cols, segs, marks: els, hz };
+      if (target.length !== hz.length) {
+        target = new Float32Array(hz.length);
+        shown = new Float32Array(hz.length);
+        peak = new Float32Array(hz.length);
+        peakAt = new Float32Array(hz.length);
+      }
     };
 
-    // Both channels, for a link: it swells with the song as a whole.
-    const level = (ms: number) => (songLevel(ms, -1) + songLevel(ms, 1)) / 2;
-    // A bar's half for one channel. Drawn a little louder than the level,
-    // the way a waveform view fills out a mastered track.
-    const reach = (v: number, g: number, burst: number) =>
-      Math.min(MID - 1, Math.max(1, Math.pow(v, 0.8) * (0.45 + 0.55 * g) * REACH * burst));
+    /** Read the song at `t` into the bars, `dt` ms after the last read. */
+    const read = (t: number, dt: number, held: boolean) => {
+      spectrum(t, layout.hz, target);
+      const tick = Math.floor(t / READ_MS);
+      const rise = 1 - Math.exp(-dt / ATTACK_MS);
+      const fall = Math.exp(-dt / RELEASE_MS);
+      for (let i = 0; i < target.length; i++) {
+        // The wobble of a real analyzer between reads, the same for a band
+        // all through one read.
+        const v = held ? target[i] : target[i] * (1 - WOBBLE / 2 + WOBBLE * grain(tick * 977 + i, 1));
+        if (held) shown[i] = v;
+        else shown[i] = v > shown[i] ? shown[i] + (v - shown[i]) * rise : Math.max(v, shown[i] * fall);
+        if (shown[i] >= peak[i]) {
+          peak[i] = shown[i];
+          peakAt[i] = t;
+        } else if (t - peakAt[i] > PEAK_HOLD_MS) {
+          peak[i] = Math.max(shown[i], peak[i] - PEAK_FALL * dt);
+        }
+      }
+    };
 
-    const draw = (t: number, clock: number) => {
+    const draw = (t: number, clock: number, held: boolean) => {
       const burst = 1 + BURST * Math.exp(-Math.max(0, t) / BURST_MS);
       const colour = getComputedStyle(cv).color;
       last.current = colour;
@@ -169,43 +213,54 @@ export function useChainWave({
       ctx.globalAlpha = 0.4;
       ctx.fillStyle = colour;
       for (const [a, b] of layout.segs) ctx.fillRect(a, MID - 1, b - a, 2);
-      for (const c of layout.cols) {
-        // Each bar shows the sliver of song at its place on the track. A
-        // sliver is a bar's width of scroll, so the track steps left one
-        // bar at a time and every sliver keeps its shape as it goes.
-        const slice = Math.floor((t + c.ms) / SLICE_MS);
-        const l = songLevel(slice * SLICE_MS, -1);
-        const r = songLevel(slice * SLICE_MS, 1);
-        const up = reach(l, grain(slice, -1), burst);
-        const down = reach(r, grain(slice, 1), burst);
-        ctx.globalAlpha = 0.45 + 0.55 * Math.max(l, r);
+      layout.cols.forEach((c, i) => {
+        const v = shown[i];
+        const h = Math.min(MID - 1, Math.max(1, v * REACH * burst));
         ctx.fillStyle =
           fading !== null && fading < c.at * LIT_STEP_MS + LIT_SETTLE_MS ? old : colour;
-        ctx.fillRect(c.x, MID - up, BAR_W, up + down);
-      }
+        ctx.globalAlpha = 0.45 + 0.55 * v;
+        ctx.fillRect(c.x, MID - h, BAR_W, h * 2);
+        // The peak, a sliver above the bar and below it, once it stands
+        // clear of the bar.
+        if (held) return;
+        const p = Math.min(MID - 1, peak[i] * REACH * burst);
+        if (p > h + 1.5) {
+          ctx.globalAlpha = 0.35 + 0.4 * peak[i];
+          ctx.fillRect(c.x, MID - p - 1, BAR_W, 1);
+          ctx.fillRect(c.x, MID + p, BAR_W, 1);
+        }
+      });
       ctx.globalAlpha = 1;
+      // Each link swells with the band behind it.
+      const off = layout.cols.length;
+      layout.marks.forEach((el, i) => el.style.setProperty('--e', shown[off + i].toFixed(3)));
     };
 
     measure();
     if (still) {
-      draw(STILL_AT_MS, now());
+      const hold = () => {
+        read(STILL_AT_MS, 0, true);
+        draw(STILL_AT_MS, now(), true);
+      };
+      hold();
       const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
         measure();
-        draw(STILL_AT_MS, now());
+        hold();
       }) : null;
       ro?.observe(rw);
       return () => ro?.disconnect();
     }
 
     let raf = 0;
+    let prev = -1;
     const frame = () => {
       const clock = now();
       const t = clock - (start.current ?? clock);
-      draw(t, clock);
-      // Each link swells with the part of the song passing through it.
-      for (const m of layout.marks) {
-        m.el.style.setProperty('--e', level(t + m.ms).toFixed(3));
-      }
+      // A hidden tab stops frames; the first one back must not count the gap.
+      const dt = prev < 0 ? 16 : Math.min(100, t - prev);
+      prev = t;
+      read(t, dt, false);
+      draw(t, clock, false);
       raf = requestAnimationFrame(frame);
     };
     frame();

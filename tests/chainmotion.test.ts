@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import {
   BEAT_MS,
   STEP_MS,
+  bandHz,
+  spectrum,
   chainEvent,
   chargeOf,
   grain,
@@ -289,4 +291,78 @@ test('a colour read back from the page converts, whatever form the browser gives
   const lab = cssColorToOklch('oklab(0.7 0.1 -0.05)');
   assert.ok(lab && Math.abs(lab.l - 0.7) < 1e-9 && Math.abs(lab.c - Math.hypot(0.1, 0.05)) < 1e-9);
   assert.equal(cssColorToOklch('var(--green)'), null);
+});
+
+// ── the spectrum ─────────────────────────────────────────────────────
+
+/** The song's level at one frequency, `ms` in. */
+const band = (ms: number, hz: number) => {
+  const out = new Float32Array(1);
+  spectrum(ms, [hz], out);
+  return out[0];
+};
+/** Sixteenth `p` of bar `bar`, `off` ms in. Bar 0 is the drop's first. */
+const when = (bar: number, p: number, off = 0) => (bar * 16 + p) * STEP_MS + off;
+
+test('the analyzer runs low to high, octave-spaced, from 30Hz to 16kHz', () => {
+  assert.equal(Math.round(bandHz(0)), 30);
+  assert.equal(Math.round(bandHz(1)), 16000);
+  const mid = bandHz(0.5);
+  assert.ok(Math.abs(mid - Math.sqrt(30 * 16000)) < 1, 'octave spacing puts the middle at the geometric mean');
+  for (let i = 1; i <= 10; i++) assert.ok(bandHz(i / 10) > bandHz((i - 1) / 10));
+});
+
+test('the kick lands in the lows, and leaves them between beats', () => {
+  // Bar 1 of the drop: no crash, just the groove. The kick's boom is in the
+  // sub a beat's fraction after it lands; by the next sixteenth but one it
+  // has gone.
+  const boom = band(when(1, 0, 60), 55);
+  const gap = band(when(1, 3, 100), 55);
+  assert.ok(boom > gap + 0.2, `kick ${boom.toFixed(2)} vs gap ${gap.toFixed(2)}`);
+  // And it is a low thing: the highs barely move for it.
+  assert.ok(boom > band(when(1, 0, 60), 12000) + 0.2);
+});
+
+test('the off-beat hat lands in the highs', () => {
+  const hat = band(when(1, 2, 8), 10000);
+  const beat = band(when(1, 0, 8), 10000);
+  assert.ok(hat > beat + 0.08, `hat ${hat.toFixed(2)} vs beat ${beat.toFixed(2)}`);
+});
+
+test('the build sweeps left to right into the drop', () => {
+  // Over a beat at the start of the build and at its end, where in the
+  // middle of the spectrum the weight sits, in octaves.
+  const centroid = (from: number) => {
+    const hz = Array.from({ length: 40 }, (_, i) => bandHz(0.25 + (0.5 * i) / 39));
+    const sum = new Float32Array(hz.length);
+    const out = new Float32Array(hz.length);
+    for (let t = 0; t < BEAT_MS; t += 10) {
+      spectrum(from + t, hz, out);
+      out.forEach((v, i) => (sum[i] += v));
+    }
+    let w = 0;
+    let m = 0;
+    sum.forEach((v, i) => {
+      w += v;
+      m += v * Math.log2(hz[i]);
+    });
+    return m / w;
+  };
+  const early = centroid(when(16, 0, 1));
+  const late = centroid(when(19, 12, 1));
+  assert.ok(late > early + 0.3, `centroid ${early.toFixed(2)} → ${late.toFixed(2)} octaves`);
+});
+
+test('every band is 0 to 1, silent before the song, and the same each time', () => {
+  const hz = Array.from({ length: 64 }, (_, i) => bandHz(i / 63));
+  const a = new Float32Array(hz.length);
+  const b = new Float32Array(hz.length);
+  spectrum(-5, hz, a);
+  assert.ok(a.every((v) => v === 0));
+  for (let ms = 0; ms < BEAT_MS * 4 * 20; ms += 97) {
+    spectrum(ms, hz, a);
+    spectrum(ms, hz, b);
+    assert.deepEqual(a, b);
+    assert.ok(a.every((v) => v >= 0 && v <= 1));
+  }
 });
