@@ -489,6 +489,59 @@ export default function Home() {
           setPhase('end');
           return;
         }
+
+        // Dev-only: /?chainBarPreview (or =PINK, any chain) walks the chain
+        // bar through every moment it reacts to — the invitation reaching
+        // them, accepting, naming each guest, paying, the colour — one tap
+        // apiece, without spending a code or needing a card form.
+        const barWant = new URLSearchParams(window.location.search).get('chainBarPreview');
+        if (barWant !== null) {
+          const { chainColor } = await import('@/lib/config');
+          const chain = chainColor((barWant || 'BLUE').toUpperCase()) ?? chainColor('BLUE');
+          const say = (...t: string[]) => t.map((s, i) => L(s, i ? 'dim' : undefined));
+          const step = async (n: number, lines: Line[]) => {
+            setProgress({ step: n, total: 6 });
+            await showCard(lines, { advance: 'tap', flash: false });
+          };
+          setChainBar({
+            above: [
+              { name: 'RYAN', position: 4 },
+              { name: 'KERA', position: 9 },
+            ],
+            more: true,
+            you: null,
+            deadline: Date.now() + 47 * 3600 * 1000,
+            picks: [null, null],
+            open: 38,
+            capacity: 120,
+            lit: null,
+            paid: false,
+          });
+          await step(1, [
+            L('*** CHAIN BAR PREVIEW — DEV ONLY. ***', 'warn'),
+            BLANK,
+            ...say('AN INVITATION, OPEN.', 'THE CHAIN REACHES YOU, AND WAITS.'),
+          ]);
+          setChainBar((c) => c && { ...c, you: 23, deadline: null });
+          await step(2, say('ACCEPTED.', 'A LIGHT PASSES BETWEEN KERA AND YOU.'));
+          setChainBar((c) => c && { ...c, picks: ['Maya', null] });
+          await step(3, say('FIRST GUEST NAMED.', 'MAYA JOINS THE RUN. HOTTER.'));
+          setChainBar((c) => c && { ...c, picks: ['Maya', 'Jordan'] });
+          await step(4, say('SECOND GUEST NAMED.', 'THE WHOLE CHAIN RUNS. HOTTER STILL.'));
+          setChainBar((c) => c && { ...c, paid: true });
+          await step(5, say('TICKET PAID.', 'THE SLAM, THEN THE BEAT: 124 BPM.'));
+          setChainBar((c) => c && { ...c, picks: [...c.picks, null] });
+          await step(5, say('A TIER THAT CAME WITH AN EXTRA INVITE.', 'A NEW LINK FORMS ON THE END.'));
+          setChainBar((c) => c && { ...c, picks: [...c.picks.slice(0, -1), 'Sam'] });
+          await step(5, say('THE EXTRA NAMED.', 'STILL ON THE BEAT.'));
+          setProgress({ step: 6, total: 6 });
+          const sign = signOff(chain, !reducedMotion(), 1500, 'YOUR FULL NAME');
+          const logo = sign.find((l) => l.logo);
+          if (logo && chain) logo.onSettled = () => setChainBar((c) => c && { ...c, lit: chain });
+          await showCard(sign, { advance: 'tap', autoMs: CHAIN_AUTO_MS, label: LAST_STEP_LABEL });
+          setPhase('end');
+          return;
+        }
       }
 
       // The mark powers on first, alone and centred on the screen — flash,
@@ -975,12 +1028,14 @@ export default function Home() {
     const s = sessionRef.current;
     if (!s) return;
     // Everything that changes a guest's invitations saves the session, so
-    // this is where the chain bar hears that someone was named.
+    // this is where the chain bar hears that someone was named — and that
+    // the ticket is paid.
     setChainBar((c) =>
       c && {
         ...c,
         you: s.position ?? c.you,
         picks: s.invites.map((i) => i.invitedName ?? null),
+        paid: !!s.ticketPaid,
       }
     );
     try {
@@ -1057,6 +1112,7 @@ export default function Home() {
       open,
       capacity: res.capacity,
       lit: null,
+      paid: false,
     });
     // The sandbox is marked from here on: an amber edge round every card,
     // and the banner on the first two, where the guest is still deciding

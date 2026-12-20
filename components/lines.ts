@@ -67,7 +67,8 @@ export type Progress = { step: number; total: number };
  * The guest's place in their chain, pinned above the step strip on a first
  * visit: the people above them, them, and the people they get to bring.
  * Uncoloured until the chain's colour is revealed on the last cards, so the
- * bar never gives it away early.
+ * bar never gives it away early. How it moves as these change is in
+ * chainMotion.ts.
  */
 export type ChainBar = {
   /** Up to two people above them, nearest last, by first name and seat. */
@@ -88,6 +89,9 @@ export type ChainBar = {
   capacity: number;
   /** Their chain's colour, once revealed. */
   lit: ChainColor | null;
+  /** Their ticket is paid: their own link fills in. Absent where nothing is
+   *  sold, which reads the same as unpaid. */
+  paid?: boolean;
 };
 
 /** The plain text of a line, for tests and measuring. */
