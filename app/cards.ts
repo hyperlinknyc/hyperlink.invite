@@ -711,7 +711,8 @@ export function pitchLines(s: Settings): Line[] {
     L('SOMEONE ALREADY INSIDE, SO NOBODY'),
     L('THERE IS A STRANGER TO EVERYONE.'),
     BLANK,
-    // Rule 3's own words: the phones are sealed, the disposables are not.
+    // The camera seal is said here only: the rules card leaves it to this
+    // one, which is also on screen before the tap.
     L('PHONE CAMERAS SEALED AT THE DOOR.'),
     L('THE ONLY CAMERAS ARE DISPOSABLES.'),
     BLANK,
@@ -739,31 +740,23 @@ export function planLines(spotsRemaining: number, capacity: number, s: Settings)
  * Keep every line here at 38 characters or fewer.
  */
 
-/** Card 5: what the code is, and what accepting it gives you. */
-export function rules12Lines(): Line[] {
+/**
+ * Card 5: the rules, on one card. They sit above [ACCEPT] on purpose: the tap
+ * is the acceptance, so anything we intend to hold someone to at the door has
+ * to have been on screen before it. Body text, not warn — amber is danger only.
+ *
+ * Only what no other card says. The camera seal is THE ROOM's (pitchLines),
+ * also before the tap; how the two invites are named and sent is the invite
+ * step's, and the agenda just above lists it as BRING TWO PEOPLE.
+ */
+export function rulesLines(): Line[] {
   return [
     L('THE RULES:'),
     L('1. THIS CODE ADMITS YOU. ONLY YOU.'),
     L('2. ACCEPT, AND YOU GET TWO INVITES.'),
-    L('   NAME THE TWO YOU WANT BESIDE YOU,'),
-    L('   THEN SEND BOTH CODES STRAIGHT'),
-    L('   FROM YOUR PHONE.'),
-  ];
-}
-
-/**
- * Card 5b: the terms of the door. Both sit above [ACCEPT] on purpose: the tap
- * is the acceptance, so anything we intend to hold someone to at the door has
- * to have been on screen before it. Body text, not warn — amber is danger only.
- */
-export function rules34Lines(): Line[] {
-  return [
-    L('3. PHONE CAMERAS SEALED AT THE DOOR.'),
-    L('   WE SHOOT ON DISPOSABLES.'),
-    L("   THE PHOTOS GO UP ON HYPERLINK'S"),
     // Public: said here, because the tap below is the agreement.
-    L('   PUBLIC INSTAGRAM STORIES, A FEW'),
-    L('   DAYS AFTER THE PARTY.'),
+    L('3. DISPOSABLE PHOTOS GO ON OUR PUBLIC'),
+    L('   INSTAGRAM STORIES A FEW DAYS AFTER.'),
     L('   NOT INTO IT? LET THE DOOR KNOW.'),
     L('4. RESPECT THE SPACE AND EACH OTHER.'),
     L('   RACISM, SEXISM, HOMOPHOBIA AND'),

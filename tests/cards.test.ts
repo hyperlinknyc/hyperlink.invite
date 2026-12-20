@@ -16,7 +16,9 @@
 //     last card under it, not on the contact card — so the contact step is
 //     LEAVE AN EMAIL again, the follow step says (SUGGESTED), and where the
 //     card form asks for the address (embedded sales) there is no contact
-//     step at all and the steps after it move up one. Everything else is checked
+//     step at all and the steps after it move up one. Since then, too: the
+//     rules are one card, with what the cards around them already say taken
+//     out (RULES_NOW below). Everything else is checked
 //     against tests/fixtures/copy-before.json, taken from the builders as
 //     they stood before the split.
 //  2. A card fits a phone. Cards are counted in rows at a 360px screen's
@@ -66,6 +68,51 @@ const RULE_3_SWAPS: [string, string][] = [
   // The plan card, likewise: the address reaches guests at their link now.
   ['DJ + ADDRESS: REVEALED ON INSTAGRAM', 'DJ: ON INSTAGRAM // ADDRESS: YOUR LINK'],
 ];
+
+/** The rules as two cards said them, with rule 3 as agreed above. */
+const RULES_BEFORE = [
+  'THE RULES:',
+  '1. THIS CODE ADMITS YOU. ONLY YOU.',
+  '2. ACCEPT, AND YOU GET TWO INVITES.',
+  '   NAME THE TWO YOU WANT BESIDE YOU,',
+  '   THEN SEND BOTH CODES STRAIGHT',
+  '   FROM YOUR PHONE.',
+  '3. PHONE CAMERAS SEALED AT THE DOOR.',
+  '   WE SHOOT ON DISPOSABLES.',
+  "   THE PHOTOS GO UP ON HYPERLINK'S",
+  '   PUBLIC INSTAGRAM STORIES, A FEW',
+  '   DAYS AFTER THE PARTY.',
+  '   NOT INTO IT? LET THE DOOR KNOW.',
+  '4. RESPECT THE SPACE AND EACH OTHER.',
+  '   RACISM, SEXISM, HOMOPHOBIA AND',
+  '   TRANSPHOBIA GET YOU REMOVED.',
+  '   NO WARNING, NO REFUND.',
+];
+
+/** Agreed since: the rules fit one card. Out came what other cards before
+ *  the tap already say: the camera seal and the disposables (THE ROOM card)
+ *  and how the invites are named and sent (the agenda's BRING TWO PEOPLE,
+ *  then the invite step). What the tap agrees to is unchanged: the photos,
+ *  public, on the stories, a few days after; and rule 4 in full. */
+const RULES_NOW = [
+  'THE RULES:',
+  '1. THIS CODE ADMITS YOU. ONLY YOU.',
+  '2. ACCEPT, AND YOU GET TWO INVITES.',
+  '3. DISPOSABLE PHOTOS GO ON OUR PUBLIC',
+  '   INSTAGRAM STORIES A FEW DAYS AFTER.',
+  '   NOT INTO IT? LET THE DOOR KNOW.',
+  '4. RESPECT THE SPACE AND EACH OTHER.',
+  '   RACISM, SEXISM, HOMOPHOBIA AND',
+  '   TRANSPHOBIA GET YOU REMOVED.',
+  '   NO WARNING, NO REFUND.',
+];
+
+function oneRulesCard(lines: string[]): string[] {
+  const at = lines.indexOf(RULES_BEFORE[0]);
+  if (at < 0) return lines;
+  assert.deepEqual(lines.slice(at, at + RULES_BEFORE.length), RULES_BEFORE);
+  return [...lines.slice(0, at), ...RULES_NOW, ...lines.slice(at + RULES_BEFORE.length)];
+}
 
 /** The ticket card, where the card form now asks for the address first. */
 const FORM_LINE: [string, string] = ['CARD DETAILS BELOW.', 'EMAIL AND CARD DETAILS BELOW.'];
@@ -123,7 +170,7 @@ function agreed(old: string[], tickets: boolean, emailInForm = false): string[] 
     .map((t) => t.replace(QUIET_SEAT, '$1'))
     .map((t) => (t === FORM_LINE[0] ? FORM_LINE[1] : t))
     .map((t) => RULE_3_SWAPS.find(([from]) => from === t)?.[1] ?? t);
-  const out = agenda(kept, emailInForm)
+  const out = agenda(oneRulesCard(kept), emailInForm)
     .map((t) => {
       if (!tickets) return t;
       const swap = ADDRESS_SWAPS.find(([from]) => from === t);
@@ -192,8 +239,7 @@ for (const [key, s] of Object.entries(SETTINGS)) {
           const now = [
             ...C.invitationLines(named),
             ...C.planLines(spots, 40, s),
-            ...C.rules12Lines(),
-            ...C.rules34Lines(),
+            ...C.rulesLines(),
             ...C.acceptLines(s),
           ];
           assert.deepEqual(words(text(now)), eventDown(agreed(old, tickets, C.emailAtCheckout(s))));
@@ -277,7 +323,7 @@ test('rule 5 now lives on the decline confirmation, said once', () => {
   assert.deepEqual(old.filter((t) => !now.includes(t)), []);
   assert.equal(new Set(now).size, now.length, 'no line repeated');
   // And nowhere else.
-  const deck = text([...C.rules12Lines(), ...C.rules34Lines(), ...C.acceptLines(SETTINGS.off)]).join(' ');
+  const deck = text([...C.rulesLines(), ...C.acceptLines(SETTINGS.off)]).join(' ');
   assert.doesNotMatch(deck, /POOL|NEVER OPEN|5\./);
 });
 
@@ -347,8 +393,7 @@ const CARDS: [string, Line[], number][] = [
   ['pitch, no tickets', C.pitchLines(SETTINGS.off), BUDGET],
   ['pitch, sliding scale', C.pitchLines({ ...s, ticketTiers: true }), BUDGET],
   ['plan', C.planLines(12, 40, s), BUDGET],
-  ['rules 1–2', C.rules12Lines(), BUDGET],
-  ['rules 3–4', C.rules34Lines(), BUDGET],
+  ['rules', C.rulesLines(), BUDGET],
   ['accept', C.acceptLines(s), BUDGET],
   ['confirm decline', C.CONFIRM_DECLINE, BUDGET],
   ['confirm decline, invite goes back', C.confirmDeclineLines('ALEXANDRIA'), BUDGET],
