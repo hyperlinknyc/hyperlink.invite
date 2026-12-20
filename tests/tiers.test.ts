@@ -301,7 +301,8 @@ test('saving keeps sponsorship pointing at the right tier', async () => {
   // $20 over SUGGESTED in total, the gap a $5 place leaves.
   assert.equal(by['BRING ONE MORE'].sponsorsTierId, honor.id);
   assert.equal(by['BRING ONE MORE'].sponsorEvery, 4);
-  // The extra invitation is saved with the tier, and nothing below $30 has one.
+  // The extra invitations are saved with the tier — one at $30, two at $35
+  // — and nothing below $30 has any.
   assert.deepEqual(
     res.tiers.map((t) => [t.name, t.bonusInvites]),
     [
@@ -309,7 +310,7 @@ test('saving keeps sponsorship pointing at the right tier', async () => {
       ['ACCESSIBILITY', 0],
       ['SUGGESTED', 0],
       ['BRING ONE MORE', 1],
-      ['PAY IT FORWARD', 1],
+      ['PAY IT FORWARD', 2],
     ]
   );
   // Out of range is refused by name.
@@ -721,8 +722,8 @@ test('the tiers route never exposes counts', async () => {
   // The one number allowed through is the sponsor's own good news.
   const more = body.tiers.find((x: { name: string }) => x.name === 'PAY IT FORWARD');
   assert.equal(more.opened, 2);
-  // And the perk it comes with: one more invitation, on the top two tiers.
-  assert.equal(more.bonusInvites, 1);
+  // And the perk it comes with: two more invitations at $35, one at $30.
+  assert.equal(more.bonusInvites, 2);
   assert.equal(body.tiers.find((x: { name: string }) => x.name === 'BRING ONE MORE').bonusInvites, 1);
   assert.ok(body.tiers.filter((x: { price: number }) => x.price < 3000).every((x: object) => !('bonusInvites' in x)));
   const honor = body.tiers.find((x: { name: string }) => x.name === 'HONOR SYSTEM — NEEDS BASED');

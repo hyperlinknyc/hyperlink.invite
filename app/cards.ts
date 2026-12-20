@@ -1238,10 +1238,14 @@ export function inviteStep(inv: Invite, total: number): Line[] {
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
   // The extra one says where it came from, whenever it comes up — straight
   // after paying, or on a visit days later — so it never reads as a glitch
-  // in a flow that has told them two is every one they get.
+  // in a flow that has told them two is every one they get. A ticket that
+  // came with two extras says "AN", so neither reads as the only one.
+  const extras = total - INVITES_PER_GUEST;
   const head: Line[] = [
     L(`INVITE ${inv.slot} OF ${total}`),
-    ...(isExtraInvite(inv) ? [L('THE EXTRA ONE YOUR TICKET EARNED.', 'dim')] : []),
+    ...(isExtraInvite(inv)
+      ? [L(`${extras > 1 ? 'AN' : 'THE'} EXTRA ONE YOUR TICKET EARNED.`, 'dim')]
+      : []),
   ];
 
   if (inv.status === 'declined') {

@@ -32,7 +32,7 @@ Capacity is enforced atomically in Postgres.
 |---|---|
 | How many invitations a guest gets | `invitesFor()` in `lib/invites.ts` — the single gate. Put a purchase check here. |
 | How many, in SQL (accept is one atomic statement) | `INVITE_COUNT_SQL`, same file. A test asserts the two agree. |
-| Never more than 2 live per guest | `codes_issuer_slot_live` unique index, `lib/db.ts` |
+| Never more live invitations than slots (2, plus up to 2 a paid tier adds) | `codes_issuer_slot_live` unique index, `lib/db.ts` |
 | Capacity | `event_state.capacity`, edited at `/admin` |
 | What counts as a handle, and as "no Instagram" (`none`, `n/a` …) | `normalizeInstagram()` / `looksLikeNoInstagram()` in `lib/instagram.ts`. A guest can go without; see RUNBOOK → Guests with no Instagram. |
 | What the ticket QR carries | `hyperlink.nyc/d/<door_token>` — `lib/doorToken.ts`. Never the code, which would let whoever photographs it into the guest's session. |

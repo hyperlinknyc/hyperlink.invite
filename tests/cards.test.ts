@@ -614,6 +614,12 @@ test('a ticket that came with an extra invitation says so, and that it is next',
   assert.ok(t.includes('YOUR EXTRA INVITE IS NEXT.'));
   // Not a word of it otherwise.
   assert.ok(!text(C.paidLines({ position: 7, email: 'a@b.co' })).some((x) => x.includes('INVITE')));
+  // Two, as the $35 tier comes with.
+  const two = text(
+    C.paidLines({ position: 7, email: 'a@b.co', tier: { name: 'PAY IT FORWARD', price: 3500 }, extraInvites: 2 })
+  );
+  assert.ok(two.includes('  + TWO MORE INVITES'));
+  assert.ok(two.includes('YOUR EXTRA INVITES ARE NEXT.'));
 });
 
 test('the extra invitation says where it came from; the first two do not', () => {
@@ -621,12 +627,19 @@ test('the extra invitation says where it came from; the first two do not', () =>
   assert.equal(extra[0], 'INVITE 3 OF 3');
   assert.ok(extra.includes('THE EXTRA ONE YOUR TICKET EARNED.'));
   assert.ok(!text(C.inviteStep({ slot: 2, code: 'BBB222', status: 'unused' }, 3)).some((x) => x.includes('EXTRA')));
+  // With two extras, neither reads as the only one.
+  for (const slot of [3, 4]) {
+    const t = text(C.inviteStep({ slot, code: 'DDD444', status: 'unused' }, 4));
+    assert.equal(t[0], `INVITE ${slot} OF 4`);
+    assert.ok(t.includes('AN EXTRA ONE YOUR TICKET EARNED.'), String(slot));
+  }
 });
 
 test('the done card counts what was sent', () => {
   assert.equal(text(C.doneLines(s))[0], 'BOTH INVITATIONS ARE OUT.');
   assert.equal(text(C.doneLines(s, undefined, 2))[0], 'BOTH INVITATIONS ARE OUT.');
   assert.equal(text(C.doneLines(s, undefined, 3))[0], 'ALL THREE INVITATIONS ARE OUT.');
+  assert.equal(text(C.doneLines(s, undefined, 4))[0], 'ALL FOUR INVITATIONS ARE OUT.');
   assert.equal(text(C.doneLines(s, undefined, 1))[0], 'YOUR INVITATION IS OUT.');
 });
 
@@ -642,9 +655,10 @@ for (const [name, lines, allowed] of [
   ['no instagram, last card, no calendar', C.noInstagramClosingLines({ ...s, hasCalendar: false }), BUDGET],
   ['contact, confirming', [...C.emailPrompt(s), L('> sam@x.test'), ...C.contactConfirmLines({ email: 'sam@x.test' })], BUDGET],
   ['ticket, paid, tiered', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'HONOR SYSTEM — NEEDS BASED', price: 500 } }), BUDGET],
-  // Everything at once: the top tier, a camera and the extra invitation.
-  ['ticket, paid, everything', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'PAY IT FORWARD', price: 3500 }, camera: 1500, extraInvites: 1 }), BUDGET],
+  // Everything at once: the top tier, a camera and its two extra invitations.
+  ['ticket, paid, everything', C.paidLines({ position: 7, email: 'sam@example.test', tier: { name: 'PAY IT FORWARD', price: 3500 }, camera: 1500, extraInvites: 2 }), BUDGET],
   ['invite 3, naming', C.inviteStep({ slot: 3, code: 'CCC333', status: 'unused' }, 3), BUDGET - 2],
+  ['invite 4, naming', C.inviteStep({ slot: 4, code: 'DDD444', status: 'unused' }, 4), BUDGET - 2],
   ['invite 3, sending', [...C.sentLines('Jo', 2), ...C.inviteStep({ slot: 3, code: 'CCC333', status: 'unused', invitedName: 'Ana' }, 3)], BUDGET + 2],
 ] as [string, Line[], number][]) {
   test(`card fits: ${name}`, () => {

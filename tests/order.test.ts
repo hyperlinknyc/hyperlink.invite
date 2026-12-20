@@ -60,6 +60,6 @@ test('a tier with an extra invitation lists it, at no charge, without moving the
       total: 5000,
     }
   );
-  assert.equal(orderSummary({ ticket: 3000, camera: 0, invites: 2, total: 3000 }).lines[1].label, '2 MORE INVITES');
+  assert.equal(orderSummary({ ticket: 3000, camera: 0, invites: 2, total: 3000 }).lines[1].label, 'TWO MORE INVITES');
   assert.equal(orderSummary({ ticket: 2500, camera: 0, invites: 0, total: 2500 }).lines.length, 1);
 });
