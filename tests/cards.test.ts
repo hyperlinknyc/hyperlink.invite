@@ -629,9 +629,14 @@ test('declining an invite someone sent says it goes back to them', () => {
   assert.match(confirm, /YOUR INVITE GOES BACK TO RYAN,/);
   // The slot is not lost, so nothing says it is.
   assert.doesNotMatch(confirm, /POOL|FOR ANYONE|BURN/);
-  // The easy tap is still the recoverable one.
+  // The big button is the one they came for, by the inviter's name, so a
+  // guest who can't make it doesn't tap ACCEPT by mistake. Accepting stays,
+  // smaller.
   const acts = C.confirmDeclineLines('Ryan').flatMap((l) => l.spans.filter((x) => x.act));
-  assert.deepEqual(acts.map((x) => [x.act, x.cls ?? '']), [['accept', 'cta'], ['confirm-decline', '']]);
+  assert.deepEqual(acts.map((x) => [x.t, x.act, x.cls ?? '']), [
+    ['>> SEND YOUR INVITE BACK TO RYAN <<', 'confirm-decline', 'cta'],
+    ['[ACCEPT INSTEAD]', 'accept', ''],
+  ]);
 });
 
 test('after the no, the one action is sending it back to them by name', () => {

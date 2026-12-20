@@ -804,8 +804,12 @@ export const DECLINED_LINES: Line[] = [
  * not lost by saying no: the slot goes back to whoever sent it (the inviter
  * can mint one replacement into it), so the warning says where it goes
  * instead of that it dies. The code itself still closes for good — a code
- * that stayed open after a no could be forwarded, or taken back. A seed,
- * which nobody sent, keeps CONFIRM_DECLINE.
+ * that stayed open after a no could be forwarded, or taken back.
+ *
+ * The one big button sends it back, named for the inviter: one tap closes
+ * the code and opens the guest's messages with the note for them (page.tsx).
+ * Accepting instead stays, smaller, for anyone who changes their mind. A
+ * seed, which nobody sent, keeps CONFIRM_DECLINE.
  */
 export function confirmDeclineLines(inviter: string | null): Line[] {
   if (!inviter?.trim()) return CONFIRM_DECLINE;
@@ -817,14 +821,16 @@ export function confirmDeclineLines(inviter: string | null): Line[] {
     L('IT WILL NEVER OPEN AGAIN FOR YOU.', 'warn'),
     L(`YOUR INVITE GOES BACK TO ${who},`),
     L('TO GIVE TO SOMEONE ELSE.'),
-    L('THERE IS NO SECOND INVITATION.', 'dim'),
     BLANK,
-    { spans: [{ t: '[ACCEPT INSTEAD]', act: 'accept', cls: 'cta' }] },
+    // What they came here to do is the big button, by name, so nobody who
+    // can't make it taps ACCEPT by mistake and ends up holding the invite.
+    { spans: [{ t: `>> SEND YOUR INVITE BACK TO ${who} <<`, act: 'confirm-decline', cls: 'cta' }] },
+    L('CLOSES THIS CODE AND OPENS YOUR MESSAGES', 'dim'),
+    BLANK,
     {
       spans: [
-        { t: 'OR ', cls: 'dim' },
-        { t: '[PASS IT BACK]', act: 'confirm-decline' },
-        { t: ' — THERE IS NO UNDO', cls: 'dim' },
+        { t: 'CHANGED YOUR MIND? ', cls: 'dim' },
+        { t: '[ACCEPT INSTEAD]', act: 'accept' },
       ],
     },
   ];

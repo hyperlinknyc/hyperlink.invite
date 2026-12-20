@@ -123,6 +123,9 @@ const ACT_PHASES: Record<string, readonly Phase[]> = {
 };
 
 
+/** How handing the note back to the inviter went. */
+type SendBackOutcome = 'sent' | 'dismissed' | 'copied' | 'shown';
+
 export default function Home() {
   const { done, foot, busy, cardId, typeLines, print, skip, clear, truncate, count } =
     useTypewriter();
@@ -224,6 +227,9 @@ export default function Home() {
   // Who sent this invitation, by first name: the nearest name above them on
   // the chain. Null for a seed. A decline sends the invite back to them.
   const inviterRef = useRef<string | null>(null);
+  // The note to the inviter, opened by the tap that declined: how it went,
+  // once the card saying the code is closed is up.
+  const sendingBackRef = useRef<Promise<SendBackOutcome> | null>(null);
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
   const last4Ref = useRef('');
@@ -1014,12 +1020,16 @@ export default function Home() {
       const res = await api('/api/decline', { code: codeRef.current });
       if (res?.result === 'error') {
         // Nothing was burned — keep them here rather than dead-ending them.
+        sendingBackRef.current = null;
         await typeLines(FAULT_LINES);
         return;
       }
       setProgress(null);
       await showCard(res?.result === 'declined' ? declinedLines(inviterRef.current) : DEAD_LINES);
       setPhase('end');
+      const sending = sendingBackRef.current;
+      sendingBackRef.current = null;
+      if (sending && res?.result === 'declined') reportSendBack(await sending);
       return;
     }
     await typeLines([
@@ -1508,29 +1518,50 @@ export default function Home() {
    * the node keeps no number for the inviter, so the sheet is the picker.
    */
   async function sendBack() {
-    const who = inviterRef.current?.toUpperCase();
-    if (!who) return;
+    const sending = startSendBack();
+    if (!sending) return;
+    const outcome = await sending;
+    truncate(baseRef.current);
+    reportSendBack(outcome);
+  }
+
+  /**
+   * Open the share sheet with the note for the inviter — or, with no sheet,
+   * copy it — and settle on how that went. Must be called inside the tap;
+   * prints nothing, so the caller can print once the card it belongs under
+   * is up. Null for a guest nobody sent.
+   */
+  function startSendBack(): Promise<SendBackOutcome> | null {
+    if (!inviterRef.current) return null;
     const text = sendBackMessage(window.location.origin);
     const nav = navigator as Navigator & {
       share?: (d: { text?: string }) => Promise<void>;
     };
-    truncate(baseRef.current);
     if (typeof nav.share === 'function') {
-      try {
-        await nav.share({ text });
-        print([L(`SENT BACK TO ${who}.`, 'dim')]);
-      } catch {
+      return nav.share({ text }).then(
+        () => 'sent' as const,
         // Dismissed, or refused: the button is still there.
-        print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
-      }
-      return;
+        () => 'dismissed' as const
+      );
     }
     // No share sheet (desktop, some in-app browsers): the clipboard, or
     // failing that the words themselves, to send by hand.
-    try {
-      await navigator.clipboard.writeText(text);
-      print([L(`COPIED — PASTE IT TO ${who}`, 'dim')]);
-    } catch {
+    return navigator.clipboard?.writeText
+      ? navigator.clipboard.writeText(text).then(
+          () => 'copied' as const,
+          () => 'shown' as const
+        )
+      : Promise.resolve('shown' as const);
+  }
+
+  function reportSendBack(outcome: SendBackOutcome) {
+    const who = inviterRef.current?.toUpperCase();
+    if (!who) return;
+    if (outcome === 'sent') print([L(`SENT BACK TO ${who}.`, 'dim')]);
+    else if (outcome === 'dismissed') print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
+    else if (outcome === 'copied') print([L(`COPIED — PASTE IT TO ${who}`, 'dim')]);
+    else {
+      const text = sendBackMessage(window.location.origin);
       print([L(`SEND THIS TO ${who}:`, 'dim'), ...text.split('\n').map((t) => L(t, 'dim'))]);
     }
   }
@@ -1921,6 +1952,11 @@ export default function Home() {
       return;
     }
     if (act === 'confirm-decline') {
+      // For a guest someone sent, the button says it sends the invite back,
+      // so one tap does both: the share sheet has to open inside the tap, so
+      // it goes first, and the code closes alongside it. How the sending
+      // went is printed under the card that says the code is closed.
+      sendingBackRef.current = startSendBack();
       submit('DECLINE');
       return;
     }
