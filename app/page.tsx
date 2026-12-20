@@ -170,6 +170,9 @@ export default function Home() {
   const [progress, setProgress] = useState<Progress | null>(null);
   // The guest's chain, pinned above the strip, and shown only with it.
   const [chainBar, setChainBar] = useState<ChainBar | null>(null);
+  // The chain's colour, once the reveal lands it: every accent on screen
+  // takes it, chain bar or none (a guest back on another visit has none).
+  const [litHex, setLitHex] = useState<string | null>(null);
   /**
    * The settings as they apply to the world this guest is actually in.
    *
@@ -535,10 +538,16 @@ export default function Home() {
           if (chain) {
             // A short hold: the preview is for looking at colours, not reading.
             await showCard([...head, ...doneLines(cfg)], { advance: 'tap' });
-            await showCard(signOff(chain, !reducedMotion(), 1500, 'YOUR FULL NAME'), {
-              advance: 'tap',
-              label: LAST_STEP_LABEL,
-            });
+            const sign = signOff(chain, !reducedMotion(), 1500, 'YOUR FULL NAME');
+            const logo = sign.find((l) => l.logo);
+            if (logo) {
+              const settled = logo.onSettled;
+              logo.onSettled = () => {
+                settled?.();
+                setLitHex(chain.hex);
+              };
+            }
+            await showCard(sign, { advance: 'tap', label: LAST_STEP_LABEL });
             await showCard(instagramLines(cfg));
           } else {
             await showCard([
@@ -598,7 +607,14 @@ export default function Home() {
           setProgress({ step: 6, total: 6 });
           const sign = signOff(chain, !reducedMotion(), 1500, 'YOUR FULL NAME');
           const logo = sign.find((l) => l.logo);
-          if (logo && chain) logo.onSettled = () => setChainBar((c) => c && { ...c, lit: chain });
+          if (logo && chain) {
+            const settled = logo.onSettled;
+            logo.onSettled = () => {
+              settled?.();
+              setChainBar((c) => c && { ...c, lit: chain });
+              setLitHex(chain.hex);
+            };
+          }
           await showCard(sign, { advance: 'tap', autoMs: CHAIN_AUTO_MS, label: LAST_STEP_LABEL });
           setPhase('end');
           return;
@@ -1225,6 +1241,8 @@ export default function Home() {
     // trace and the plan card then leave the count out, and the capacity
     // with it: it is only ever shown beside the count.
     const open = spotsLeftShown(res.spotsRemaining, settingsRef.current.spotsShownAt);
+    // A fresh invitation: no colour is theirs yet.
+    setLitHex(null);
     setChainBar({
       above,
       more: !!res.more,
@@ -2357,6 +2375,7 @@ export default function Home() {
       logo.onSettled = () => {
         settled?.();
         setChainBar((c) => c && { ...c, lit: chain });
+        setLitHex(chain.hex);
       };
     }
     // The button only appears once the label has typed, and the label
@@ -2595,6 +2614,7 @@ export default function Home() {
       hint={hint}
       progress={progress}
       chain={chainBar}
+      lit={litHex}
       onAct={onAct}
       freeze={phase === 'ticket'}
       onSubmit={awaiting ? () => submit(input) : undefined}

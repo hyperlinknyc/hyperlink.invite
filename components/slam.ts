@@ -56,3 +56,35 @@ export function thud(): void {
     // Not everywhere, and never required.
   }
 }
+
+// ── the colour reveal, beat by beat ──────────────────────────────────
+// The mark (Logo.tsx) keeps the reveal's clock; the chain bar above the card
+// (ChainBar.tsx), when there is one, follows it: the same colours, the same
+// wind-up, the hit on the same frame. Told by event rather than props,
+// because the two sit in different parts of the page and the mark's clock
+// is its own (time on screen only).
+
+/**
+ *  step   the run shows this colour now
+ *  wind   the wind-up starts: the hit is SLAM_WIND_MS away
+ *  hit    the slam, onto this colour — the guest's chain's
+ *  off    the reveal stopped short of the hit (the card was left)
+ */
+export type RevealBeat =
+  | { phase: 'step'; hex: string }
+  | { phase: 'wind' }
+  | { phase: 'hit'; hex: string }
+  | { phase: 'off' };
+
+const REVEAL = 'hl:reveal';
+
+export function sendReveal(beat: RevealBeat): void {
+  window.dispatchEvent(new CustomEvent<RevealBeat>(REVEAL, { detail: beat }));
+}
+
+/** Listen for the reveal's beats. Returns the way to stop listening. */
+export function onReveal(fn: (beat: RevealBeat) => void): () => void {
+  const h = (e: Event) => fn((e as CustomEvent<RevealBeat>).detail);
+  window.addEventListener(REVEAL, h);
+  return () => window.removeEventListener(REVEAL, h);
+}

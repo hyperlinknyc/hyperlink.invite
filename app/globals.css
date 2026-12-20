@@ -222,10 +222,16 @@ a {
   --cb-mix: 88%;
   animation: flicker 4s infinite, cb-hue-phrases 44651.163ms linear infinite;
 }
-/* Revealed: the cycle stops, and settles on theirs. */
+/* Revealed: the cycle stops on theirs, and every accent on screen takes
+   it — the card's buttons, its edge, the next step — on the reveal's hit,
+   at once, rather than drifting there. `.lit` is set by the page when the
+   colour lands (Terminal.tsx), with or without a chain bar on screen: a
+   guest back on another visit has none. */
+.crt.lit,
 .crt:has(.chainbar.lit) {
   --cb-mix: 100%;
   --cb-hue: var(--chain-lit, #e6e6e3);
+  transition: none;
 }
 .crt:not(.demo):has(.chainbar[data-charge='in']) {
   --card-edge: var(--cb-hue);
@@ -242,6 +248,7 @@ a {
   --card-halo: 9%;
 }
 .crt:not(.demo):has(.chainbar[data-charge='paid']),
+.crt.lit:not(.demo),
 .crt:not(.demo):has(.chainbar.lit) {
   --card-edge: var(--cb-hue);
   --card-edge-a: 40%;
@@ -678,6 +685,18 @@ a {
   font-size: 0.9em;
   letter-spacing: 0.03em;
 }
+/* The colour reveal (slam.ts): while the chain runs through every colour
+   with the mark, and as it slams onto theirs, a colour lands the moment it
+   is set. Set and taken away by ChainBar.tsx. */
+.chainbar[data-reveal] .cb-node,
+.chainbar[data-reveal] .cb-node *,
+.chainbar[data-reveal] .cb-node::before,
+.chainbar[data-reveal] .cb-node::after,
+.chainbar[data-reveal] .cb-spark,
+.chainbar[data-reveal] .cb-shuttle {
+  transition: none !important;
+}
+
 /* Revealed: every link, the people they named included, and the line
    between them, in the chain's colour. A pick still unnamed stays dashed.
    It runs down from the top one link per step, behind the coloured spark,

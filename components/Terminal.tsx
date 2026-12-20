@@ -496,6 +496,7 @@ export function Screen({
   hint,
   progress,
   chain,
+  lit = null,
   onAct,
   onTap,
   onSubmit,
@@ -524,6 +525,9 @@ export function Screen({
   progress?: Progress | null;
   /** The guest's chain, pinned above the steps. Shown only with them. */
   chain?: ChainBar | null;
+  /** The chain's colour once the reveal has landed it, whether or not the
+   *  chain bar is on screen: every accent takes it from then on. */
+  lit?: string | null;
   onAct?: (act: string) => void;
   /** A tap on the card itself. While it is still typing, that shows the
    *  whole card; moving on is the CONTINUE button's job. */
@@ -673,11 +677,12 @@ export function Screen({
   const exitCls =
     leaving === 'left' ? ' out-left' : leaving === 'right' ? ' out-right' : leaving === 'fade' ? ' out' : '';
 
+  // The revealed chain colour, for everything on screen to settle on.
+  const litHex = lit ?? chain?.lit?.hex ?? null;
   return (
     <div
-      className={`crt${demo ? ' demo' : ''}`}
-      // The revealed chain colour, for everything on screen to settle on.
-      style={chain?.lit ? ({ '--chain-lit': chain.lit.hex } as React.CSSProperties) : undefined}
+      className={`crt${demo ? ' demo' : ''}${litHex ? ' lit' : ''}`}
+      style={litHex ? ({ '--chain-lit': litHex } as React.CSSProperties) : undefined}
       onPointerDown={startPress}
       onPointerUp={endPress}
       onPointerCancel={cancelPress}

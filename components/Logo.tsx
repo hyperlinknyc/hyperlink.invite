@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { CHAIN_PALETTE, type ChainColor } from '@/lib/config';
 import { cssColorToOklch, hexToOklch, hexToRgb, oklchToRgb } from '@/lib/oklch';
-import { SLAM_WIND_EASING, SLAM_WIND_MS, flash, jolt, thud } from './slam';
+import { SLAM_WIND_EASING, SLAM_WIND_MS, flash, jolt, sendReveal, thud } from './slam';
 
 /** How long it holds the accent once it appears, so the guest sees where
  *  the colour starts. Counted, like everything in the reveal, in time the
@@ -149,6 +149,10 @@ export function Logo({
     const moves = !!wrap && typeof wrap.animate === 'function';
 
     let windUp: Animation | undefined;
+    // The chain bar follows these beats (slam.ts); `landed` once it has had
+    // the hit, so a card left mid-run can tell it to stand down.
+    let wound = false;
+    let landed = false;
     const cleanWrap = () => {
       windUp?.cancel();
       wrap?.classList.remove('logo-glitching');
@@ -160,6 +164,10 @@ export function Logo({
     // away, so a tap straight on to the next card does not cut it short.
     const hit = () => {
       cleanWrap();
+      // Before settling: settling lights the chain bar, which slams rather
+      // than running the colour down the chain once it has had the hit.
+      landed = true;
+      sendReveal({ phase: 'hit', hex: chain.hex });
       settle();
       if (!moves || !wrap) return;
       // Lit by a burst of its own colour rather than brightness alone: the
@@ -235,13 +243,18 @@ export function Logo({
         step = j;
         const c = colourAt(j);
         paint(el, hexToRgb(c.hex), c.glow);
+        sendReveal({ phase: 'step', hex: c.hex });
         // The glitch's ghost edges, from further round the palette.
         wrap?.style.setProperty('--g1', css(colourAt(j + 2)));
         wrap?.style.setProperty('--g2', css(colourAt(j + 4)));
       }
       if (t < CHAIN_CYCLE_MS - SLAM_WIND_MS) {
         wrap?.classList.add('logo-glitching');
-      } else if (!windUp && moves && wrap) {
+      } else if (!wound) {
+        wound = true;
+        sendReveal({ phase: 'wind' });
+      }
+      if (wound && !windUp && moves && wrap) {
         // The wind-up: the glitch stops, the colours keep running, and the
         // mark draws in and dims for a breath, as the chain does for the
         // ticket. Held drawn in until the hit.
@@ -260,6 +273,7 @@ export function Logo({
     return () => {
       cancelAnimationFrame(raf);
       cleanWrap();
+      if (step >= 0 && !landed) sendReveal({ phase: 'off' });
     };
   }, [chain, animate, hold]);
 
