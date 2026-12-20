@@ -46,8 +46,7 @@ import {
   invitationLines,
   pitchLines,
   planLines,
-  rules12Lines,
-  rules34Lines,
+  rulesLines,
   acceptLines,
   DEMO_BANNER,
   trimBlank,
@@ -1271,8 +1270,7 @@ export default function Home() {
         // What the night is, and why it is worth the ticket, before any terms.
         pitchLines(cfg),
         planLines(res.spotsRemaining, res.capacity, cfg),
-        rules12Lines(),
-        rules34Lines(),
+        rulesLines(),
         // The night itself, beside the answer.
         acceptLines(cfg),
       ],
