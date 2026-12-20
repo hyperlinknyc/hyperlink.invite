@@ -534,12 +534,13 @@ so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
 | ACCESSIBILITY | $20 | THE SAME NIGHT, FOR A LITTLE LESS | 40 | 10 at a time, next every 30 sold at $25+ | — | — |
 | SUGGESTED | $25 | COVERS YOUR NIGHT | none | — | — | — |
 | BRING ONE MORE | $30 | EVERY 4 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 4 paid | 1 |
-| PAY IT FORWARD | $35 | EVERY 2 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 2 paid | 1 |
+| PAY IT FORWARD | $35 | EVERY 2 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 2 paid | 2 |
 
 The math behind the top two: a $5 place is $20 short of SUGGESTED, so it
 takes 4 tickets that are $5 over ($30) or 2 that are $10 over ($35) to pay
-for one. The extra invite costs nothing: the person it brings buys their own
-ticket.
+for one. The extra invites cost nothing: each person they bring buys their own
+ticket. $35 comes with two and $30 with one, so the $5 step up buys something
+the guest can see, not only the sponsorship.
 
 Edit names, prices, descriptions and limits, reorder with `[↑] [↓]`, then
 `[SAVE TIERS]`. A blank limit means unlimited. Deleting every tier and
@@ -553,7 +554,7 @@ whole scale can be compared without tapping anything. Tapping a row picks it
 and opens its longer **description** in place of the short line;
 `CONTINUE WITH $N` goes on to the card form. Keep the short line to what the
 tier does, and leave extra invites out of both: the list adds `+1 INVITE`
-itself, and drops it once the room is full. A limited tier says `LIMITED`
+(or `+2 INVITES`) itself, and drops it once the room is full. A limited tier says `LIMITED`
 at the end of its description once picked; on its closed row only if the
 short line says so (the preset does for $5, not for $20, whose line is too
 long for it).
@@ -577,12 +578,13 @@ matching rows by name, never by position.
   the target must have a limit, and sponsorship can't go round in a circle.
 - **Extra invites.** `EXTRA INVITES` under a tier (0–2, blank is none) is
   how many more invitations a guest gets once that ticket is **paid**. The
-  tier's row on the list shows `+1 INVITE`, the order summary above PAY lists
-  `ONE MORE INVITE · INCLUDED`, and straight after the paid card the guest
-  is handed the extra invitation to name and send, the same way as their
-  first two, before the closing cards. The done card then says
-  `ALL THREE INVITATIONS ARE OUT.` A guest who paid and left before sending
-  it is handed it again when they come back on the same phone. (On another
+  tier's row on the list shows `+1 INVITE` (`+2 INVITES` at $35), the order
+  summary above PAY lists `ONE MORE INVITE · INCLUDED` (`TWO MORE INVITES`),
+  and straight after the paid card the guest is handed each extra invitation
+  in turn to name and send, the same way as their first two, before the
+  closing cards. The done card then says `ALL THREE INVITATIONS ARE OUT.`
+  (`ALL FOUR` at $35). A guest who paid and left before sending them is
+  handed them again when they come back on the same phone. (On another
   device a paid guest is shown the address, not their invitations.)
   - It's minted once, whichever way the payment is confirmed (browser,
     webhook or reload), and only after the money has gone through.
