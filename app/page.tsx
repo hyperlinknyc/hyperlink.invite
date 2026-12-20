@@ -49,8 +49,9 @@ import {
   acceptLines,
   DEMO_BANNER,
   trimBlank,
-  CONFIRM_DECLINE,
-  DECLINED_LINES,
+  confirmDeclineLines,
+  declinedLines,
+  sendBackMessage,
   namePromptLines,
   mergeInvites,
   nextInvite,
@@ -220,6 +221,9 @@ export default function Home() {
   /** Held between typing an invitee's name and confirming it. */
   const pendingInviteeRef = useRef('');
   const invitedNameRef = useRef<string | null>(null);
+  // Who sent this invitation, by first name: the nearest name above them on
+  // the chain. Null for a seed. A decline sends the invite back to them.
+  const inviterRef = useRef<string | null>(null);
   // True when the guest would take the last seat: nobody left to invite.
   const finalSeatRef = useRef(false);
   const last4Ref = useRef('');
@@ -984,7 +988,7 @@ export default function Home() {
       });
       setPhase('name');
     } else if (['DECLINE', 'D', 'NO', 'N'].includes(v)) {
-      await showCard(CONFIRM_DECLINE);
+      await showCard(confirmDeclineLines(inviterRef.current));
       setPhase('confirmDecline');
     } else {
       await typeLines([L('UNRECOGNIZED — ACCEPT OR DECLINE. THERE IS NO MAYBE.')]);
@@ -1014,7 +1018,7 @@ export default function Home() {
         return;
       }
       setProgress(null);
-      await showCard(res?.result === 'declined' ? DECLINED_LINES : DEAD_LINES);
+      await showCard(res?.result === 'declined' ? declinedLines(inviterRef.current) : DEAD_LINES);
       setPhase('end');
       return;
     }
@@ -1097,6 +1101,7 @@ export default function Home() {
     expiresIn?: number | null;
   }) {
     const above = Array.isArray(res.above) ? res.above : [];
+    inviterRef.current = above.length ? above[above.length - 1].name : null;
     // Null while the room is too empty for its numbers to help: the bar, the
     // trace and the plan card then leave the count out, and the capacity
     // with it: it is only ever shown beside the count.
@@ -1495,6 +1500,41 @@ export default function Home() {
     return true;
   }
 
+  /**
+   * Send a declined invitation back to whoever sent it, through the share
+   * sheet like the invitations themselves: from the guest's own phone, where
+   * the thread the invite came in on is first in line. Must run inside the
+   * tap. The number it came from is not something a web page can read, and
+   * the node keeps no number for the inviter, so the sheet is the picker.
+   */
+  async function sendBack() {
+    const who = inviterRef.current?.toUpperCase();
+    if (!who) return;
+    const text = sendBackMessage(window.location.origin);
+    const nav = navigator as Navigator & {
+      share?: (d: { text?: string }) => Promise<void>;
+    };
+    truncate(baseRef.current);
+    if (typeof nav.share === 'function') {
+      try {
+        await nav.share({ text });
+        print([L(`SENT BACK TO ${who}.`, 'dim')]);
+      } catch {
+        // Dismissed, or refused: the button is still there.
+        print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
+      }
+      return;
+    }
+    // No share sheet (desktop, some in-app browsers): the clipboard, or
+    // failing that the words themselves, to send by hand.
+    try {
+      await navigator.clipboard.writeText(text);
+      print([L(`COPIED — PASTE IT TO ${who}`, 'dim')]);
+    } catch {
+      print([L(`SEND THIS TO ${who}:`, 'dim'), ...text.split('\n').map((t) => L(t, 'dim'))]);
+    }
+  }
+
   /** Hand one invitation to the OS share sheet. Must run inside the tap. */
   async function shareInvite(slot: number) {
     const sess = sessionRef.current;
@@ -1882,6 +1922,10 @@ export default function Home() {
     }
     if (act === 'confirm-decline') {
       submit('DECLINE');
+      return;
+    }
+    if (act === 'sendback') {
+      await sendBack();
       return;
     }
 

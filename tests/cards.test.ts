@@ -325,7 +325,9 @@ const CARDS: [string, Line[], number][] = [
   ['rules 3–4', C.rules34Lines(), BUDGET],
   ['accept', C.acceptLines(), BUDGET],
   ['confirm decline', C.CONFIRM_DECLINE, BUDGET],
+  ['confirm decline, invite goes back', C.confirmDeclineLines('ALEXANDRIA'), BUDGET],
   ['declined', C.DECLINED_LINES, BUDGET + 1],
+  ['declined, send it back', C.declinedLines('ALEXANDRIA'), BUDGET + 1],
   ['name', C.namePromptLines(s, null), BUDGET - 2],
   // "FIRST AND LAST: YOUR FULL NAME IS THE NAME" is 42 columns and wraps.
   ['name, named', C.namePromptLines(s, 'Jo'), BUDGET - 2],
@@ -612,4 +614,39 @@ test('their last card makes the calendar the step, not the follow', () => {
   assert.ok(!text(C.doneLines(s, 'ABC123', 2, true)).includes('>> ADD TO CALENDAR <<'));
   assert.ok(!text(C.finalDoneLines(s, 'ABC123', true)).includes('>> ADD TO CALENDAR <<'));
   assert.ok(text(C.doneLines(s, 'ABC123')).includes('>> ADD TO CALENDAR <<'));
+});
+
+// ── declining sends the invite back ──────────────────────────────────
+
+test('a seed, which nobody sent, declines as it always did', () => {
+  assert.deepEqual(C.confirmDeclineLines(null), C.CONFIRM_DECLINE);
+  assert.deepEqual(C.declinedLines(null), C.DECLINED_LINES);
+  assert.deepEqual(C.declinedLines('  '), C.DECLINED_LINES);
+});
+
+test('declining an invite someone sent says it goes back to them', () => {
+  const confirm = text(C.confirmDeclineLines('Ryan')).join(' ');
+  assert.match(confirm, /YOUR INVITE GOES BACK TO RYAN,/);
+  // The slot is not lost, so nothing says it is.
+  assert.doesNotMatch(confirm, /POOL|FOR ANYONE|BURN/);
+  // The easy tap is still the recoverable one.
+  const acts = C.confirmDeclineLines('Ryan').flatMap((l) => l.spans.filter((x) => x.act));
+  assert.deepEqual(acts.map((x) => [x.act, x.cls ?? '']), [['accept', 'cta'], ['confirm-decline', '']]);
+});
+
+test('after the no, the one action is sending it back to them by name', () => {
+  const lines = C.declinedLines('Ryan');
+  const acts = lines.flatMap((l) => l.spans.filter((x) => x.act));
+  assert.deepEqual(acts.map((x) => [x.t, x.act, x.cls]), [
+    ['>> SEND INVITE BACK TO RYAN <<', 'sendback', 'cta'],
+  ]);
+});
+
+test('the text sent back is in their voice, with the site link last and nothing of the inviter in it', () => {
+  const msg = C.sendBackMessage('https://hyperlink.nyc/');
+  const rows = msg.split('\n');
+  assert.equal(rows[rows.length - 1], 'https://hyperlink.nyc/');
+  assert.equal((msg.match(/https?:\/\//g) ?? []).length, 1, 'one link, for the preview card');
+  assert.doesNotMatch(msg, /[?&]c=|\/n\//, 'no code and no node link');
+  assert.equal(msg, msg.toLowerCase(), 'lower case, like the invitation');
 });

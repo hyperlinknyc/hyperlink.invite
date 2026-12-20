@@ -800,6 +800,83 @@ export const DECLINED_LINES: Line[] = [
 ];
 
 /**
+ * The decline confirmation, for a guest someone invited. Their invitation is
+ * not lost by saying no: the slot goes back to whoever sent it (the inviter
+ * can mint one replacement into it), so the warning says where it goes
+ * instead of that it dies. The code itself still closes for good — a code
+ * that stayed open after a no could be forwarded, or taken back. A seed,
+ * which nobody sent, keeps CONFIRM_DECLINE.
+ */
+export function confirmDeclineLines(inviter: string | null): Line[] {
+  if (!inviter?.trim()) return CONFIRM_DECLINE;
+  const who = inviter.trim().toUpperCase();
+  return [
+    BLANK,
+    L('FINAL WARNING.', 'warn'),
+    L('DECLINING CLOSES THIS CODE FOR GOOD.', 'warn'),
+    L('IT WILL NEVER OPEN AGAIN FOR YOU.', 'warn'),
+    L(`YOUR INVITE GOES BACK TO ${who},`),
+    L('TO GIVE TO SOMEONE ELSE.'),
+    L('THERE IS NO SECOND INVITATION.', 'dim'),
+    BLANK,
+    { spans: [{ t: '[ACCEPT INSTEAD]', act: 'accept', cls: 'cta' }] },
+    {
+      spans: [
+        { t: 'OR ', cls: 'dim' },
+        { t: '[PASS IT BACK]', act: 'confirm-decline' },
+        { t: ' — THERE IS NO UNDO', cls: 'dim' },
+      ],
+    },
+  ];
+}
+
+/**
+ * After the no, for a guest someone invited: the invitation is the
+ * inviter's again, and the one way they will hear so is from the guest —
+ * the inviter is never told by the node. So the card's one action is to
+ * send it back, the same way it came: from the guest's own phone, through
+ * the share sheet, where the thread it arrived in sits first. A seed keeps
+ * DECLINED_LINES.
+ */
+export function declinedLines(inviter: string | null): Line[] {
+  if (!inviter?.trim()) return DECLINED_LINES;
+  const who = inviter.trim().toUpperCase();
+  return [
+    BLANK,
+    L('UNDERSTOOD. THIS CODE IS CLOSED.'),
+    L(`THE INVITE GOES BACK TO ${who},`),
+    L('TO GIVE TO SOMEONE ELSE.', 'dim'),
+    BLANK,
+    { spans: [{ t: `>> SEND INVITE BACK TO ${who} <<`, act: 'sendback', cls: 'cta' }] },
+    L('OPENS YOUR MESSAGES — PICK THEM THERE', 'dim'),
+    BLANK,
+    LOGO,
+    BLANK,
+  ];
+}
+
+/**
+ * The text a guest who declined sends back to whoever invited them. In the
+ * guest's voice, like the invitation it answers, and the link goes last for
+ * the same reason (see inviteMessage in lib/sms.ts: iOS draws the preview
+ * card only for a lone URL at the very end).
+ *
+ * The link is the site, nothing more. Opened on the inviter's own phone it
+ * restores their session, and their board offers the freed slot as a new
+ * code. It must never carry anything of the inviter's — their node link
+ * would hand the guest who declined the key to the inviter's place — and
+ * the declined code is dead, so it would only confuse.
+ */
+export function sendBackMessage(origin: string): string {
+  return [
+    `can't make this one — giving my invite back to you.`,
+    `it's yours to send to someone else.`,
+    ``,
+    `${origin.replace(/\/+$/, '')}/`,
+  ].join('\n');
+}
+
+/**
  * Name first, deliberately. The Instagram link is the only thing on the whole
  * flow that navigates away, and anyone who taps it mid-accept never comes back
  * to finish — no name, no seat, while believing they are in. So the requirement
