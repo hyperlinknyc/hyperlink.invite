@@ -13,9 +13,11 @@ import {
   spectrum,
   chainEvent,
   chargeOf,
+  fitBar,
   grain,
   heldBack,
   liveSpan,
+  MAX_LINKS,
   nodeIndex,
   songLevel,
   sparkPath,
@@ -236,6 +238,30 @@ test('nodes are counted as drawn: the dots, those above, you, your picks', () =>
   assert.equal(nodeIndex(b, 'you'), 3);
   assert.equal(nodeIndex(b, { pick: 1 }), 5);
   assert.equal(nodeIndex(bar({ more: false, above: [] }), 'you'), 0);
+});
+
+test('the bar never draws more links than its labels have room for', () => {
+  // Links drawn, the dots aside: those above, the guest, their picks.
+  const links = (b: ChainBar) => b.above.length + 1 + b.picks.length;
+  // Two invitations, or three: both names above stay, as they always did.
+  for (const picks of [
+    [null, null],
+    ['MAYA', 'JORDAN', null],
+  ]) {
+    const b = bar({ picks });
+    assert.equal(fitBar(b), b, 'fits as it is: the same bar back');
+  }
+  // Four, the $35 ticket's: the one furthest up folds into the dots, and
+  // the one who sent the invitation stays beside the guest.
+  const four = fitBar(bar({ more: false, picks: ['MAYA', 'JORDAN', null, null] }));
+  assert.deepEqual(four.above.map((a) => a.name), ['KERA']);
+  assert.equal(four.more, true, 'the chain still reads as running on above');
+  assert.equal(links(four), MAX_LINKS);
+  // Never folds the sender away, however many picks there are.
+  assert.deepEqual(fitBar(bar({ picks: Array(9).fill(null) })).above.map((a) => a.name), ['KERA']);
+  // And everything that places a link counts the row as drawn.
+  assert.equal(nodeIndex(four, 'you'), 2);
+  assert.equal(nodeIndex(four, { pick: 3 }), 6);
 });
 
 test('sparks come down from the top, out to a first name, and the last runs the chain', () => {
