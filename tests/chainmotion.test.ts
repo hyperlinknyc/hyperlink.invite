@@ -7,11 +7,14 @@ import assert from 'node:assert/strict';
 
 import {
   BEAT_MS,
+  STEP_MS,
   chainEvent,
   chargeOf,
+  grain,
   heldBack,
   liveSpan,
   nodeIndex,
+  songLevel,
   sparkPath,
 } from '../components/chainMotion';
 import type { ChainBar } from '../components/lines';
@@ -64,6 +67,76 @@ test('where nothing is sold, paid is absent and reads as unpaid', () => {
 
 test('the beat is 124 a minute', () => {
   assert.ok(Math.abs(BEAT_MS - 483.871) < 0.001);
+  assert.equal(STEP_MS * 4, BEAT_MS);
+});
+
+// ── the song ─────────────────────────────────────────────────────────
+
+const BAR_MS = BEAT_MS * 4;
+/** Just after sixteenth `s` of bar `bar`, as the song is heard. */
+const at = (bar: number, s: number, side: 1 | -1 = 1) => songLevel(bar * BAR_MS + s * STEP_MS + 5, side);
+
+test('the song is silent before it starts', () => {
+  assert.equal(songLevel(-1, 1), 0);
+  assert.equal(songLevel(-1000, -1), 0);
+  assert.equal(songLevel(NaN, 1), 0);
+});
+
+test('the song stays between silence and full, all the way round', () => {
+  for (let ms = 0; ms < BAR_MS * 17; ms += 7) {
+    for (const side of [-1, 1] as const) {
+      const v = songLevel(ms, side);
+      assert.ok(v >= 0 && v <= 1, `${v} at ${ms}ms`);
+    }
+  }
+});
+
+test('in a bar, the kick is loudest, then the off-beat, and just before the kick is quietest', () => {
+  for (const side of [-1, 1] as const) {
+    const kick = at(1, 0, side);
+    const off = at(1, 2, side);
+    const before = at(1, 3, side);
+    assert.ok(kick > off && off > before, `${side}: ${kick} > ${off} > ${before}`);
+  }
+});
+
+test('it starts on the slam: the first moment is the loudest of its bar', () => {
+  const first = songLevel(1, 1);
+  for (let s = 1; s < 16; s++) assert.ok(first > at(0, s), `sixteenth ${s}`);
+});
+
+test('every fourth phrase drops the drums for a build, and comes back in on a crash', () => {
+  const groove = at(13, 0);
+  assert.ok(at(14, 0) < groove / 2, 'the kick is out in the break');
+  // The build climbs through its last bar.
+  assert.ok(at(15, 14) > at(15, 2));
+  // The drop: the loop starts again louder than any downbeat in the groove.
+  assert.ok(at(16, 0) > groove);
+  // And it is the same song again (but for the roll still ringing).
+  assert.ok(Math.abs(at(16, 0) - at(0, 0)) < 0.02);
+  assert.equal(at(17, 6).toFixed(3), at(1, 6).toFixed(3));
+});
+
+test('the two sides are two channels: hats on the right, the shaker on the left', () => {
+  assert.ok(at(1, 2, 1) > at(1, 2, -1), 'off-beat hat');
+  assert.ok(at(1, 1, -1) > at(1, 1, 1), 'shaker sixteenth');
+  // The kick sits in the middle.
+  assert.equal(at(1, 0, 1).toFixed(2), at(1, 0, -1).toFixed(2));
+});
+
+test('the grain is fixed for each sliver of the song, and differs by side', () => {
+  for (let i = -50; i < 500; i++) {
+    const g = grain(i, 1);
+    assert.ok(g >= 0 && g < 1);
+    assert.equal(g, grain(i, 1));
+  }
+  let same = 0;
+  for (let i = 0; i < 200; i++) if (grain(i, 1) === grain(i, -1)) same++;
+  assert.ok(same < 5);
+  // Rough, not smooth: neighbours are not alike.
+  let jumps = 0;
+  for (let i = 0; i < 200; i++) if (Math.abs(grain(i, 1) - grain(i + 1, 1)) > 0.2) jumps++;
+  assert.ok(jumps > 80, `${jumps}`);
 });
 
 // ── events ───────────────────────────────────────────────────────────

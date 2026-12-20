@@ -5,6 +5,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChainBar } from './lines';
 import { chainBarLabel, countdown, reducedMotion } from '@/app/cards';
 import { chainEvent, chargeOf, heldBack, liveSpan, sparkPath, type ChainEvent } from './chainMotion';
+import { useChainWave } from './chainWave';
 
 /** Seconds until `deadline`, ticking once a second while there is one. */
 function useSecondsLeft(deadline: number | null): number | null {
@@ -172,12 +173,15 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
   const nodes = nodesOf(view);
   const span = liveSpan(view);
   const inSpan = (i: number) => !!span && i >= span.from && i <= span.to;
+  // Paid, or lit: the line is a song's waveform (chainWave.ts).
+  const beat = charge === 'paid' || charge === 'lit';
 
   const barRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const markRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const nodeRefs = useRef<(HTMLDivElement | null)[]>([]);
   const sparkRef = useRef<HTMLSpanElement>(null);
+  const waveRef = useRef<HTMLCanvasElement>(null);
   const timers = useRef<number[]>([]);
   const anims = useRef<Animation[]>([]);
 
@@ -223,6 +227,18 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
     ro.observe(row);
     return () => ro.disconnect();
   }, [spanFrom, spanTo, nodes.length]);
+
+  useChainWave({
+    on: beat,
+    lit: !!lit,
+    still: typeof window !== 'undefined' && reducedMotion(),
+    you: nodes.findIndex((n) => n.kind === 'you'),
+    joined: nodes.map((n) => n.joined),
+    row: rowRef,
+    canvas: waveRef,
+    nodes: nodeRefs,
+    marks: markRefs,
+  });
 
   /** Run the spark for one event, and land it. */
   function play(ev: ChainEvent, b: ChainBar, land: () => void) {
@@ -308,7 +324,7 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
       add(clasp(marks[you], at(you) + 200, colour, false));
     } else if (ev.kind === 'paid') {
       // The slam: every link punches at once, the bar takes the hit, and
-      // the beat starts on it (the beat is CSS, and starts as `paid` lands).
+      // the song starts on it, rolling out from their link as `paid` lands.
       marks.forEach((m) =>
         add(
           m?.animate(
@@ -367,7 +383,7 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
   return (
     <div
       ref={barRef}
-      className={`chainbar${lit ? ' lit' : ''}${secs !== null ? ' timed' : ''}${flying ? ' flying' : ''}`}
+      className={`chainbar${lit ? ' lit' : ''}${secs !== null ? ' timed' : ''}${flying ? ' flying' : ''}${beat ? ' wave' : ''}`}
       data-charge={charge}
       style={lit ? ({ '--chain': lit } as React.CSSProperties) : undefined}
       role="img"
@@ -378,7 +394,8 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
         {bar.open !== null && <span>{`${bar.open} OF ${bar.capacity} SPOTS LEFT`}</span>}
       </div>
       <div className="cb-row" ref={rowRef} aria-hidden="true">
-        {span && <span className="cb-shuttle" />}
+        {span && !beat && <span className="cb-shuttle" />}
+        {beat && <canvas className="cb-wave" ref={waveRef} />}
         <span className="cb-spark" ref={sparkRef} />
         {nodes.map((n, i) => {
           const cls = [

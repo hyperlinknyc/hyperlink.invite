@@ -7,8 +7,8 @@ import type { ChainBar } from './lines';
 // and the link takes the change only when the spark arrives: accepting
 // closes their own link, naming someone closes that one. Paying lands as a
 // slam. In between, something is always being passed along the line, over
-// more of the chain and harder with every step, until the ticket sets the
-// whole chain to a beat and the colour lands on top of it.
+// more of the chain and harder with every step, until the ticket turns the
+// line into a song's waveform and the colour lands on top of it.
 //
 // Kept free of React and the DOM so the rules can be tested: what changed,
 // how charged the chain is, and which stretch of it is live. ChainBar.tsx
@@ -23,9 +23,9 @@ import type { ChainBar } from './lines';
  *          and them, and that line glows
  *  naming  someone named — their link joins the run; brighter, quicker
  *  linked  everyone they get is named — the whole chain runs, brighter still
- *  paid    the ticket — after the slam, the chain pulses at 124 BPM: a kick
- *          on every beat, a flicker on the off-beats, a lift every four bars
- *  lit     the colour has landed, and the beat carries on in it
+ *  paid    the ticket — after the slam, the line becomes the waveform of a
+ *          song at 124 BPM, rolling out from their link (see songLevel)
+ *  lit     the colour has landed, and the song carries on in it
  */
 export type Charge = 'open' | 'in' | 'naming' | 'linked' | 'paid' | 'lit';
 
@@ -65,8 +65,114 @@ export function liveSpan(
   return far > top ? { from: top, to: far } : null;
 }
 
-/** 124 beats a minute: one beat, in ms. The CSS keeps the same number. */
+/** 124 beats a minute: one beat, in ms. */
 export const BEAT_MS = 60000 / 124;
+
+// ── the song ─────────────────────────────────────────────────────────
+// Once the ticket is paid the line between the links becomes the waveform
+// of a song nobody hears: a house track at 124, written out here as how
+// loud it is at each moment. It rolls outward from the guest's own link —
+// up the chain one way, out to the people they brought the other — so a
+// kick leaves them on the beat and reaches each link a moment later, and
+// every link is somewhere else in the song. The two sides are the two
+// channels: the hats sit right, the shaker left, the stabs move between.
+
+/** One sixteenth: the grid everything in the song sits on. */
+export const STEP_MS = BEAT_MS / 4;
+/** Sixteenths in a bar, and in the four-phrase loop the song repeats. */
+const BAR = 16;
+const LOOP = BAR * 16;
+
+/** The chain above the guest (-1), or the people they bring (+1). */
+export type Side = -1 | 1;
+
+/** Chord stabs over four bars: the sixteenth each lands on, and its side. */
+const STABS: [number, Side][][] = [
+  [[3, -1], [10, 1]],
+  [[6, 1], [14, -1]],
+  [[3, -1], [10, 1], [13, -1]],
+  [[7, 1]],
+];
+
+/** The last two bars of every fourth phrase drop the drums and build. */
+const inBreak = (k: number) => {
+  const bar = Math.floor(k / BAR) % 16;
+  return bar === 14 || bar === 15;
+};
+
+/** How loud one sixteenth's hits are, on one side, and how long they ring. */
+function hitsAt(k: number, side: Side, out: (amp: number, ms: number) => void) {
+  if (k < 0) return;
+  const p = k % BAR;
+  const bar = Math.floor(k / BAR);
+  const loop = k % LOOP;
+  const brk = inBreak(k);
+  // The drop: every time round, the first beat back lands with a crash and
+  // a hit under it — the slam, the first time.
+  if (loop === 0) {
+    out(0.7, 900);
+    out(0.9, 160);
+  }
+  if (!brk) {
+    if (p % 4 === 0) out(1.6, 95); // kick
+    if (p === 4 || p === 12) out(0.62, 75); // clap
+    // Off-beat bass, with a pickup into every other bar.
+    if (p % 4 === 2 || (p === 15 && bar % 2 === 1)) out(0.3, 160);
+  }
+  // Open hat on the off-beat, right of centre; a shaker on the sixteenths,
+  // left of it.
+  if (p % 4 === 2) out(side > 0 ? 0.32 : 0.18, 55);
+  if (p % 2 === 1) out((side < 0 ? 0.16 : 0.07) + (p % 4 === 3 ? 0.04 : 0), 28);
+  // A ride through the second phrase of the loop, right.
+  if (side > 0 && Math.floor(loop / (BAR * 4)) === 1 && p % 4 === 0) out(0.2, 220);
+  for (const [at, pan] of STABS[bar % 4]) if (at === p) out(pan === side ? 0.5 : 0.18, 120);
+  // Through the build, a snare roll that climbs to the drop.
+  if (brk && Math.floor(k / BAR) % 16 === 15) out(0.15 + 0.55 * (p / BAR), 45);
+}
+
+/**
+ * How loud the song is `ms` after it started, on one side, from 0 (before
+ * it starts) to 1. Not a sound: a picture of one, so the shape matters and
+ * the numbers only have to look right. A kick is the loudest thing in a
+ * bar, the off-beat next, and just before a kick the quietest.
+ */
+export function songLevel(ms: number, side: Side): number {
+  if (!(ms >= 0)) return 0;
+  // A hair over, so a time computed to land on a sixteenth lands on it.
+  const k = Math.floor(ms / STEP_MS + 1e-6);
+  let sum = 0;
+  // Hits from the last few sixteenths are still ringing.
+  for (let j = k - 3; j <= k; j++) {
+    const dt = ms - j * STEP_MS;
+    hitsAt(j, side, (amp, ring) => {
+      sum += amp * Math.exp(-dt / ring);
+    });
+  }
+  // The crash rings long; reach back for it.
+  const loopStart = k - (k % LOOP);
+  if (k - loopStart > 3) sum += 0.7 * Math.exp(-(ms - loopStart * STEP_MS) / 900);
+  // A pad underneath that never quite goes silent, swelling through the build.
+  const bar = Math.floor(k / BAR) % 16;
+  const build = bar >= 14 ? (k % (BAR * 2)) / (BAR * 2) : 0;
+  sum +=
+    0.14 +
+    0.05 * Math.sin((2 * Math.PI * ms) / (BEAT_MS * 4)) +
+    (bar >= 14 ? 0.18 + 0.6 * build * build : 0);
+  // Squeezed into 0 to 1, then spread back out so the quiet parts are quiet.
+  return Math.pow(1 - Math.exp(-sum), 1.6);
+}
+
+/**
+ * The grain of the waveform: a fixed roughness for each sliver of the song,
+ * 0 to 1, the same every time that sliver goes by, so the jagged edge
+ * travels with the sound instead of shimmering on the spot.
+ */
+export function grain(slice: number, side: Side): number {
+  let h = (Math.imul(slice | 0, 0x9e3779b1) ^ (side > 0 ? 0x85ebca6b : 0xc2b2ae35)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
 
 /**
  * One thing the guest did, as the bar shows it.

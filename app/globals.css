@@ -466,8 +466,9 @@ a {
    a light runs back and forth over the live stretch (liveSpan in
    chainMotion.ts — ChainBar.tsx puts its ends in --sa and --sb), and the
    links and lines on it glow and pulse. Each step widens the stretch and
-   turns everything up. The ticket sets the whole chain to a beat; the
-   colour lands on top of it, and the beat goes on in the colour. */
+   turns everything up. The ticket turns the line into the waveform of a
+   song; the colour lands on top of it, and the song goes on in the
+   colour. */
 
 /* Open: their own link breathes. It is waiting on them. */
 .chainbar[data-charge='open'] .cb-node.you .cb-link {
@@ -481,8 +482,7 @@ a {
 /* How hot each level runs: one round trip of the light, one pulse of the
    glow, and how far the glow reaches. The stretch widens at each level
    too, so the light moves faster each time even where the trip does not
-   get shorter: roughly 100, 240, then 450 px a second, and quickest of all
-   on the beat. */
+   get shorter: roughly 100, 240, then 450 px a second. */
 .chainbar[data-charge='in'] {
   --cb-pass: 1.3s;
   --cb-pulse: 2s;
@@ -504,15 +504,10 @@ a {
   --cb-heat-a: 65%;
   --cb-bead: 1;
 }
-/* The beat: 124 a minute, so 483.871ms a beat, four to a bar, sixteen to
-   a phrase. Matches BEAT_MS. The light crosses the whole chain on every
-   beat, so it turns at an end on each kick. */
+/* After the ticket: the glow a link gives off as the song passes through
+   it (see "the waveform" below). */
 .chainbar[data-charge='paid'],
 .chainbar[data-charge='lit'] {
-  --cb-beat: 483.871ms;
-  --cb-bar: 1935.484ms;
-  --cb-phrase: 7741.935ms;
-  --cb-pass: 967.742ms;
   --cb-bead: 1;
   --cb-glow: color-mix(in srgb, var(--cb-tint) 75%, transparent);
 }
@@ -570,19 +565,6 @@ a {
   50% { transform: translateX(var(--sb)) scaleX(-1); animation-timing-function: ease-in-out; }
   100% { transform: translateX(var(--sa)) scaleX(-1); }
 }
-/* The same run, under another name, so it starts again on the slam and
-   keeps time with the beat. */
-.chainbar[data-charge='paid'] .cb-shuttle,
-.chainbar[data-charge='lit'] .cb-shuttle {
-  animation-name: cb-shuttle-beat;
-}
-@keyframes cb-shuttle-beat {
-  0% { transform: translateX(var(--sa)) scaleX(1); animation-timing-function: ease-in-out; }
-  49.99% { transform: translateX(var(--sb)) scaleX(1); }
-  50% { transform: translateX(var(--sb)) scaleX(-1); animation-timing-function: ease-in-out; }
-  100% { transform: translateX(var(--sa)) scaleX(-1); }
-}
-
 /* Before the beat: the live stretch glows, and pulses. */
 .chainbar[data-charge='in'] .cb-node.hot .cb-link,
 .chainbar[data-charge='naming'] .cb-node.hot .cb-link,
@@ -612,59 +594,28 @@ a {
   50% { filter: brightness(1.6); }
 }
 
-/* The beat. Not a metronome: a kick on every beat, hardest on the one and
-   next on the three; a flicker along the lines on every off-beat; and a
-   lift across the whole chain every four bars, where a phrase would turn. */
-.chainbar[data-charge='paid'] .cb-link,
-.chainbar[data-charge='lit'] .cb-link {
-  animation: cb-kick var(--cb-bar) infinite;
+/* The waveform: after the ticket, the line between every two links that
+   are both in is drawn by chainWave.ts on this canvas — the song in
+   chainMotion.ts, rolling out from the guest's link — and the line it
+   replaces steps aside. The canvas takes its colour from here. */
+.cb-wave {
+  position: absolute;
+  left: 0;
+  /* Centred on the line, which runs 6px below the top of a link. Matches
+     HEIGHT in chainWave.ts. */
+  top: calc(var(--lk) + 6px - 13px);
+  width: 100%;
+  height: 26px;
+  pointer-events: none;
+  color: var(--cb-tint);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, currentColor 60%, transparent));
 }
-.chainbar[data-charge='paid'] .cb-dots,
-.chainbar[data-charge='lit'] .cb-dots {
-  animation: cb-kick-dots var(--cb-bar) infinite;
+.chainbar.lit .cb-wave {
+  color: var(--chain);
 }
-@keyframes cb-kick-dots {
-  0% { filter: brightness(2.1); animation-timing-function: ease-out; }
-  9%, 24.9% { filter: none; }
-  25% { filter: brightness(1.5); animation-timing-function: ease-out; }
-  34%, 49.9% { filter: none; }
-  50% { filter: brightness(1.85); animation-timing-function: ease-out; }
-  59%, 74.9% { filter: none; }
-  75% { filter: brightness(1.5); animation-timing-function: ease-out; }
-  84%, 100% { filter: none; }
-}
-@keyframes cb-kick {
-  0% { transform: scale(1.16); filter: brightness(2.1); box-shadow: 0 0 12px 1px var(--cb-glow); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1); }
-  9%, 24.9% { transform: none; filter: none; box-shadow: 0 0 3px var(--cb-glow); }
-  25% { transform: scale(1.06); filter: brightness(1.5); box-shadow: 0 0 7px var(--cb-glow); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1); }
-  34%, 49.9% { transform: none; filter: none; box-shadow: 0 0 3px var(--cb-glow); }
-  50% { transform: scale(1.11); filter: brightness(1.85); box-shadow: 0 0 10px var(--cb-glow); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1); }
-  59%, 74.9% { transform: none; filter: none; box-shadow: 0 0 3px var(--cb-glow); }
-  75% { transform: scale(1.06); filter: brightness(1.5); box-shadow: 0 0 7px var(--cb-glow); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1); }
-  84%, 100% { transform: none; filter: none; box-shadow: 0 0 3px var(--cb-glow); }
-}
-.chainbar[data-charge='paid'] .cb-node::before,
-.chainbar[data-charge='paid'] .cb-node::after {
-  background: color-mix(in oklab, var(--cb-tint) 66%, var(--bg));
-}
-.chainbar[data-charge='paid'] .cb-node::before,
-.chainbar[data-charge='paid'] .cb-node::after,
-.chainbar[data-charge='lit'] .cb-node::before,
-.chainbar[data-charge='lit'] .cb-node::after {
-  animation: cb-hat var(--cb-beat) infinite;
-}
-@keyframes cb-hat {
-  0%, 44% { filter: none; }
-  50% { filter: brightness(2.1); animation-timing-function: ease-out; }
-  64%, 100% { filter: none; }
-}
-.chainbar[data-charge='paid'] .cb-row,
-.chainbar[data-charge='lit'] .cb-row {
-  animation: cb-phrase var(--cb-phrase) infinite;
-}
-@keyframes cb-phrase {
-  0% { filter: brightness(1.35); animation-timing-function: ease-out; }
-  7%, 100% { filter: none; }
+.chainbar.wave .cb-node.lin::before,
+.chainbar.wave .cb-node.rin::after {
+  visibility: hidden;
 }
 
 .cb-name,
@@ -717,6 +668,28 @@ a {
 .chainbar.lit .cb-node.you .cb-name {
   color: var(--chain);
 }
+/* Each link swells as the song passes through it: --e is how loud the
+   song is at that link right now, 0 to 1, set by chainWave.ts every frame.
+   After the lit rules, so it outranks their glow; no easing, or the links
+   would trail the waveform. */
+.chainbar.wave .cb-node .cb-link {
+  transition-property: border-color, background-color;
+  transform: scale(calc(1 + var(--e, 0) * 0.2));
+  filter: brightness(calc(1 + var(--e, 0) * 0.75));
+  box-shadow: 0 0 calc(2px + var(--e, 0) * 10px) var(--cb-glow);
+}
+/* The colour cuts every bar on the waveform; the links cut with it, rather
+   than easing in a second late. Once lit, the colour's own cascade eases
+   down the links as before. */
+.chainbar.wave[data-charge='paid'] .cb-node .cb-link {
+  transition-property: background-color;
+}
+.chainbar.wave .cb-node.pick:not(.named) .cb-link {
+  box-shadow: none;
+}
+.chainbar.wave .cb-node .cb-dots {
+  filter: brightness(calc(1 + var(--e, 0) * 0.75));
+}
 @media (prefers-reduced-motion: reduce) {
   .cb-clock::after { animation: none; }
   .cb-link, .cb-name, .cb-node::before, .cb-node::after { transition: none; }
@@ -727,6 +700,7 @@ a {
   .chainbar .cb-node::after { animation: none !important; }
   .cb-spark,
   .cb-shuttle { display: none; }
+  .chainbar.wave .cb-node .cb-link { transform: none; }
 }
 
 /* ── log ───────────────────────────────────────────────────────── */
