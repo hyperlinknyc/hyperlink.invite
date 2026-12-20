@@ -240,7 +240,6 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
     on: beat,
     lit: !!lit,
     still: typeof window !== 'undefined' && reducedMotion(),
-    you: nodes.findIndex((n) => n.kind === 'you'),
     joined: nodes.map((n) => n.joined),
     row: rowRef,
     canvas: waveRef,

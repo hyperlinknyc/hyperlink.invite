@@ -611,8 +611,8 @@ a {
 
 /* The waveform: after the ticket, the line between every two links that
    are both in is drawn by chainWave.ts on this canvas — the song in
-   chainMotion.ts, rolling out from the guest's link — and the line it
-   replaces steps aside. The canvas takes its colour from here. */
+   chainMotion.ts, scrolling left like an audio file as it plays — and
+   the line it replaces steps aside. The canvas takes its colour from here. */
 .cb-wave {
   position: absolute;
   left: 0;

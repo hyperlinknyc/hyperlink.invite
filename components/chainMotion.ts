@@ -82,11 +82,11 @@ export const BEAT_MS = 60000 / 129;
 // at VOGUE's tempo, but it is drawn, not traced: the arrangement is a
 // stand-in, since no audio is read anywhere.
 //
-// It rolls outward from the guest's own link — up the chain one way, out
-// to the people they brought the other — so a kick leaves them on the beat
-// and reaches each link a moment later, and every link is somewhere else
-// in the song. The two sides are the two channels: hats right, shaker
-// left, the stabs moving between.
+// It is drawn the way an audio file is (chainWave.ts): earlier on the
+// left, later on the right, scrolling left as it plays, so every link is
+// somewhere else in the song. The two channels are the two halves of the
+// waveform, left above the line and right below: hats right, shaker left,
+// the stabs moving between.
 
 /** One sixteenth: the grid everything in the song sits on. */
 export const STEP_MS = BEAT_MS / 4;

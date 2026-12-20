@@ -2,16 +2,20 @@
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-import { grain, songLevel, type Side } from './chainMotion';
+import { grain, songLevel } from './chainMotion';
 
 // ── the waveform ─────────────────────────────────────────────────────
 // After the ticket, the line between the links is drawn as the waveform of
 // the song in chainMotion.ts: thin bars either side of the line, the way an
-// audio file looks, rolling outward from the guest's own link. Each link
-// swells with whatever part of the song is passing through it.
+// audio file looks. It reads like one: earlier on the left, later on the
+// right, the whole chain one stretch of the track scrolling left as it
+// plays, passing behind each link and out the other side. The left channel
+// is drawn above the line and the right below, so a bar is lopsided the way
+// real audio is. Each link swells with whatever part of the song is passing
+// through it.
 
-/** How fast the song rolls out along the line, in px per ms: a beat apart
- *  is about 44px, so the chain holds a couple of bars. */
+/** How fast the song scrolls along the line, in px per ms: a beat apart is
+ *  about 44px, so the chain holds a couple of bars. */
 const ROLL = 0.09;
 /** A bar every this many px: two drawn, one clear. */
 const PITCH = 3;
@@ -27,11 +31,11 @@ const HEIGHT = 26;
 const MID = HEIGHT / 2;
 /** Room either side of a link the waveform leaves clear, in px. */
 const CLEAR = 3;
-/** Where a guest who would rather nothing moved sees the song stopped: far
- *  enough in that it has reached both ends of the chain. */
+/** Where a guest who would rather nothing moved sees the song stopped: a
+ *  few bars into the drop. */
 const STILL_AT_MS = 6000;
-/** On the slam the song bursts out of their link this much louder than it
- *  plays, and settles over about this long. */
+/** On the slam the whole track lands this much louder than it plays, and
+ *  settles over about this long. */
 const BURST = 1.1;
 const BURST_MS = 520;
 /** The colour runs down the chain one link per this many ms (--cb-step), and
@@ -39,15 +43,16 @@ const BURST_MS = 520;
 const LIT_STEP_MS = 120;
 const LIT_SETTLE_MS = 400;
 
-type Column = { x: number; d: number; side: Side; at: number };
-type Mark = { el: HTMLElement; d: number; side: Side | 0 };
+/** `ms`: how far ahead of the left end of the chain this point is in the
+ *  song. `at`: its place between links, for when the colour reaches it. */
+type Column = { x: number; ms: number; at: number };
+type Mark = { el: HTMLElement; ms: number };
 type Layout = { w: number; cols: Column[]; segs: [number, number][]; marks: Mark[] };
 
 export function useChainWave({
   on,
   lit,
   still,
-  you,
   joined,
   row,
   canvas,
@@ -60,8 +65,6 @@ export function useChainWave({
   lit: boolean;
   /** Reduced motion: one frame of the song, held. */
   still: boolean;
-  /** The guest's own node, where the song comes from. */
-  you: number;
   /** Which nodes are in: the waveform runs only between two that are. */
   joined: boolean[];
   row: RefObject<HTMLDivElement | null>;
@@ -107,7 +110,11 @@ export function useChainWave({
         return n ? n.offsetLeft + n.offsetWidth / 2 : 0;
       };
       const half = (i: number) => (ms[i]?.offsetWidth ?? 26) / 2;
-      const origin = centre(you);
+      // The playhead: the left end of the waveform is the song now, and
+      // each px to the right is that much further into it.
+      const first = joined.findIndex((j, i) => j && joined[i + 1]);
+      const origin = first < 0 ? 0 : centre(first) + half(first) + CLEAR;
+      const ahead = (x: number) => Math.max(0, x - origin) / ROLL;
       dpr = Math.min(3, window.devicePixelRatio || 1);
       const snap = (x: number) => Math.round(x * dpr) / dpr;
       const cols: Column[] = [];
@@ -127,14 +134,12 @@ export function useChainWave({
           const mid = x + BAR_W / 2;
           // Its place between the two links, for when the colour reaches it.
           const at = i + (mid - ca) / (cb - ca || 1);
-          cols.push({ x, d: Math.abs(mid - origin), side: mid < origin ? -1 : 1, at });
+          cols.push({ x, ms: ahead(mid), at });
         }
       }
       const out: Mark[] = [];
       ms.forEach((el, i) => {
-        if (el && joined[i]) {
-          out.push({ el, d: Math.abs(centre(i) - origin), side: i === you ? 0 : i < you ? -1 : 1 });
-        }
+        if (el && joined[i]) out.push({ el, ms: ahead(centre(i)) });
       });
       const w = rw.clientWidth;
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(HEIGHT * dpr)) {
@@ -144,8 +149,12 @@ export function useChainWave({
       layout = { w, cols, segs, marks: out };
     };
 
-    const level = (ms: number, side: Side | 0) =>
-      side === 0 ? (songLevel(ms, -1) + songLevel(ms, 1)) / 2 : songLevel(ms, side);
+    // Both channels, for a link: it swells with the song as a whole.
+    const level = (ms: number) => (songLevel(ms, -1) + songLevel(ms, 1)) / 2;
+    // A bar's half for one channel. Drawn a little louder than the level,
+    // the way a waveform view fills out a mastered track.
+    const reach = (v: number, g: number, burst: number) =>
+      Math.min(MID - 1, Math.max(1, Math.pow(v, 0.8) * (0.45 + 0.55 * g) * REACH * burst));
 
     const draw = (t: number, clock: number) => {
       const burst = 1 + BURST * Math.exp(-Math.max(0, t) / BURST_MS);
@@ -161,19 +170,18 @@ export function useChainWave({
       ctx.fillStyle = colour;
       for (const [a, b] of layout.segs) ctx.fillRect(a, MID - 1, b - a, 2);
       for (const c of layout.cols) {
-        // Each bar shows the sliver of song that has rolled out this far.
-        const slice = Math.floor((t - c.d / ROLL) / SLICE_MS);
-        const v = songLevel(slice * SLICE_MS, c.side);
-        // Drawn a little louder than the level, the way a waveform view
-        // fills out a mastered track.
-        const h = Math.min(
-          MID - 1,
-          Math.max(1, Math.pow(v, 0.8) * (0.45 + 0.55 * grain(slice, c.side)) * REACH * burst)
-        );
-        ctx.globalAlpha = 0.45 + 0.55 * v;
+        // Each bar shows the sliver of song at its place on the track. A
+        // sliver is a bar's width of scroll, so the track steps left one
+        // bar at a time and every sliver keeps its shape as it goes.
+        const slice = Math.floor((t + c.ms) / SLICE_MS);
+        const l = songLevel(slice * SLICE_MS, -1);
+        const r = songLevel(slice * SLICE_MS, 1);
+        const up = reach(l, grain(slice, -1), burst);
+        const down = reach(r, grain(slice, 1), burst);
+        ctx.globalAlpha = 0.45 + 0.55 * Math.max(l, r);
         ctx.fillStyle =
           fading !== null && fading < c.at * LIT_STEP_MS + LIT_SETTLE_MS ? old : colour;
-        ctx.fillRect(c.x, MID - h, BAR_W, h * 2);
+        ctx.fillRect(c.x, MID - up, BAR_W, up + down);
       }
       ctx.globalAlpha = 1;
     };
@@ -196,7 +204,7 @@ export function useChainWave({
       draw(t, clock);
       // Each link swells with the part of the song passing through it.
       for (const m of layout.marks) {
-        m.el.style.setProperty('--e', level(t - m.d / ROLL, m.side).toFixed(3));
+        m.el.style.setProperty('--e', level(t + m.ms).toFixed(3));
       }
       raf = requestAnimationFrame(frame);
     };
@@ -210,5 +218,5 @@ export function useChainWave({
       held.forEach((el) => el?.style.removeProperty('--e'));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, lit, still, you, joinedKey, joined.length]);
+  }, [on, lit, still, joinedKey, joined.length]);
 }
