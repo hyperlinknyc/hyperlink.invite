@@ -600,10 +600,13 @@ export default function Home() {
           await step(4, say('SECOND GUEST NAMED.', 'THE WHOLE CHAIN RUNS. HOTTER STILL.'));
           setChainBar((c) => c && { ...c, paid: true });
           await step(5, say('TICKET PAID.', 'THE SLAM, THEN THE SONG: 129 BPM.'));
-          setChainBar((c) => c && { ...c, picks: [...c.picks, null] });
-          await step(5, say('A TIER THAT CAME WITH AN EXTRA INVITE.', 'A NEW LINK FORMS ON THE END.'));
-          setChainBar((c) => c && { ...c, picks: [...c.picks.slice(0, -1), 'Sam'] });
-          await step(5, say('THE EXTRA NAMED.', 'THE SONG REACHES THEM TOO.'));
+          // The most a tier gives ($35: two more), so the fullest the bar gets.
+          setChainBar((c) => c && { ...c, picks: [...c.picks, null, null] });
+          await step(5, say('A TIER THAT CAME WITH TWO EXTRA INVITES.', 'TWO NEW LINKS FORM ON THE END.'));
+          setChainBar((c) => c && { ...c, picks: [...c.picks.slice(0, -2), 'Sam', null] });
+          await step(5, say('THE FIRST EXTRA NAMED.', 'THE SONG REACHES THEM TOO.'));
+          setChainBar((c) => c && { ...c, picks: [...c.picks.slice(0, -1), 'Lee'] });
+          await step(5, say('THE SECOND EXTRA NAMED.', 'THE WHOLE CHAIN, AT ITS LONGEST.'));
           setProgress({ step: 6, total: 6 });
           const sign = signOff(chain, !reducedMotion(), 1500, 'YOUR FULL NAME');
           const logo = sign.find((l) => l.logo);

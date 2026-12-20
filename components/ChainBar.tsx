@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { ChainBar } from './lines';
 import { chainBarLabel, countdown, reducedMotion } from '@/app/cards';
-import { chainEvent, chargeOf, heldBack, liveSpan, sparkPath, type ChainEvent } from './chainMotion';
+import { chainEvent, chargeOf, fitBar, heldBack, liveSpan, sparkPath, type ChainEvent } from './chainMotion';
 import { useChainWave } from './chainWave';
 import { SLAM_WIND_EASING, SLAM_WIND_MS, flash, jolt, onReveal, thud } from './slam';
 
@@ -123,6 +123,10 @@ type Node = {
 };
 
 function nodesOf(b: ChainBar): Node[] {
+  // YOUR PICK needs a link's share of a five-link bar. At six (a ticket that
+  // came with extra invitations) it was cut to YOUR P…, so an open
+  // invitation says TO PICK there: the length of INVITED, which fits.
+  const crowded = b.above.length + 1 + b.picks.length > 5;
   return [
     ...(b.more ? [{ key: 'more', name: '', sub: '', kind: 'more' as const, joined: true }] : []),
     ...b.above.map((a, i) => ({
@@ -136,7 +140,7 @@ function nodesOf(b: ChainBar): Node[] {
     ...b.picks.map((p, i) => ({
       key: `pick${i}`,
       name: p ? p.toUpperCase() : '?',
-      sub: p ? 'INVITED' : 'YOUR PICK',
+      sub: p ? 'INVITED' : crowded ? 'TO PICK' : 'YOUR PICK',
       kind: 'pick' as const,
       joined: !!p,
     })),
@@ -155,7 +159,11 @@ function nodesOf(b: ChainBar): Node[] {
  * every link from the top: the bar never gives it away. Everything that
  * moves is described in chainMotion.ts.
  */
-export function ChainBarView({ bar }: { bar: ChainBar }) {
+export function ChainBarView({ bar: given }: { bar: ChainBar }) {
+  // The row as drawn: at most MAX_LINKS links, so a guest with four
+  // invitations still reads every label. Memoised so the same bar stays the
+  // same object, which is how a new step is told from a re-render.
+  const bar = useMemo(() => fitBar(given), [given]);
   const secs = useSecondsLeft(bar.you === null ? bar.deadline : null);
   // What an event in flight keeps back until its spark lands.
   const [held, setHeld] = useState<Partial<ChainBar> | null>(null);
@@ -590,7 +598,8 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
       data-charge={charge}
       style={lit ? ({ '--chain': lit } as React.CSSProperties) : undefined}
       role="img"
-      aria-label={chainBarLabel(bar, secs)}
+      // The whole chain for a screen reader: nothing on it is short of room.
+      aria-label={chainBarLabel(given, secs)}
     >
       <div className="cb-meta" aria-hidden="true">
         <span>YOUR CHAIN</span>

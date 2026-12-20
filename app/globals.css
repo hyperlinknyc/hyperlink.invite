@@ -666,9 +666,13 @@ a {
   mix-blend-mode: screen;
 }
 
+/* A little air on each side, so two labels that only just fit can never
+   run into one another: one that is too long ends in … instead. */
 .cb-name,
 .cb-sub {
   max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

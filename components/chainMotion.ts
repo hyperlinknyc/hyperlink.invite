@@ -447,6 +447,27 @@ export function heldBack(ev: ChainEvent, next: Seen): Partial<Seen> | null {
   }
 }
 
+/**
+ * The most links the bar draws, the `···` aside. Six is what its labels are
+ * sized for: at seven (two above, the guest, and the four invitations a
+ * $35 ticket brings) each link had a little over five letters, so INVITED
+ * ran into the next one and YOUR PICK was cut to YOUR P….
+ */
+export const MAX_LINKS = 6;
+
+/**
+ * The bar as drawn. When the guest's own invitations need the room, the
+ * people furthest above fold into the `···`, nearest kept: the one who sent
+ * the invitation is never folded away. Everything that places a link
+ * (nodeIndex, sparkPath, liveSpan, the slam) reads this, not the bar given,
+ * so they all count the same row. Returns the bar itself when it fits.
+ */
+export function fitBar(b: ChainBar): ChainBar {
+  const room = Math.max(1, MAX_LINKS - 1 - b.picks.length);
+  if (b.above.length <= room) return b;
+  return { ...b, above: b.above.slice(-room), more: true };
+}
+
 /** Where a node sits in the drawn row: `more` dots first, then above, you, picks. */
 export function nodeIndex(
   b: Pick<ChainBar, 'more' | 'above'>,
