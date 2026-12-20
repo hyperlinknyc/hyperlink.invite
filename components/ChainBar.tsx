@@ -455,8 +455,8 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
    *
    * `reveal`: the colour reveal's slam, at once. Its wind-up has played
    * already, on the mark's clock (windUp), so everything starts drawn in; and
-   * the mark flashes, jolts and thuds on the same frame, so the bar does not
-   * do them twice.
+   * the mark sends out the rings, flashes, jolts and thuds on the same frame,
+   * so the bar does none of them.
    */
   function slam(
     b: ChainBar,
@@ -536,9 +536,11 @@ export function ChainBarView({ bar }: { bar: ChainBar }) {
       )
     );
 
-    // Two rings off their link, the second a moment behind the first.
+    // Two rings off their link, the second a moment behind the first. Not
+    // on the reveal: the mark's rings are the reveal's, and two sets at once
+    // read as clutter.
     const row = rowRef.current;
-    if (row) {
+    if (row && !reveal) {
       [0, 110].forEach((lag, n) => {
         const ring = document.createElement('span');
         ring.className = 'cb-shock';
