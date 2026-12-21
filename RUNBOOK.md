@@ -72,7 +72,7 @@ On a first visit, a bar just above the card shows the guest's chain:
   Anyone further up is `···`. The first name is the one their inviter typed
   when sending it, or the first word of the name on the list for a seed.
 - **Them:** until they accept, a clock over YOU counts down the time their
-  code really has left (72 hours from when it was sent; a seed never runs
+  code really has left (48 hours from when it was sent; a seed never runs
   out). Once they're in, their number shows instead.
 - **Their two picks:** `YOUR PICK` until they name someone, then the name.
 - **Spots:** nothing while plenty are left, then `n OF 200 SPOTS LEFT` once
@@ -89,7 +89,7 @@ The first card after the code draws the same chain with names
 
 When an invitation is declined, that code is dead but the slot is not — the
 inviter can mint **one** replacement, and they do it themselves on their own
-invite screen. An invitation nobody opens in time (72 hours from when it was
+invite screen. An invitation nobody opens in time (48 hours from when it was
 minted, `CODE_TTL_HOURS`) comes back the same way: its code expires and the
 slot is free again.
 
