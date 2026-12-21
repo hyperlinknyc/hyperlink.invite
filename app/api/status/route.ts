@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import {
   worldState,
   worldEpoch,
@@ -9,17 +9,22 @@ import { getSettings } from '@/lib/settings';
 import { priceOf, ticketMode, ticketsOn } from '@/lib/tickets';
 import { WORLD_DEMO } from '@/lib/defaults';
 import { guestMailConfigured } from '@/lib/guestmail';
+import { tellExpired } from '@/lib/expiry';
 import { releaseStaleHolds } from '@/lib/tiers';
 import { sweepAddressDrop } from '@/lib/walletUpdates';
 
 export const dynamic = 'force-dynamic';
 
 // Boot payload for the terminal: live-world occupancy plus the event copy.
-export async function GET() {
+export async function GET(req: Request) {
   // Swept here rather than on a schedule: this is the one request every
   // visitor makes, so the deadlines stay honest without a cron to forget
   // about. Both are no-ops when nothing is stale.
-  await Promise.all([expireStaleCodes(), flagUnpaidNodes(), releaseStaleHolds()]);
+  const [expired] = await Promise.all([
+    expireStaleCodes(),
+    flagUnpaidNodes(),
+    releaseStaleHolds(),
+  ]);
 
   const [state, settings, epoch] = await Promise.all([
     worldState(),
@@ -29,6 +34,19 @@ export async function GET() {
   // The address drop's Wallet alert goes out from the first request after
   // ADDR DROP, after the response (lib/walletUpdates.ts).
   sweepAddressDrop(settings);
+  // An invitation that ran out came back to its inviter, as a decline does:
+  // tell them (lib/expiry.ts), after the response so the visitor whose
+  // request ran the sweep waits on nobody. Not once the room has sealed:
+  // there is nothing left to send it to.
+  if (expired.length && !state.full) {
+    const origin = new URL(req.url).origin;
+    const run = () => tellExpired(expired, origin).catch(() => {});
+    try {
+      after(run);
+    } catch {
+      void run();
+    }
+  }
   return NextResponse.json({
     // Changes when the live world is purged, so browsers can drop sessions
     // that belonged to the old one.

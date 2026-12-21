@@ -259,11 +259,11 @@ test('the address drop alert goes out once, from the first visit after ADDR DROP
   // The drop passes. The next visit to the site sends the alert, once.
   await updateSettings({ addressAt: '2020-01-01T18:00' });
   pushes.length = 0;
-  await statusGet();
+  await statusGet(new Request('https://x.test/api/status'));
   await settled();
   assert.deepEqual(pushes.map((p) => p.token).sort(), ['tok-demo', 'tok-live']);
   pushes.length = 0;
-  await statusGet();
+  await statusGet(new Request('https://x.test/api/status'));
   await settled();
   assert.equal(await checkAddressDrop(), false);
   assert.equal(pushes.length, 0);

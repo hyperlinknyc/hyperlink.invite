@@ -217,6 +217,9 @@ export type Invite = {
   /** A code in this slot was declined at some point: the invitation came
    *  back to the inviter, whether or not it has been replaced since. */
   returned: boolean;
+  /** The decline shown is the expiry sweep's: nobody opened it in time,
+   *  rather than someone saying no. */
+  expired: boolean;
 };
 
 // ── the issuance gate ────────────────────────────────────────────────
@@ -621,7 +624,7 @@ export async function backView(token: string): Promise<BackView | null> {
  */
 export async function inviteSlots(parentCode: string): Promise<Invite[]> {
   const rows = await q(
-    `SELECT c.slot, c.code, c.status, c.invited_name
+    `SELECT c.slot, c.code, c.status, c.invited_name, c.declined_reason
      FROM codes c
      JOIN codes p ON p.id = c.issuer_id
      WHERE p.code = $1 AND p.status = 'accepted' AND c.slot IS NOT NULL
@@ -651,6 +654,7 @@ export async function inviteSlots(parentCode: string): Promise<Invite[]> {
       invitedName: (shown.invited_name as string) ?? null,
       reissuable: !live && group.some((r) => r.status === 'declined'),
       returned: group.some((r) => r.status === 'declined'),
+      expired: shown.status === 'declined' && shown.declined_reason === 'expired',
     });
   }
   return out;
@@ -786,6 +790,8 @@ export type FreeSlot = {
   /** Who turned it down, if the inviter had named them. */
   declinedBy: string | null;
   declinedAt: string | null;
+  /** Nobody turned it down: it ran out unopened (expireStaleCodes). */
+  expired: boolean;
 };
 
 /**
@@ -795,7 +801,7 @@ export type FreeSlot = {
 export async function freeSlots(world: World = WORLD_LIVE): Promise<FreeSlot[]> {
   const rows = await q(
     `SELECT p.code AS inviter_code, p.guest_name, p.chain_color, p.position,
-            d.slot, d.invited_name, d.decided_at::text
+            d.slot, d.invited_name, d.decided_at::text, d.declined_reason
      FROM codes d
      JOIN codes p ON p.id = d.issuer_id
      WHERE d.world = $1 AND d.status = 'declined' AND p.status = 'accepted'
@@ -815,6 +821,7 @@ export async function freeSlots(world: World = WORLD_LIVE): Promise<FreeSlot[]> 
     slot: Number(r.slot),
     declinedBy: (r.invited_name as string) ?? null,
     declinedAt: (r.decided_at as string) ?? null,
+    expired: r.declined_reason === 'expired',
   }));
 }
 
@@ -1435,21 +1442,100 @@ export async function markTicketPaid(
  * Only ever touches unused codes, so nobody who accepted is affected, and a
  * seed is left alone: a seed with no issuer has no slot to free and killing it
  * would strand a chain Ryan minted deliberately.
+ *
+ * Returns each invitation it retired and who it went back to, so the caller
+ * can tell them the way a decline does (see expiryNotices). Conditional on
+ * the code still being unused, so two sweeps at once each get a row at most
+ * once and nobody is told twice.
  */
 export async function expireStaleCodes(
   world: World = WORLD_LIVE
-): Promise<number> {
+): Promise<ExpiredInvite[]> {
   const rows = await q(
-    `UPDATE codes
-        SET status = 'declined', decided_at = now(), declined_reason = 'expired'
-      WHERE world = $1
-        AND status = 'unused'
-        AND issuer_id IS NOT NULL
-        AND COALESCE(code_expires_at, created_at + ($2 || ' hours')::interval) < now()
-      RETURNING id`,
+    `WITH expired AS (
+       UPDATE codes
+          SET status = 'declined', decided_at = now(), declined_reason = 'expired'
+        WHERE world = $1
+          AND status = 'unused'
+          AND issuer_id IS NOT NULL
+          AND COALESCE(code_expires_at, created_at + ($2 || ' hours')::interval) < now()
+        RETURNING issuer_id, slot, invited_name
+     )
+     SELECT e.slot, e.invited_name,
+            p.code AS inviter_code, p.guest_name AS inviter_name,
+            p.chain_color AS inviter_chain, p.email AS inviter_email,
+            p.url_token AS inviter_token, p.status AS inviter_status
+     FROM expired e
+     JOIN codes p ON p.id = e.issuer_id`,
     [world, String(CODE_TTL_HOURS)]
   );
-  return rows.length;
+  return rows.map((r) => ({
+    slot: Number(r.slot),
+    invitedName: (r.invited_name as string) ?? null,
+    inviterCode: String(r.inviter_code),
+    inviterName: (r.inviter_name as string) ?? '(unnamed)',
+    chainColor: (r.inviter_chain as string) ?? null,
+    inviterSeated: r.inviter_status === 'accepted',
+    email: (r.inviter_email as string) || null,
+    urlToken: (r.inviter_token as string) || null,
+  }));
+}
+
+/** One invitation the expiry sweep retired, and who it went back to. */
+export type ExpiredInvite = {
+  slot: number;
+  /** First name the inviter addressed it to, if they named anyone. */
+  invitedName: string | null;
+  inviterCode: string;
+  inviterName: string;
+  chainColor: string | null;
+  /** The inviter still holds their seat. A removed guest has nothing to
+   *  resend, so nobody is told about their invitations. */
+  inviterSeated: boolean;
+  /** Where to tell them, and their own way back in (/n/<token>). */
+  email: string | null;
+  urlToken: string | null;
+};
+
+/** What expiring invitations means for one inviter: one note, however many
+ *  of their invitations ran out in the same sweep. */
+export type ExpiryNotice = {
+  inviterCode: string;
+  inviterName: string;
+  chainColor: string | null;
+  email: string | null;
+  urlToken: string | null;
+  slots: number[];
+  /** Who each was addressed to, in slot order; null where nobody was named. */
+  invitedNames: (string | null)[];
+};
+
+/**
+ * The sweep's rows, one per inviter who should hear about them. Both of a
+ * guest's invitations are minted at the same moment, so when neither is
+ * opened they run out in the same sweep: that is one mail, not two.
+ */
+export function expiryNotices(expired: ExpiredInvite[]): ExpiryNotice[] {
+  const by = new Map<string, ExpiryNotice>();
+  for (const e of [...expired].sort((a, b) => a.slot - b.slot)) {
+    if (!e.inviterSeated) continue;
+    let n = by.get(e.inviterCode);
+    if (!n) {
+      n = {
+        inviterCode: e.inviterCode,
+        inviterName: e.inviterName,
+        chainColor: e.chainColor,
+        email: e.email,
+        urlToken: e.urlToken,
+        slots: [],
+        invitedNames: [],
+      };
+      by.set(e.inviterCode, n);
+    }
+    n.slots.push(e.slot);
+    n.invitedNames.push(e.invitedName);
+  }
+  return [...by.values()];
 }
 
 /**

@@ -134,6 +134,8 @@ type State = {
     slot: number;
     declinedBy: string | null;
     declinedAt: string | null;
+    /** Nobody said no: it ran out unopened. */
+    expired?: boolean;
   }[];
 };
 
@@ -615,8 +617,13 @@ export default function Admin() {
   function nudgeText(f: State['freeSlots'][number]): string {
     const first = f.inviterName.split(/\s+/)[0];
     const who = f.declinedBy ? f.declinedBy : 'someone you invited';
+    const what = f.expired
+      ? f.declinedBy
+        ? `${who} never opened their invite in time`
+        : `one of your invites went unopened`
+      : `${who} passed on their invite`;
     return (
-      `hey ${first} — ${who} passed on their invite, ` +
+      `hey ${first} — ${what}, ` +
       `so you've got a spot free. open your invite link again and ` +
       `you can send it to someone else.`
     );
@@ -1700,9 +1707,13 @@ export default function Admin() {
                     <div className="line">
                       {'    '}
                       <span className="dim">
-                        {f.declinedBy
-                          ? `${f.declinedBy.toUpperCase()} PASSED  `
-                          : 'DECLINED  '}
+                        {f.expired
+                          ? f.declinedBy
+                            ? `${f.declinedBy.toUpperCase()} NEVER OPENED IT  `
+                            : 'EXPIRED  '
+                          : f.declinedBy
+                            ? `${f.declinedBy.toUpperCase()} PASSED  `
+                            : 'DECLINED  '}
                       </span>
                       <span className="act" onClick={() => copyNudge(f)}>
                         [COPY DM]

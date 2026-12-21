@@ -125,7 +125,7 @@ test('SHOW LEFT starts at 25, is edited in admin, and refuses nonsense', async (
 test('the boot payload carries the threshold, and the real capacity is untouched', async () => {
   await reset(200);
   assert.ok((await updateSettings({ spotsShownAt: 25 })).ok);
-  const body = await (await statusRoute()).json();
+  const body = await (await statusRoute(new Request('https://x.test/api/status'))).json();
   assert.equal(body.settings.spotsShownAt, 25);
   // The setting is display only: the accept gate still reads the real cap.
   const state = await worldState();
