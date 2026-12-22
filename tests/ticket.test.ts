@@ -276,6 +276,8 @@ test('the Google save link is a JWT signed by the service account, carrying even
     assert.match(obj.id, new RegExp(`^3388000000012345678\\.${GUEST.token}_[0-9a-f]{8}$`));
     // New York's clock, with its offset: Google shows the clock part as written.
     assert.deepEqual(cls.dateTime, { start: '2027-03-06T22:00:00-05:00', end: '2027-03-07T04:00:00-05:00' });
+    // The logo is the site's mark at rest, off-white, the same for every guest.
+    assert.match(cls.logo.sourceUri.uri, /\/api\/pass\/mark\?size=660&tone=plain$/);
     assert.equal(obj.ticketHolderName, 'RYAN PARK');
     assert.equal(obj.hexBackgroundColor, '#bb9af4', 'the pass is the wristband colour');
     assert.deepEqual(obj.barcode, { type: 'QR_CODE', value: LINK, alternateText: 'NODE #012' });
@@ -315,6 +317,21 @@ test('Google keeps the first save under an id, so a change to the pass makes new
   const recoloured = ids({ ...GUEST, chain: { ...GUEST.chain!, hex: '#ff0000' } }, EVENT);
   assert.equal(recoloured.cls, first.cls);
   assert.notEqual(recoloured.obj, first.obj);
+});
+
+test('the logo Google fetches: the site\u2019s off-white mark, or a palette colour, and nothing else', async () => {
+  (globalThis as any).React = (await import('react')).default;
+  const { GET: markRoute } = await import('../app/api/pass/mark/route');
+  const get = async (qs: string) => {
+    const r = await markRoute(new Request(`https://x/api/pass/mark?${qs}`));
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    return createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex');
+  };
+  const plain = await get('size=64&tone=plain');
+  const green = await get('size=64');
+  assert.notEqual(plain, green, 'the plain mark is not the old green one');
+  // A colour that isn't in the palette falls back to the brand green.
+  assert.equal(await get('size=64&color=%23123456'), green);
 });
 
 test('New York clock times carry New York\u2019s offset for that date', () => {
