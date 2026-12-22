@@ -32,6 +32,7 @@ import {
   inviteeConfirmLines,
   nameConfirmLines,
   alreadySentLines,
+  copiedLines,
   RECOVER_PROMPT,
   accessPrompt,
   welcomeBackElsewhere,
@@ -1803,32 +1804,28 @@ export default function Home() {
       await advance([L(`INVITE ${slot} SENT.`, 'dim'), BLANK]);
     } else {
       // No share sheet (desktop, some in-app browsers) — fall back to copy.
-      await copyAndAdvance(slot);
+      await copyAndHold(slot);
     }
   }
 
   /**
-   * Copy one invitation and move on. If the clipboard refuses, the text is
-   * printed for them to send by hand — and the card then waits for a tap
-   * instead of moving on, or the text they need would be cleared away.
+   * Copy one invitation, or print it if the clipboard refuses, and stay on it.
+   * Nothing is marked sent until they tap [I SENT IT]: a copy that is never
+   * pasted must not read as an invitation out.
    */
-  async function copyAndAdvance(slot: number) {
+  async function copyAndHold(slot: number) {
     const sess = sessionRef.current;
     const inv = sess?.invites.find((i) => i.slot === slot);
-    if (!sess || !inv) return;
-    const copied = await copyInvitation(slot);
-    if (!copied) return;
-    inv.shared = true;
-    sess.inviteSent = true;
-    saveSession();
-    if (copied.ok) {
-      await advance([...copied.lines, BLANK]);
-      return;
+    const text = messagesRef.current.get(slot);
+    if (!sess || !inv || !text) return;
+    let byHand: string | undefined;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      byHand = text;
     }
-    truncate(baseRef.current);
-    print(copied.lines);
-    await waitTap();
-    await advance();
+    setPhase('end');
+    await showCard(copiedLines(inv, held(sess), byHand), { flash: false, instant: !!byHand });
   }
 
   /**
@@ -2196,7 +2193,7 @@ export default function Home() {
     }
     if (verb === 'copy') {
       inputRef.current?.focus({ preventScroll: true });
-      await copyAndAdvance(slot);
+      await copyAndHold(slot);
       return;
     }
     if (verb === 'reissue') {
@@ -2204,7 +2201,7 @@ export default function Home() {
       return;
     }
     if (verb === 'sent') {
-      // As SEND and COPY do: the next invitation's prompt needs the keyboard.
+      // As SEND does: the next invitation's prompt needs the keyboard.
       inputRef.current?.focus({ preventScroll: true });
       const sess = sessionRef.current;
       const inv = sess?.invites.find((i) => i.slot === slot);
@@ -2212,7 +2209,7 @@ export default function Home() {
       inv.shared = true;
       sess.inviteSent = true;
       saveSession();
-      await advance();
+      await advance([L(`INVITE ${slot} SENT.`, 'dim'), BLANK]);
     }
   }
 
@@ -2477,26 +2474,6 @@ export default function Home() {
       await showCard(ticketCardLines(ticket.view, { name: ticket.name, chain: ticket.chain }, 'alone'));
     }
     setPhase('end');
-  }
-
-  /** Clipboard, with the raw text to send by hand if that is refused. */
-  async function copyInvitation(
-    slot: number
-  ): Promise<{ ok: boolean; lines: Line[] } | null> {
-    const text = messagesRef.current.get(slot);
-    if (!text) return null;
-    try {
-      await navigator.clipboard.writeText(text);
-      return { ok: true, lines: [L('COPIED — PASTE IT INTO A MESSAGE TO THEM', 'dim')] };
-    } catch {
-      return {
-        ok: false,
-        lines: [
-          L('CLIPBOARD REFUSED — SEND THIS BY HAND:', 'warn'),
-          ...text.split('\n').map((line) => L(line, 'dim')),
-        ],
-      };
-    }
   }
 
   actRef.current = (act) => void onAct(act);

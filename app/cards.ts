@@ -1236,6 +1236,34 @@ export function alreadySentLines(slot: number): Line[] {
   ];
 }
 
+/**
+ * After [COPY IT]. A copy is not a send: the card holds until they say it
+ * went. `byHand` is the message itself, for when the clipboard refused.
+ */
+export function copiedLines(inv: Invite, total: number, byHand?: string): Line[] {
+  const who = inv.invitedName ? inv.invitedName.toUpperCase() : 'THEM';
+  return [
+    L(`INVITE ${inv.slot} OF ${total}`),
+    ...(byHand
+      ? [
+          L('CLIPBOARD REFUSED — SEND THIS BY HAND:', 'warn'),
+          ...byHand.split('\n').map((t) => L(t, 'dim')),
+        ]
+      : [L(`COPIED. PASTE IT TO ${who},`), L('THEN COME BACK.')]),
+    BLANK,
+    { spans: [{ t: '>> I SENT IT <<', act: `sent:${inv.slot}`, cls: 'cta' }] },
+    BLANK,
+    {
+      spans: [
+        { t: '[COPY AGAIN]', act: `copy:${inv.slot}`, cls: 'btn2' },
+        { t: '  OR ', cls: 'dim' },
+        { t: '[SHARE]', act: `share:${inv.slot}`, cls: 'btn2' },
+      ],
+    },
+    BLANK,
+  ];
+}
+
 /** An invitation past the allowance: one a paid ticket tier came with. */
 export const isExtraInvite = (inv: { slot: number }) => inv.slot > INVITES_PER_GUEST;
 
