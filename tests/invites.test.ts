@@ -597,7 +597,7 @@ test('an invitation nobody passed on expires and frees its slot', async () => {
   const { code, invites } = await guest();
   await ageCode(invites[0].code, CODE_TTL_HOURS + 1);
 
-  assert.equal(await expireStaleCodes(), 1);
+  assert.equal((await expireStaleCodes()).length, 1);
   assert.equal(await statusOf(invites[0].code), 'declined');
 
   const rows = await q(`SELECT declined_reason FROM codes WHERE code = $1`, [
@@ -614,7 +614,7 @@ test('a seed is never expired, however old', async () => {
   await reset(40);
   const seedCode = await seed();
   await ageCode(seedCode, CODE_TTL_HOURS * 10);
-  assert.equal(await expireStaleCodes(), 0);
+  assert.equal((await expireStaleCodes()).length, 0);
   assert.equal(await statusOf(seedCode), 'unused');
 });
 

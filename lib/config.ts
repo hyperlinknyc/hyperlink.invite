@@ -38,7 +38,7 @@ export const MAX_BONUS_INVITES = 2;
 // mint time, so changing these numbers moves every live deadline at once
 // instead of only the codes minted afterwards. The per-code columns in
 // lib/db.ts override these when set, which is how admin grants an extension.
-export const CODE_TTL_HOURS = 72;
+export const CODE_TTL_HOURS = 48;
 export const NODE_TTL_HOURS = 72;
 
 // How long picking a limited ticket tier holds a place in it before paying.

@@ -68,6 +68,8 @@ export type Invite = {
   /** A guest declined a code in this slot at some point: it came back to
    *  the inviter, and may since hold its replacement. */
   returned?: boolean;
+  /** The decline shown is the expiry sweep's: nobody opened it in time. */
+  expired?: boolean;
 };
 
 export type Session = {
@@ -1150,6 +1152,9 @@ export function inviteStatusLine(inv: Invite): Line {
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
   if (inv.status === 'accepted') {
     return L(`${tag} // ${who ? `${who} IS IN` : 'CLAIMED'}`);
+  }
+  if (inv.status === 'declined' && inv.expired) {
+    return L(`${tag} // ${who ? `${who} NEVER OPENED IT` : 'EXPIRED'}`, 'warn');
   }
   if (inv.status === 'declined') {
     return L(`${tag} // ${who ? `${who} PASSED` : 'DECLINED'}`, 'warn');

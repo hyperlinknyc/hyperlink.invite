@@ -72,7 +72,7 @@ On a first visit, a bar just above the card shows the guest's chain:
   Anyone further up is `···`. The first name is the one their inviter typed
   when sending it, or the first word of the name on the list for a seed.
 - **Them:** until they accept, a clock over YOU counts down the time their
-  code really has left (72 hours from when it was sent; a seed never runs
+  code really has left (48 hours from when it was sent; a seed never runs
   out). Once they're in, their number shows instead.
 - **Their two picks:** `YOUR PICK` until they name someone, then the name.
 - **Spots:** nothing while plenty are left, then `n OF 200 SPOTS LEFT` once
@@ -85,21 +85,31 @@ The first card after the code draws the same chain with names
 (`··· ─ RYAN ─ KERA ─ [ YOU ]`), and the invitation says who sent it:
 `KERA SAVED YOU A SPOT.`
 
-## Free slots (someone passed)
+## Free slots (someone passed, or an invite ran out)
 
 When an invitation is declined, that code is dead but the slot is not — the
 inviter can mint **one** replacement, and they do it themselves on their own
-invite screen. They will not know to unless you tell them.
+invite screen. An invitation nobody opens in time (48 hours from when it was
+minted, `CODE_TTL_HOURS`) comes back the same way: its code expires and the
+slot is free again.
+
+Either way the inviter is mailed their own link, which opens straight to
+sending it again with no code, when guest mail is set up (`GUEST_MAIL_FROM`,
+see README) and they left an address. Both invitations running out together
+is one mail. Without that, they will not know unless you tell them.
 
 - `/admin` → **FREE SLOTS** lists everyone owed a replacement, with their
-  chain colour and who turned them down. `[COPY DM]` writes the message.
+  chain colour and who turned them down (`JO PASSED`) or never opened it
+  (`JO NEVER OPENED IT`, or `EXPIRED` when nobody was named).
+  `[COPY DM]` writes the message.
 - Email or text it to them: every guest's email is in `[EXPORT CSV]`. The
   site no longer asks for Instagram handles, so DM it only to someone whose
   account you know (guests from before the change may still have a handle on
   the door list).
 - They reopen their invite link, tap `[GET A NEW CODE]`, and name someone new.
 - If `NTFY_TOPIC` or `RESEND_API_KEY` is set (see README), you get pushed a
-  note the moment it happens instead of having to check.
+  note the moment it happens instead of having to check. For invites that
+  ran out, the note lists each inviter as `mailed` or `not mailed, DM them`.
 
 ## Capacity
 

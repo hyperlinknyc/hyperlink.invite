@@ -136,6 +136,62 @@ export function sendInviteBack(
   return send({ to, ...inviteBackMail(opts) });
 }
 
+/**
+ * Invitations they sent ran out unopened, so they came back the way a
+ * decline does (expireStaleCodes in lib/invites.ts). Nobody said no, so it
+ * never says anyone can't make it, and it says "in time" rather than a
+ * number of hours: an extension from admin moves a code's own deadline.
+ *
+ * One mail for every invitation of theirs that ran out in the same sweep.
+ * The link opens /back, which takes one returned invitation at a time.
+ */
+export function inviteExpiredMail(opts: {
+  /** Who each was addressed to; null where nobody was named. */
+  invitedNames: (string | null)[];
+  nodeUrl: string;
+}): { subject: string; text: string } {
+  const n = Math.max(1, opts.invitedNames.length);
+  const named = opts.invitedNames
+    .map((w) => w?.trim().toUpperCase() || null)
+    .filter((w): w is string => !!w);
+  const head =
+    n === 1
+      ? named.length
+        ? [`${named[0]} DIDN'T OPEN IT IN TIME,`, "SO IT'S YOURS AGAIN —", 'NAME SOMEONE NEW AND SEND IT.']
+        : ['NOBODY OPENED IT IN TIME,', "SO IT'S YOURS AGAIN —", 'NAME SOMEONE NEW AND SEND IT.']
+      : named.length === n
+        ? [
+            `${named.slice(0, -1).join(', ')} AND ${named[n - 1]}`,
+            "DIDN'T OPEN THEIRS IN TIME,",
+            "SO THEY'RE YOURS AGAIN —",
+            'NAME SOMEONE NEW FOR EACH.',
+          ]
+        : [
+            `${n} OF YOUR INVITES WENT UNOPENED,`,
+            "SO THEY'RE YOURS AGAIN —",
+            'NAME SOMEONE NEW FOR EACH.',
+          ];
+  return {
+    subject: n === 1 ? 'HYPERLINK — YOUR INVITE CAME BACK' : 'HYPERLINK — YOUR INVITES CAME BACK',
+    text: [
+      n === 1 ? 'YOUR INVITE CAME BACK.' : 'YOUR INVITES CAME BACK.',
+      '',
+      ...head,
+      '',
+      ...(n === 1 ? [] : ['OPEN THE LINK ONCE FOR EACH ONE.', '']),
+      'THIS LINK OPENS YOUR NODE. NO CODE NEEDED:',
+      opts.nodeUrl,
+    ].join('\n'),
+  };
+}
+
+export function sendInviteExpired(
+  to: string,
+  opts: Parameters<typeof inviteExpiredMail>[0]
+): Promise<boolean> {
+  return send({ to, ...inviteExpiredMail(opts) });
+}
+
 /** The nudge for a seat that accepted and never paid. The only channel that
  *  reaches someone who has not paid — Instagram cannot, since the follow is a
  *  request waiting on approval. */

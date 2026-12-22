@@ -12,7 +12,9 @@ Capacity is enforced atomically in Postgres.
   on, shown together on one board with a share button each. Seeds included.
 - Each invitation lives in a numbered **slot** (1 or 2) and has its own
   status. A decline burns that code and frees its slot; the inviter can mint
-  **one** replacement into that slot and no more. A unique index on
+  **one** replacement into that slot and no more. An invitation nobody opens
+  within `CODE_TTL_HOURS` expires and frees its slot the same way, and the
+  inviter is mailed their link back to it (`lib/expiry.ts`). A unique index on
   `(issuer_id, slot)` over live rows is what guarantees nobody ever holds
   more live invitations than they have slots.
 - A ticket tier can come with **extra invitations** (slots 3 and up), minted
@@ -122,8 +124,9 @@ in the database — `lib/defaults.ts` only seeds them on first run.
 
 ### Optional: getting told when someone declines
 
-A decline frees a slot the inviter does not know about. Set either of these
-and the server pushes you a note (never the guest — see `lib/notify.ts`):
+A decline, or an invitation that runs out unopened, frees a slot the inviter
+may not know about. Set either of these and the server pushes you a note
+(never the guest — see `lib/notify.ts`):
 
 | Var | Meaning |
 |---|---|
