@@ -59,7 +59,7 @@ export async function generateMetadata(): Promise<Metadata> {
   }
   const place = placeName(hood);
   const title = 'HYPERLINK — you’re invited';
-  const description = `An invite-only party in ${place}. Someone used their one invitation on you. Tap to open it.`;
+  const description = `An invite-only party in ${place}. Someone saved you a spot. Tap to open it.`;
 
   return {
     metadataBase: new URL(SITE),
