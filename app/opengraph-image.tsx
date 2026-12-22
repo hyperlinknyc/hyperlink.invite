@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { DEFAULTS } from '@/lib/defaults';
+import { SiteMark } from '@/lib/passArt';
 import { getSettings } from '@/lib/settings';
 
 /**
@@ -29,7 +30,6 @@ export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
 export default async function Image() {
-  const green = '#3ee63e';
   const text = '#e6e6e3';
   const dim = '#82827e';
 
@@ -71,17 +71,11 @@ export default async function Image() {
           position: 'relative',
         }}
       >
-        {/* The chain mark, using the exact paths from components/Logo.tsx.
-            Built from two plain rounded rects it came out looking like a pair
-            of spectacles — the links have to be OPEN toward the middle and
-            bridged, which is what these paths do. */}
-        <svg width={318} height={191} viewBox="0 0 200 120" fill="none" style={{ marginBottom: 26 }}>
-          <g stroke={green} strokeWidth={14} strokeLinecap="butt" strokeLinejoin="round">
-            <path d="M86 25 H58 A25 25 0 0 0 33 50 V70 A25 25 0 0 0 58 95 H86" />
-            <path d="M114 25 H142 A25 25 0 0 1 167 50 V70 A25 25 0 0 1 142 95 H114" />
-            <path d="M79 60 H121" />
-          </g>
-        </svg>
+        {/* The mark as the site shows it at rest: off-white, with its
+            scanlines and low glow. Shared with the Google pass logo. */}
+        <div style={{ display: 'flex', marginBottom: 26 }}>
+          <SiteMark width={318} />
+        </div>
 
         <div
           style={{
