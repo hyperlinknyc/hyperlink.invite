@@ -84,6 +84,8 @@ export type Paid = {
   tier?: PaidTier;
   /** The disposable camera, in cents, when one was bought with the ticket. */
   camera?: number | null;
+  /** The card processing fee paid on top, in cents; null for none. */
+  cardFee?: number | null;
 };
 
 type Props = {
@@ -501,7 +503,7 @@ function SingleDesk({ code, email, onPaid, onMessage }: Props) {
           fee: cardFee,
           total: amount,
         })}
-        onPaid={() => onPaid({ camera: camera ? cameraPrice : null })}
+        onPaid={() => onPaid({ camera: camera ? cameraPrice : null, cardFee: cardFee || null })}
         onMessage={onMessage}
       />
     </Elements>
@@ -785,6 +787,7 @@ function TieredDesk({ code, email, onPaid, onMessage }: Props) {
               onPaid({
                 tier: { name: t.name, price: chosen.ticketAmount },
                 camera: camera ? chosen.cameraPrice : null,
+                cardFee: chosen.cardFee || null,
               })
             }
             onMessage={onMessage}

@@ -160,7 +160,7 @@ test('ticking the camera moves the same intent to ticket + camera, and back', as
   assert.equal(on.ticketAmount, 2000);
   const live = [...intents.values()].find((i) => i.client_secret === on.clientSecret)!;
   assert.equal(live.metadata[CAMERA_META], '1500');
-  assert.equal(live.description, 'HYPERLINK — TICKET + DISPOSABLE CAMERA');
+  assert.equal(live.description, 'HYPERLINK — TICKET $20 + DISPOSABLE CAMERA $15');
 
   const off = await call(intentRoute, { code: g.code, camera: false });
   assert.equal(off.clientSecret, first.clientSecret);
@@ -202,7 +202,7 @@ test('on a sliding scale the camera rides on top of the tier, and survives a cha
   const a = await call(intentRoute, { code: g.code, tierId: by.SUPPORTER.id, camera: true });
   assert.equal(a.amount, 5000);
   assert.equal(a.ticketAmount, 3500);
-  assert.equal(intents.get(`pi_fake_${made}`)!.description, 'HYPERLINK — SUPPORTER + DISPOSABLE CAMERA');
+  assert.equal(intents.get(`pi_fake_${made}`)!.description, 'HYPERLINK — SUPPORTER $35 + DISPOSABLE CAMERA $15');
 
   const b = await call(intentRoute, { code: g.code, tierId: by.STANDARD.id, camera: true });
   assert.equal(b.clientSecret, a.clientSecret);

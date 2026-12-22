@@ -417,7 +417,9 @@ they tick it. Just above PAY, a **YOUR ORDER** summary lists the ticket (and
 its tier), the camera if ticked, the total and where the receipt goes, and the
 PAY button shows that same total. They pay once: the camera goes on
 the same Stripe charge as the ticket, and the receipt reads
-`HYPERLINK — <TIER> + DISPOSABLE CAMERA`.
+`HYPERLINK — <TIER> $20 + DISPOSABLE CAMERA $15` (and `+ CARD PROCESSING FEE $1.36`
+when guests pay it). The venue's dashboard shows the same line on each payment,
+so it can see which sales carried a camera.
 
 - **`0` takes it off sale.** Do that the moment you run out of cameras: there
   is no stock limit, so the site keeps selling until you stop it.

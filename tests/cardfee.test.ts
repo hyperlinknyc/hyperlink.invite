@@ -20,6 +20,7 @@ import { WORLD_LIVE } from '../lib/defaults';
 import { getSettings, updateSettings } from '../lib/settings';
 import { allCodes } from '../lib/invites';
 import { CAMERA_META, CARD_FEE_META, splitCharge } from '../lib/tickets';
+import { paidLines } from '../app/cards';
 import {
   STRIPE_FIXED_CENTS,
   STRIPE_PCT,
@@ -45,6 +46,7 @@ type FakeIntent = {
   amount: number;
   application_fee_amount?: number | null;
   metadata: Record<string, string>;
+  description?: string;
 };
 const intents = new Map<string, FakeIntent>();
 const accounts = new Map<string, string | null>();
@@ -53,7 +55,12 @@ const copy = (i: FakeIntent) => ({ ...i, metadata: { ...i.metadata } });
 
 Object.assign(stripe().paymentIntents, {
   async create(
-    p: { amount: number; application_fee_amount?: number; metadata: Record<string, string> },
+    p: {
+      amount: number;
+      application_fee_amount?: number;
+      metadata: Record<string, string>;
+      description?: string;
+    },
     opts?: { stripeAccount?: string }
   ) {
     const id = `pi_fee_${++made}`;
@@ -64,6 +71,7 @@ Object.assign(stripe().paymentIntents, {
       amount: p.amount,
       application_fee_amount: p.application_fee_amount ?? null,
       metadata: { ...p.metadata },
+      description: p.description,
     };
     intents.set(id, i);
     accounts.set(id, opts?.stripeAccount ?? null);
@@ -76,13 +84,19 @@ Object.assign(stripe().paymentIntents, {
   },
   async update(
     id: string,
-    p: { amount?: number; application_fee_amount?: number; metadata?: Record<string, string> }
+    p: {
+      amount?: number;
+      application_fee_amount?: number;
+      metadata?: Record<string, string>;
+      description?: string;
+    }
   ) {
     const i = intents.get(id);
     if (!i) throw new Error('no such intent');
     if (p.amount !== undefined) i.amount = p.amount;
     if (p.application_fee_amount !== undefined) i.application_fee_amount = p.application_fee_amount;
     if (p.metadata) i.metadata = { ...i.metadata, ...p.metadata };
+    if (p.description !== undefined) i.description = p.description;
     return copy(i);
   },
   async cancel(id: string) {
@@ -251,6 +265,11 @@ test('the checkout charges the fee on top, and moves it with the camera', async 
   assert.equal(on.clientSecret, first.clientSecret, 'the same intent, changed in place');
   assert.equal(on.amount, 3500 + cardFeeFor(3500), 'the fee is on the whole order');
   assert.equal(intents.get(live.id)!.metadata[CARD_FEE_META], String(cardFeeFor(3500)));
+  // The receipt and the venue's dashboard itemize it, so the total explains itself.
+  assert.equal(
+    intents.get(live.id)!.description,
+    'HYPERLINK — TICKET $20 + DISPOSABLE CAMERA $15 + CARD PROCESSING FEE $1.36'
+  );
 
   // Admin turns it off: the next visit takes it off the same intent.
   assert.ok((await updateSettings({ passCardFee: false })).ok);
@@ -286,4 +305,12 @@ test('through the venue, the fee on the intent is the split of the whole ticket 
   assert.equal(intent.amount, 3500 + cardFeeFor(3500));
   assert.equal(intent.application_fee_amount, 1600 + 1500);
   await q(`UPDATE settings SET venue_account_live = '', venue_ready_live = false WHERE id = 1`);
+});
+
+test('the paid card lists the fee, so it adds up to what the card was charged', () => {
+  const text = (lines: ReturnType<typeof paidLines>) =>
+    lines.map((l) => l.spans.map((x) => x.t).join('')).join('\n');
+  const paid = text(paidLines({ tier: { name: 'SUGGESTED', price: 2000 }, camera: 1500, cardFee: 136 }));
+  assert.match(paid, /SUGGESTED · \$20\n.*\+ DISPOSABLE CAMERA · \$15\n.*\+ CARD PROCESSING FEE · \$1\.36/);
+  assert.doesNotMatch(text(paidLines({ tier: { name: 'SUGGESTED', price: 2000 } })), /FEE/);
 });

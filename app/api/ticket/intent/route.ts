@@ -11,7 +11,7 @@ import {
   splitCharge,
   ticketModeFor,
 } from '@/lib/tickets';
-import { applicationFee, cardFeeFor } from '@/lib/tierMath';
+import { applicationFee, cardFeeFor, dollars } from '@/lib/tierMath';
 import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -135,10 +135,16 @@ export async function POST(req: Request) {
     ? applicationFee({ ticket: ticketAmount, camera, splitPct: settings.splitPct, cardFee })
     : null;
 
-  // What the receipt says was bought. Blank for one plain ticket, as before.
-  const bought = [tier?.name ?? (camera ? 'TICKET' : ''), camera ? 'DISPOSABLE CAMERA' : '']
-    .filter(Boolean);
-  const description = bought.length ? `HYPERLINK — ${bought.join(' + ')}` : '';
+  // What was bought, item by item with its price: the guest's receipt and the
+  // venue's dashboard both show it, so a $36.36 charge explains itself and the
+  // venue can see which sales carried a camera. Blank for one plain ticket
+  // with nothing added, as before.
+  const items = [
+    ...(tier || camera || cardFee ? [`${tier?.name ?? 'TICKET'} ${dollars(ticketAmount)}`] : []),
+    ...(camera ? [`DISPOSABLE CAMERA ${dollars(camera)}`] : []),
+    ...(cardFee ? [`CARD PROCESSING FEE ${dollars(cardFee)}`] : []),
+  ];
+  const description = items.length ? `HYPERLINK — ${items.join(' + ')}` : '';
 
   const ok = (intent: Stripe.PaymentIntent) =>
     NextResponse.json({
