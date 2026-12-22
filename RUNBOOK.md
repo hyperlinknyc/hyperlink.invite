@@ -3,8 +3,9 @@
 Plain-English guide for running the invite chain and the night itself.
 Everything happens at the admin console:
 
-**https://hyperlink-invite.vercel.app/admin**
-(becomes `hyperlink.nyc/admin` once the domain is attached)
+**https://hyperlink.rsvp/admin**
+(`hyperlink-invite.vercel.app` still works as a backup. Copy invite links from
+`hyperlink.rsvp/admin`: a link carries whichever address `/admin` was opened on.)
 
 The password is in your password manager — it is not in this repo.
 
@@ -14,7 +15,7 @@ The password is in your password manager — it is not in this repo.
 2. Pick a **SEED COLOR**, set **HOW MANY**, and tap `[+ MINT …]`. Every seed
    from one press gets that colour. These are your root invites.
 3. Tap `[COPY ALL N LINKS]` under **JUST MINTED** to copy every link, one
-   per line. Send each seed code (or the link `hyperlink.nyc/?c=CODE`) to one
+   per line. Send each seed code (or the link `hyperlink.rsvp/?c=CODE`) to one
    person each, by DM. One code per person — that's the whole game.
    Each of them gets **two** invitations once they accept.
 
@@ -208,7 +209,7 @@ anyone into their invitation.
 2. Log in each door phone. The easiest way needs no link: scan any
    guest's ticket QR with the phone's own camera app, type the door
    password under `DOOR STAFF`, and that guest's result comes up. (Or open
-   **`hyperlink.nyc/door`**, or `[OPEN DOOR SCANNER]` in the admin door
+   **`hyperlink.rsvp/door`**, or `[OPEN DOOR SCANNER]` in the admin door
    list, and log in there.) It stays logged in for 24 hours, or until you
    change the door password.
 3. Open it once on good signal before you get to the venue: the whole list

@@ -507,7 +507,7 @@ export default function Home() {
   }
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://hyperlink.nyc';
+    typeof window !== 'undefined' ? window.location.origin : 'https://hyperlink.rsvp';
 
   // ── boot sequence ──────────────────────────────────────────────
   useEffect(() => {
