@@ -418,6 +418,7 @@ const CARDS: [string, Line[], number][] = [
   // Known: one over. The send block and the "prepared for" note are both
   // load-bearing, and the card was agreed as one.
   ['invite, sending', [...C.sentLines('Jo', 1), ...C.inviteStep(named, 2)], BUDGET + 1],
+  ['invite, copied', [...C.copiedLines(named, 2)], BUDGET],
   ['ticket, link', C.ticketLines(SETTINGS.link), BUDGET],
   ['ticket, paid', C.paidLines({ position: 7, email: 'sam@example.test' }), BUDGET],
   // Known: the invitation board sits on top of this one, as agreed, and the
@@ -512,6 +513,13 @@ test('every decision is a button you can see', () => {
     'email-confirm': 'cta',
     'email-retype': 'btn2',
   });
+  // A copy is not a send: the card asks, and the other ways stay open.
+  assert.deepEqual(acts(C.copiedLines(named, 2)), {
+    [`sent:${named.slot}`]: 'cta',
+    [`copy:${named.slot}`]: 'btn2',
+    [`share:${named.slot}`]: 'btn2',
+  });
+  assert.ok(text(C.copiedLines(named, 2, 'line one\nline two')).includes('line two'));
   // Nothing is left styled as the swipe's quiet fallback.
   const all = [
     ...C.acceptLines(SETTINGS.off),
