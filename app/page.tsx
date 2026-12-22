@@ -2291,6 +2291,7 @@ export default function Home() {
         email: sess?.email,
         tier: paid?.tier,
         camera: paid?.camera,
+        cardFee: paid?.cardFee,
         extraInvites: extra,
       }),
       { advance: 'tap', flash: false }

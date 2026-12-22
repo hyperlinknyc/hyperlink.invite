@@ -212,6 +212,7 @@ export default function TierEditor({
   tiers,
   splitPct,
   venueFirst,
+  passCardFee = false,
   sales,
   capacity,
   post,
@@ -221,6 +222,8 @@ export default function TierEditor({
   tiers: Tier[];
   splitPct?: number;
   venueFirst?: number;
+  /** Guests pay Stripe's fee on top, so none comes out of the takings. */
+  passCardFee?: boolean;
   sales?: TierSales;
   capacity: number;
   post: (path: string, body: unknown) => Promise<{ ok?: boolean; error?: string }>;
@@ -298,9 +301,9 @@ export default function TierEditor({
   const drafts = toDrafts(rows);
   const usable = drafts.filter((t) => Number.isFinite(t.price) && !Number.isNaN(t.cap));
   const floor = useMemo(
-    () => floorEstimate(usable.map((t) => ({ price: t.price, cap: t.cap })), capacity),
+    () => floorEstimate(usable.map((t) => ({ price: t.price, cap: t.cap })), capacity, passCardFee),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(usable), capacity]
+    [JSON.stringify(usable), capacity, passCardFee]
   );
   const unsaved =
     touched && JSON.stringify(toDrafts(rows)) !== JSON.stringify(toDrafts(savedRows(tiers)));
@@ -618,7 +621,9 @@ export default function TierEditor({
           </div>
           <div className="line">
             <span className="nw">{`GROSS ${dollars(floor.gross)}`}</span>{' · '}
-            <span className="nw">{`STRIPE ~${dollars(floor.fees)}`}</span>{' · '}
+            <span className="nw">
+              {passCardFee ? 'STRIPE PAID BY GUESTS' : `STRIPE ~${dollars(floor.fees)}`}
+            </span>{' · '}
             <span className="nw">{`NET ~${dollars(floor.net)}`}</span>
           </div>
           <div className="line field">

@@ -3,7 +3,15 @@ import type Stripe from 'stripe';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { ticketState, attachPaymentIntent, markTicketPaid, isFull } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { BONUS_META, CAMERA_META, bonusInvitesOf, priceOf, splitCharge, ticketMode } from '@/lib/tickets';
+import {
+  BONUS_META,
+  CAMERA_META,
+  CARD_FEE_META,
+  bonusInvitesOf,
+  splitCharge,
+  ticketModeFor,
+} from '@/lib/tickets';
+import { applicationFee, cardFeeFor, dollars } from '@/lib/tierMath';
 import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -33,6 +41,19 @@ const UPDATABLE = new Set(['requires_payment_method', 'requires_confirmation', '
  * camera's share is written into the intent's metadata so whoever settles the
  * payment can split it back out. Ticking or unticking it changes the same
  * intent's amount in place, so the card form the guest is typing into stays.
+ *
+ * With a venue connected (lib/connect.ts) the intent is made on the venue's
+ * own Stripe account — a direct charge, the venue the seller — and carries
+ * the organiser's application fee: their split of the ticket's net plus the
+ * camera, worked out here like the price. The browser is told which account,
+ * so Stripe.js confirms the payment there too. An intent left on another
+ * account (made before the venue was connected, or for a previous venue) is
+ * cancelled there and a new one made, never reused across accounts.
+ *
+ * With the card fee passed on (settings.passCardFee) the guest pays Stripe's
+ * fee on top: cardFeeFor the ticket and camera together, added to the amount
+ * and written into the metadata like the camera, so the ticket's net is the
+ * whole ticket and the split is taken from that.
  */
 export async function POST(req: Request) {
   if (await overLimit(clientIp(req))) {
@@ -49,7 +70,7 @@ export async function POST(req: Request) {
 
   // The node's own world decides, not the install's: a test key is embedded in
   // the sandbox and nothing in the live room.
-  if (ticketMode(settings.ticketUrl, priceOf(settings), node.world) !== 'embedded') {
+  if (ticketModeFor(settings, node.world) !== 'embedded') {
     return NextResponse.json({ result: 'notembedded' });
   }
   if (node.status === 'paid') return NextResponse.json({ result: 'paid' });
@@ -83,6 +104,11 @@ export async function POST(req: Request) {
   const camera = body.camera === true && cameraPrice > 0 ? cameraPrice : 0;
   const ticketAmount = amount;
   amount += camera;
+  // Stripe's fee on the whole charge, paid by the guest on top when the
+  // setting says so. Worked from the ticket and camera alone, never from a
+  // total that already has a fee in it.
+  const cardFee = settings.passCardFee ? cardFeeFor(amount) : 0;
+  amount += cardFee;
 
   // The join key, and the tier for whoever reads the payment in Stripe.
   // Tickets may be sold through the venue's account, where this is the only
@@ -98,11 +124,28 @@ export async function POST(req: Request) {
     // What settling it owes the guest, as promised now. '0' rather than
     // absent, so moving off a tier that had extra invitations clears it.
     [BONUS_META]: String(bonus),
+    // Cents of the amount that are the card fee, '0' for none — overwritten
+    // when the setting changes between one visit and the next.
+    [CARD_FEE_META]: String(cardFee),
   };
-  // What the receipt says was bought. Blank for one plain ticket, as before.
-  const bought = [tier?.name ?? (camera ? 'TICKET' : ''), camera ? 'DISPOSABLE CAMERA' : '']
-    .filter(Boolean);
-  const description = bought.length ? `HYPERLINK — ${bought.join(' + ')}` : '';
+  // Whose charge it is. ticketModeFor has already refused a venue that is not
+  // ready, so a stored account here is one that can take it.
+  const account = settings.venue.account || null;
+  const opts = account ? { stripeAccount: account } : undefined;
+  const fee = account
+    ? applicationFee({ ticket: ticketAmount, camera, splitPct: settings.splitPct, cardFee })
+    : null;
+
+  // What was bought, item by item with its price: the guest's receipt and the
+  // venue's dashboard both show it, so a $36.36 charge explains itself and the
+  // venue can see which sales carried a camera. Blank for one plain ticket
+  // with nothing added, as before.
+  const items = [
+    ...(tier || camera || cardFee ? [`${tier?.name ?? 'TICKET'} ${dollars(ticketAmount)}`] : []),
+    ...(camera ? [`DISPOSABLE CAMERA ${dollars(camera)}`] : []),
+    ...(cardFee ? [`CARD PROCESSING FEE ${dollars(cardFee)}`] : []),
+  ];
+  const description = items.length ? `HYPERLINK — ${items.join(' + ')}` : '';
 
   const ok = (intent: Stripe.PaymentIntent) =>
     NextResponse.json({
@@ -116,52 +159,86 @@ export async function POST(req: Request) {
       cameraPrice,
       camera: camera > 0,
       ticketAmount,
+      // The card fee on this intent (0: none), and whether guests pay it at
+      // all, so the checkout can show the camera at what it adds.
+      cardFee,
+      passCardFee: settings.passCardFee,
       bonusInvites: bonus,
+      // The connected account the intent lives on, for Stripe.js; null: ours.
+      account,
     });
 
   const s = stripe();
 
   if (node.intentId) {
-    const existing = await s.paymentIntents.retrieve(node.intentId).catch(() => null);
+    // Asked of the account it was made on, whichever that was.
+    const was = node.stripeAccount ? { stripeAccount: node.stripeAccount } : undefined;
+    const sameAccount = (node.stripeAccount ?? null) === account;
+    const existing = await s.paymentIntents.retrieve(node.intentId, {}, was).catch(() => null);
     if (existing && existing.status === 'succeeded') {
       const paid = splitCharge(existing.amount, existing.metadata);
-      const first = await markTicketPaid(code, existing.id, paid.ticket, paid.camera, bonusInvitesOf(existing.metadata));
+      const changed = await markTicketPaid(
+        code,
+        existing.id,
+        paid.ticket,
+        paid.camera,
+        bonusInvitesOf(existing.metadata),
+        existing.application_fee_amount ?? null,
+        undefined,
+        paid.cardFee
+      );
+      // This request settled it: the acceptance mail goes out now
+      // (lib/welcome.ts), after the answer.
       const origin = new URL(req.url).origin;
-      if (first) inBackground(() => welcomeOnPaid(code, origin));
-      return NextResponse.json({ result: 'paid' });
+      if (changed) inBackground(() => welcomeOnPaid(code, origin));
+      // Refused only when this is the payment that was refunded: it still
+      // reads succeeded, but it is not a payment for this seat any more, so a
+      // new intent is made below. Otherwise the seat is paid.
+      if (changed || node.status !== 'refunded') return NextResponse.json({ result: 'paid' });
     }
-    if (existing && existing.client_secret && UPDATABLE.has(existing.status)) {
+    if (sameAccount && existing && existing.client_secret && UPDATABLE.has(existing.status)) {
       if (
         existing.amount === amount &&
+        (existing.application_fee_amount ?? null) === fee &&
         existing.metadata?.tier_id === metadata.tier_id &&
         (existing.metadata?.[CAMERA_META] ?? '0') === metadata[CAMERA_META] &&
-        (existing.metadata?.[BONUS_META] ?? '0') === metadata[BONUS_META]
+        (existing.metadata?.[BONUS_META] ?? '0') === metadata[BONUS_META] &&
+        (existing.metadata?.[CARD_FEE_META] ?? '0') === metadata[CARD_FEE_META]
       ) {
         return ok(existing);
       }
       const updated = await s.paymentIntents
-        .update(existing.id, { amount, metadata, description })
+        .update(
+          existing.id,
+          { amount, metadata, description, ...(fee !== null ? { application_fee_amount: fee } : {}) },
+          opts
+        )
         .catch(() => null);
       if (updated) return ok(updated);
     }
-    // Could not be reused or changed. Cancel it where Stripe still allows,
-    // so it can never be confirmed alongside the one that replaces it.
+    // Could not be reused or changed, or lives on another account. Cancel it
+    // where Stripe still allows, so it can never be confirmed alongside the
+    // one that replaces it.
     if (existing && UPDATABLE.has(existing.status)) {
-      await s.paymentIntents.cancel(existing.id).catch(() => null);
+      await s.paymentIntents.cancel(existing.id, {}, was).catch(() => null);
     }
   }
 
-  const intent = await s.paymentIntents.create({
-    amount,
-    currency: 'usd',
-    // Lets Stripe offer Apple Pay, Link and cards without the client naming
-    // them. Apple Pay additionally needs this domain verified in the selling
-    // account's dashboard — see RUNBOOK.
-    automatic_payment_methods: { enabled: true },
-    ...(node.email ? { receipt_email: node.email } : {}),
-    ...(description ? { description } : {}),
-    metadata,
-  });
-  await attachPaymentIntent(code, intent.id);
+  const intent = await s.paymentIntents.create(
+    {
+      amount,
+      currency: 'usd',
+      // Lets Stripe offer Apple Pay, Link and cards without the client naming
+      // them. Apple Pay additionally needs this domain registered on the
+      // selling account — the venue's, with Connect (/admin → VENUE).
+      automatic_payment_methods: { enabled: true },
+      ...(fee !== null ? { application_fee_amount: fee } : {}),
+      ...(node.email ? { receipt_email: node.email } : {}),
+      ...(description ? { description } : {}),
+      metadata,
+    },
+    opts
+  );
+  await attachPaymentIntent(code, intent.id, account);
   return ok(intent);
 }

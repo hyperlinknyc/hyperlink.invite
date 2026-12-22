@@ -1740,6 +1740,13 @@ a.ticket-btn:active {
   letter-spacing: 0.14em;
   margin-bottom: 8px;
 }
+/* One quiet line: every price below is the whole price, fee and all. */
+.tsel-fees {
+  font-size: 0.72em;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  margin: -4px 0 8px;
+}
 .tsel-list {
   display: grid;
   /* The price column is as wide as the widest price, on every row. */

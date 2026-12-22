@@ -8,7 +8,7 @@ import {
   useElements,
   useStripe,
 } from '@stripe/react-stripe-js';
-import { dollars, orderSummary, startTier, type TierStatus } from '@/lib/tierMath';
+import { dollars, orderSummary, shownPrice, startTier, type TierStatus } from '@/lib/tierMath';
 import { isEmailAddress, normalizeEmail } from '@/lib/email';
 
 /**
@@ -30,13 +30,28 @@ import { isEmailAddress, normalizeEmail } from '@/lib/email';
  * in the flow. It is drawn to match Stripe's fields beside it (see EmailField).
  */
 
-let stripePromise: Promise<Stripe | null> | null = null;
-function getStripe(): Promise<Stripe | null> {
+/**
+ * Stripe.js, for the account the intent lives on. With a venue connected the
+ * payment is the venue's (a direct charge), and Stripe.js has to be told so or
+ * it looks for the intent on our account and finds nothing. The server says
+ * which account with each intent; null is our own. One instance per account.
+ */
+const stripePromises = new Map<string, Promise<Stripe | null>>();
+function getStripe(account: string | null = null): Promise<Stripe | null> {
   const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
   if (!key) return Promise.resolve(null);
-  if (!stripePromise) stripePromise = loadStripe(key);
-  return stripePromise;
+  const id = account ?? '';
+  let p = stripePromises.get(id);
+  if (!p) {
+    p = loadStripe(key, account ? { stripeAccount: account } : undefined);
+    stripePromises.set(id, p);
+  }
+  return p;
 }
+
+/** The account an intent answer names, or null for the platform's own. */
+const accountOf = (r: { account?: unknown } | null | undefined): string | null =>
+  typeof r?.account === 'string' && r.account.startsWith('acct_') ? r.account : null;
 
 /**
  * The desk's first request, started early.
@@ -75,6 +90,8 @@ export type Paid = {
   tier?: PaidTier;
   /** The disposable camera, in cents, when one was bought with the ticket. */
   camera?: number | null;
+  /** The card processing fee paid on top, in cents; null for none. */
+  cardFee?: number | null;
   /** The address typed into the form, as saved: where the receipt went. */
   email?: string;
 };
@@ -101,9 +118,18 @@ type Props = {
  */
 type Addon = {
   price: number;
+  /** What ticking it adds to the total, the card fee on it included when
+   *  the guest pays that; the price itself otherwise. */
+  shown?: number;
   on: boolean;
   toggle: (on: boolean) => Promise<boolean>;
 };
+
+/** What the camera adds to a ticket's total as the guest will pay it: with the
+ *  card fee passed on, the camera plus the extra fee it brings. */
+function addsUp(ticket: number, camera: number, passFee: boolean): number {
+  return shownPrice(ticket + camera, passFee) - shownPrice(ticket, passFee);
+}
 
 /**
  * The add-on, above the card fields: one line to tick, its price, and what it
@@ -145,7 +171,7 @@ function CameraAddon({
           </span>
           {addon.on ? ' DISPOSABLE CAMERA ADDED' : ' ADD A DISPOSABLE CAMERA'}
         </span>
-        <span className="addon-price">{`+${dollars(addon.price)}`}</span>
+        <span className="addon-price">{`+${dollars(addon.shown ?? addon.price)}`}</span>
       </span>
       {/* House cameras go round for everyone, free. Said first, so nobody
           buys this thinking it is the only way to take a photo. */}
@@ -489,6 +515,8 @@ export default function TicketForm(props: Props) {
 /** One price for everyone: the form opens straight away. */
 function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  /** The connected account the intent lives on; null: ours. */
+  const [account, setAccount] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   /** The total on the intent, camera included, for the PAY button. */
   const [amount, setAmount] = useState(0);
@@ -496,6 +524,9 @@ function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
   const [ticketAmount, setTicketAmount] = useState(0);
   const [cameraPrice, setCameraPrice] = useState(0);
   const [camera, setCamera] = useState(false);
+  /** The card fee on the intent (0: none), and whether guests pay it at all. */
+  const [cardFee, setCardFee] = useState(0);
+  const [passFee, setPassFee] = useState(false);
   const asked = useRef(false);
 
   useEffect(() => {
@@ -521,6 +552,9 @@ function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
         setTicketAmount(Number(r.ticketAmount ?? 0));
         setCameraPrice(Number(r.cameraPrice ?? 0));
         setCamera(!!r.camera);
+        setCardFee(Number(r.cardFee ?? 0));
+        setPassFee(r.passCardFee === true);
+        setAccount(accountOf(r));
         setClientSecret(String(r.clientSecret));
         return;
       }
@@ -548,9 +582,12 @@ function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
         setTicketAmount(Number(r.ticketAmount ?? 0));
         setCamera(!!r.camera);
         setCameraPrice(Number(r.cameraPrice ?? 0));
+        setCardFee(Number(r.cardFee ?? 0));
+        setPassFee(r.passCardFee === true);
         // Normally the same intent with a new amount. If Stripe would not
         // change it, the server opened a new one: the form is keyed on the
         // secret, so it rebuilds on that rather than paying a cancelled one.
+        setAccount(accountOf(r));
         setClientSecret(String(r.clientSecret));
         return true;
       }
@@ -577,19 +614,24 @@ function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
   }
 
   return (
-    <Elements key={clientSecret} stripe={getStripe()} options={options}>
+    <Elements key={clientSecret} stripe={getStripe(account)} options={options}>
       <Inner
         code={code}
         email={email}
         mailBack={mailBack}
         payLabel={amount > 0 ? `[ PAY ${dollars(amount)} ]` : undefined}
-        addon={cameraPrice > 0 ? { price: cameraPrice, on: camera, toggle } : null}
+        addon={
+          cameraPrice > 0
+            ? { price: cameraPrice, shown: addsUp(ticketAmount, cameraPrice, passFee), on: camera, toggle }
+            : null
+        }
         order={orderSummary({
           ticket: ticketAmount,
           camera: camera ? cameraPrice : 0,
+          fee: cardFee,
           total: amount,
         })}
-        onPaid={(to) => onPaid({ camera: camera ? cameraPrice : null, email: to })}
+        onPaid={(to) => onPaid({ camera: camera ? cameraPrice : null, cardFee: cardFee || null, email: to })}
         onMessage={onMessage}
       />
     </Elements>
@@ -661,6 +703,8 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
   const [chosen, setChosen] = useState<{
     tier: Offer;
     clientSecret: string;
+    /** The connected account the intent lives on; null: ours. */
+    account: string | null;
     /** The total on the intent, camera included. */
     amount: number;
     /** What the tier itself costs. */
@@ -668,7 +712,12 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
     cameraPrice: number;
     /** Extra invitations this ticket comes with, as the server promised. */
     bonusInvites: number;
+    /** The card fee on the intent (0: none), and whether guests pay it. */
+    cardFee: number;
+    passFee: boolean;
   } | null>(null);
+  /** Guests pay the card fee on top, so every price shown includes it. */
+  const [passFee, setPassFee] = useState(false);
   /** The camera is ticked. Kept across a change of tier, so going back to
    *  pick a different ticket does not quietly drop it. */
   const [camera, setCamera] = useState(false);
@@ -696,6 +745,7 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
           was !== null && list.some((o) => o.id === was) ? was : (list[startTier(list)]?.id ?? null)
         );
         setOffers(list);
+        setPassFee(r.passCardFee === true);
         if (Number(r.holdMinutes)) setHoldMinutes(Number(r.holdMinutes));
         return;
       }
@@ -731,10 +781,13 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
       setChosen({
         tier: t,
         clientSecret: String(r.clientSecret),
+        account: accountOf(r),
         amount: Number(r.amount ?? t.price),
         ticketAmount: Number(r.ticketAmount ?? t.price),
         cameraPrice: Number(r.cameraPrice ?? 0),
         bonusInvites: Number(r.bonusInvites ?? 0),
+        cardFee: Number(r.cardFee ?? 0),
+        passFee: r.passCardFee === true,
       });
       return;
     }
@@ -770,10 +823,13 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
         setChosen({
           ...chosen,
           clientSecret: String(r.clientSecret),
+          account: accountOf(r),
           amount: Number(r.amount ?? chosen.amount),
           ticketAmount: Number(r.ticketAmount ?? chosen.ticketAmount),
           cameraPrice: Number(r.cameraPrice ?? 0),
           bonusInvites: Number(r.bonusInvites ?? chosen.bonusInvites),
+          cardFee: Number(r.cardFee ?? 0),
+          passFee: r.passCardFee === true,
         });
         return true;
       }
@@ -804,7 +860,7 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
         <div className="tier picked" aria-live="polite">
           <span className="tier-top">
             <span className="tier-name">{t.name}</span>
-            <span className="tier-price">{dollars(chosen.ticketAmount)}</span>
+            <span className="tier-price">{dollars(shownPrice(chosen.ticketAmount, chosen.passFee))}</span>
           </span>
           {t.status === 'limited' && (
             <span className="tier-foot">{`HELD FOR YOU FOR ${holdMinutes} MIN`}</span>
@@ -832,7 +888,7 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
             ticking the camera changes it as well, and that must not clear a
             card the guest is halfway through typing — Inner tells the form
             about the new amount instead. */}
-        <Elements key={`${chosen.clientSecret}:${t.id}`} stripe={getStripe()} options={options}>
+        <Elements key={`${chosen.clientSecret}:${t.id}`} stripe={getStripe(chosen.account)} options={options}>
           <Inner
             code={code}
             email={email}
@@ -840,7 +896,12 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
             payLabel={`[ PAY ${dollars(chosen.amount)} ]`}
             addon={
               chosen.cameraPrice > 0
-                ? { price: chosen.cameraPrice, on: camera, toggle: toggleCamera }
+                ? {
+                    price: chosen.cameraPrice,
+                    shown: addsUp(chosen.ticketAmount, chosen.cameraPrice, chosen.passFee),
+                    on: camera,
+                    toggle: toggleCamera,
+                  }
                 : null
             }
             order={orderSummary({
@@ -848,12 +909,14 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
               ticket: chosen.ticketAmount,
               camera: camera ? chosen.cameraPrice : 0,
               invites: chosen.bonusInvites,
+              fee: chosen.cardFee,
               total: chosen.amount,
             })}
             onPaid={(to) =>
               onPaid({
                 tier: { name: t.name, price: chosen.ticketAmount },
                 camera: camera ? chosen.cameraPrice : null,
+                cardFee: chosen.cardFee || null,
                 email: to,
               })
             }
@@ -874,6 +937,8 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
       <div className="tsel-head" id="tsel-head">
         PICK YOUR TICKET
       </div>
+      {/* Said once, above the prices it is about: each is the whole price. */}
+      {passFee && <div className="tsel-fees">PRICES INCLUDE THE CARD PROCESSING FEE</div>}
 
       <div className="tsel-list" role="radiogroup" aria-labelledby="tsel-head">
         {offers.map((t) => {
@@ -909,7 +974,7 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
                   void pick(t);
                 }}
               />
-              <span className="tsel-price">{dollars(t.price)}</span>
+              <span className="tsel-price">{dollars(shownPrice(t.price, passFee))}</span>
               <span className="tsel-body">
                 <span className="tsel-top">
                   <span className="tsel-name">{t.name}</span>
@@ -958,7 +1023,7 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
             ? 'SOLD OUT — PICK ANOTHER'
             : cur.status === 'soon'
               ? 'MORE SOON — PICK ANOTHER'
-              : `CONTINUE WITH ${dollars(cur.price)} ›`}
+              : `CONTINUE WITH ${dollars(shownPrice(cur.price, passFee))} ›`}
       </button>
     </div>
   );

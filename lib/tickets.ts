@@ -56,8 +56,17 @@ export function hasStripeKeys(): boolean {
  * location.
  */
 export function isTestKey(): boolean {
-  return (process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_test_');
+  // Restricted keys (rk_test_…) are what Stripe recommends for an integration
+  // like this one, and they are test keys just the same.
+  return /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY ?? '');
 }
+
+/**
+ * The venue's Stripe account, as far as selling goes: its id, blank when no
+ * venue is connected, and whether Stripe has switched on card payments for it.
+ * Read from settings (lib/settings.ts) for whichever mode the key is in.
+ */
+export type VenueGate = { account: string; ready: boolean } | null;
 
 /**
  * Which mode is live.
@@ -76,13 +85,20 @@ export function isTestKey(): boolean {
 export function ticketMode(
   ticketUrl: string,
   priceCents = 0,
-  world: number = WORLD_LIVE
+  world: number = WORLD_LIVE,
+  venue: VenueGate = null
 ): TicketMode {
   // A test key sells to the sandbox and nowhere else. This is what makes it
   // safe to leave test keys in production while waiting on the venue's real
   // ones: the demo world gets the whole embedded flow to show people, and the
   // live world behaves exactly as if no keys were set at all.
-  const sellable = hasStripeKeys() && (!isTestKey() || world === WORLD_DEMO);
+  //
+  // A connected venue that Stripe has not cleared for card payments counts as
+  // no keys too. Charging it would fail at the PAY button, after the guest has
+  // typed their card; until it is ready the step falls back to the link (or
+  // off), exactly as before the venue was connected.
+  const venueOk = !venue?.account || venue.ready;
+  const sellable = hasStripeKeys() && (!isTestKey() || world === WORLD_DEMO) && venueOk;
   if (sellable && priceCents > 0) return 'embedded';
   return ticketUrl.trim() ? 'link' : 'off';
 }
@@ -95,9 +111,33 @@ export function ticketMode(
 export function ticketsOn(
   ticketUrl: string,
   priceCents = 0,
-  world: number = WORLD_LIVE
+  world: number = WORLD_LIVE,
+  venue: VenueGate = null
 ): boolean {
-  return ticketMode(ticketUrl, priceCents, world) !== 'off';
+  return ticketMode(ticketUrl, priceCents, world, venue) !== 'off';
+}
+
+/** What every route has to hand: the settings, as getSettings() returns them. */
+type Sellable = {
+  ticketUrl: string;
+  ticketPrice: number;
+  tiers?: { price: number }[];
+  venue?: VenueGate;
+};
+
+/**
+ * ticketMode for the settings as they stand: the price as priceOf reads it,
+ * and the venue's readiness. Routes call this rather than ticketMode, so none
+ * of them can forget the venue and sell through an account that cannot take
+ * the charge.
+ */
+export function ticketModeFor(s: Sellable, world: number = WORLD_LIVE): TicketMode {
+  return ticketMode(s.ticketUrl, priceOf(s), world, s.venue ?? null);
+}
+
+/** ticketsOn for the settings as they stand; see ticketModeFor. */
+export function ticketsOnFor(s: Sellable, world: number = WORLD_LIVE): boolean {
+  return ticketModeFor(s, world) !== 'off';
 }
 
 // ── The camera add-on ────────────────────────────────────────────────
@@ -112,7 +152,7 @@ export function ticketsOn(
 export const CAMERA_META = 'camera';
 
 /**
- * Split what Stripe charged into the ticket and the camera.
+ * Split what Stripe charged into the ticket, the camera and the card fee.
  *
  * Defensive on purpose: the metadata is a string someone could edit in the
  * Stripe dashboard, so anything that is not a whole number of cents between
@@ -122,13 +162,24 @@ export const CAMERA_META = 'camera';
 export function splitCharge(
   amount: number | null | undefined,
   metadata: Record<string, string> | null | undefined
-): { ticket: number | null; camera: number | null } {
+): { ticket: number | null; camera: number | null; cardFee: number | null } {
   const total = Number.isFinite(amount) ? Number(amount) : null;
   const raw = Number(metadata?.[CAMERA_META] ?? 0);
   const camera =
     total !== null && Number.isInteger(raw) && raw > 0 && raw <= total ? raw : null;
-  return { ticket: total === null ? null : total - (camera ?? 0), camera };
+  // The card fee the guest paid on top, read the same careful way: it has to
+  // fit in what is left once the camera is out.
+  const rest = total === null ? null : total - (camera ?? 0);
+  const rawFee = Number(metadata?.[CARD_FEE_META] ?? 0);
+  const cardFee =
+    rest !== null && Number.isInteger(rawFee) && rawFee > 0 && rawFee < rest ? rawFee : null;
+  return { ticket: rest === null ? null : rest - (cardFee ?? 0), camera, cardFee };
 }
+
+/** The metadata key on the PaymentIntent: cents of the amount the guest paid
+ *  on top for card processing (cardFeeFor, lib/tierMath.ts). Not the ticket's
+ *  and not the camera's; it is there to cover Stripe's fee. */
+export const CARD_FEE_META = 'card_fee';
 
 // ── Extra invitations ────────────────────────────────────────────────
 // A pricier tier can come with extra invitations, minted once its ticket is

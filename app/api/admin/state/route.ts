@@ -67,6 +67,12 @@ export async function GET(req: Request) {
       amount: c.ticket_amount,
       // A disposable camera to hand them at the door, in cents; null for none.
       camera: c.camera_amount,
+      // Paid on top for card processing; it goes back with a full refund.
+      cardFee: c.card_fee,
+      // Paid through the venue's account, so the organiser took a fee on it.
+      venueSale: !!c.stripe_account,
+      // That fee has already been handed back to the venue (REFUND / RETURN FEE).
+      feeReturned: c.fee_returned != null,
       // When the door scanner let them in; null until then.
       checkedInAt: c.checked_in_at,
     }));

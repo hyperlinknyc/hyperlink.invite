@@ -15,7 +15,7 @@ import { q } from './db';
 import { chainColor } from './config';
 import { WORLD_DEMO } from './defaults';
 import { getSettings, type Settings } from './settings';
-import { priceOf, ticketMode } from './tickets';
+import { ticketModeFor } from './tickets';
 import { tierNames } from './tiers';
 import { isDoorToken, type DoorGuest, type DoorTicket } from './doorToken';
 
@@ -50,7 +50,7 @@ export function ticketStanding(
 function toGuest(r: Record<string, unknown>, ctx: Context): DoorGuest {
   const world = Number(r.world);
   const c = chainColor(r.chain_color as string | null);
-  const mode = ticketMode(ctx.settings.ticketUrl, priceOf(ctx.settings), world);
+  const mode = ticketModeFor(ctx.settings, world);
   const at = r.checked_in_at;
   return {
     token: String(r.door_token),

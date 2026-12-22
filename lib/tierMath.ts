@@ -335,6 +335,143 @@ export function yourShare(amount: number, venueFirst: number, splitPct: number):
 export const STRIPE_PCT = 0.029;
 export const STRIPE_FIXED_CENTS = 30;
 
+// ── The organiser's application fee (Connect) ─────────────────────────
+// When tickets are sold through the venue's own Stripe account (lib/connect.ts)
+// the whole charge lands with the venue, Stripe takes its fee there, and the
+// organiser's share comes back as an application fee on each charge. These say
+// how much, from the same split and the same 2.9% + 30¢ the admin page uses.
+
+/** Stripe's estimated fee on one charge of `amount` cents. */
+export function stripeFeeOn(amount: number): number {
+  return amount > 0 ? Math.round(amount * STRIPE_PCT) + STRIPE_FIXED_CENTS : 0;
+}
+
+/**
+ * The processing fee a guest pays on top of `base` cents when the card fee is
+ * passed on (settings.passCardFee): just enough that once Stripe takes 2.9% +
+ * 30¢ of the whole charge, `base` is left — so neither the venue nor the
+ * organiser pays anything to Stripe.
+ *
+ * The smallest total T with T − 2.9% of T − 30¢ ≥ base, worked in whole
+ * thousandths so no floating point decides a cent. Stripe rounds its
+ * percentage to the nearest cent, which can take at most half a cent more
+ * than that, and what is left is a whole number of cents — so it is never
+ * less than base. At most a cent over, which stays with the venue.
+ */
+export function cardFeeFor(base: number): number {
+  if (!(base > 0)) return 0;
+  const keep = 1000 - Math.round(STRIPE_PCT * 1000);
+  return Math.ceil(((base + STRIPE_FIXED_CENTS) * 1000) / keep) - base;
+}
+
+/**
+ * The price a guest is shown for `base` cents: what they will actually pay,
+ * the card fee in it when they pay it. Tickets must be advertised at their
+ * total price, so a list of tiers shows this, never the base with a fee
+ * added at the end. An add-on is shown as what it adds to the total:
+ * shownPrice(ticket + camera) − shownPrice(ticket).
+ */
+export function shownPrice(base: number, guestPaysFee: boolean): number {
+  return guestPaysFee ? base + cardFeeFor(base) : base;
+}
+
+/**
+ * What a ticket leaves once Stripe's fee is out, in cents — the NET the split
+ * is taken from. The charge's fixed 30¢ is the ticket's even when a camera
+ * rides on the same charge: the ticket would have paid it alone.
+ *
+ * When the guest paid the card fee on top (`cardFee` above 0), Stripe's fee
+ * came out of that, and the whole ticket is the net.
+ */
+export function ticketNet(ticket: number, cardFee: number | null = 0): number {
+  if ((cardFee ?? 0) > 0) return Math.max(0, ticket);
+  return Math.max(0, ticket - stripeFeeOn(ticket));
+}
+
+/** The camera, back to the organiser whole, less its own share of Stripe's
+ *  percentage — so the venue is not left paying the fee on a camera. With the
+ *  card fee paid by the guest, the whole camera. */
+export function cameraFee(camera: number, cardFee: number | null = 0): number {
+  if (!(camera > 0)) return 0;
+  return (cardFee ?? 0) > 0 ? camera : camera - Math.round(camera * STRIPE_PCT);
+}
+
+/**
+ * The organiser's application fee on one charge, in cents: their percentage
+ * of the ticket's net, plus the camera.
+ *
+ * The venue's first cut is not taken off here. Counted charge by charge it
+ * would depend on the order payments land in, and two guests paying at once
+ * would both be "before" it; instead every ticket carries the plain split and
+ * SETTLE VENUE hands back the difference once, after the night (see
+ * venueSettlement). Never more than the ticket and camera themselves.
+ *
+ * `cardFee` is what the guest paid on top for Stripe (cardFeeFor): with it,
+ * the split is of the whole ticket and the camera comes back whole.
+ */
+export function applicationFee(o: {
+  ticket: number;
+  camera: number;
+  splitPct: number;
+  cardFee?: number;
+}): number {
+  const pct = Math.min(100, Math.max(0, Number(o.splitPct) || 0));
+  const ticket = Math.max(0, o.ticket);
+  const camera = Math.max(0, o.camera);
+  const cardFee = Math.max(0, o.cardFee ?? 0);
+  const fee = Math.round((ticketNet(ticket, cardFee) * pct) / 100) + cameraFee(camera, cardFee);
+  return Math.max(0, Math.min(fee, ticket + camera));
+}
+
+/** One paid ticket charged through the venue's account, as SETTLE VENUE reads
+ *  it. `cardFee`: what the guest paid on top for Stripe, if anything. */
+export type SettleRow = { ticket: number; camera: number | null; fee: number; cardFee?: number | null };
+
+export type Settlement = {
+  tickets: number;
+  /** Ticket net across the night, after Stripe's estimated fees. */
+  net: number;
+  /** Application fees taken on tickets (the camera's part left out). */
+  ticketFees: number;
+  /** What the deal says is the organiser's: yourShare of the net. */
+  target: number;
+  /** Fees owed back to the venue in all: ticketFees − target. */
+  owed: number;
+  /** Already handed back by an earlier settle. */
+  settled: number;
+  /** Still to hand back now. */
+  due: number;
+};
+
+/**
+ * What SETTLE VENUE owes the venue: the fees taken on tickets, less what the
+ * deal says is the organiser's once the venue has had its first cut. With
+ * every ticket carrying the plain split, that comes to split% of the venue's
+ * first `venueFirst` of net (or of all of it, on a night that took less).
+ *
+ * Reads the fees actually recorded on each charge, not what they would be
+ * now, so changing the split mid-sale cannot make the settlement wrong about
+ * money already taken. Running it again hands back only what is still due.
+ */
+export function venueSettlement(
+  rows: SettleRow[],
+  venueFirst: number,
+  splitPct: number,
+  settled = 0
+): Settlement {
+  // Each ticket as it was sold: a guest who paid the card fee on top left the
+  // whole ticket, whatever the setting says now.
+  const net = rows.reduce((n, r) => n + ticketNet(r.ticket, r.cardFee), 0);
+  const ticketFees = rows.reduce(
+    (n, r) => n + Math.max(0, r.fee - cameraFee(r.camera ?? 0, r.cardFee)),
+    0
+  );
+  const target = yourShare(net, venueFirst, splitPct);
+  const owed = Math.max(0, ticketFees - target);
+  const done = Math.max(0, settled);
+  return { tickets: rows.length, net, ticketFees, target, owed, settled: done, due: Math.max(0, owed - done) };
+}
+
 export type Floor = {
   /** Tickets the floor counts as sold. Less than seats when every tier is
    *  capped and the caps run out first. */
@@ -357,7 +494,9 @@ export type Floor = {
  */
 export function floorEstimate(
   tiers: Pick<Tier, 'price' | 'cap'>[],
-  seats: number
+  seats: number,
+  /** Guests pay the card fee on top (settings.passCardFee): nothing comes out. */
+  guestPaysFee = false
 ): Floor {
   let left = Math.max(0, Math.floor(seats));
   let gross = 0;
@@ -368,7 +507,7 @@ export function floorEstimate(
     sold += n;
     left -= n;
   }
-  const fees = Math.round(gross * STRIPE_PCT + sold * STRIPE_FIXED_CENTS);
+  const fees = guestPaysFee ? 0 : Math.round(gross * STRIPE_PCT + sold * STRIPE_FIXED_CENTS);
   return { sold, gross, fees, net: gross - fees, unsold: left };
 }
 
@@ -405,6 +544,8 @@ export function orderSummary(o: {
   ticket: number;
   /** Cents for the camera; 0 when it is not in the order. */
   camera: number;
+  /** Cents the guest pays on top for card processing (cardFeeFor); 0: none. */
+  fee?: number;
   /** Cents on the intent: everything above, as Stripe will charge it. */
   total: number;
 }): { lines: OrderLine[]; total: number } {
@@ -416,6 +557,9 @@ export function orderSummary(o: {
   // In words, as the paid card says it ("+ TWO MORE INVITES").
   const word = ['', 'ONE', 'TWO', 'THREE', 'FOUR'][n] ?? String(n);
   if (n) lines.push({ label: `${word} MORE INVITE${n === 1 ? '' : 'S'}`, amount: 0 });
+  // Last, just above the total, where checkouts put it. Worded like the note
+  // above the tier list (PRICES INCLUDE THE CARD PROCESSING FEE).
+  if (o.fee && o.fee > 0) lines.push({ label: 'CARD PROCESSING FEE', amount: o.fee });
   const sum = lines.reduce((n, l) => n + l.amount, 0);
   return { lines: o.ticket > 0 && sum === o.total ? lines : [], total: o.total };
 }

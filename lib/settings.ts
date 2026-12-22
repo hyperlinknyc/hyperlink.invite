@@ -2,6 +2,13 @@ import { q } from './db';
 import { DEFAULTS, WORLD_DEMO, WORLD_LIVE } from './defaults';
 import { activeTiers, type Tier } from './tiers';
 import { DEFAULT_SPLIT_PCT, DEFAULT_VENUE_FIRST_CENTS } from './tierMath';
+import { isTestKey } from './tickets';
+
+/** Which side of Stripe the configured key is on: the venue columns come in
+ *  pairs, one per mode, and this picks the pair. */
+export function stripeMode(): 'test' | 'live' {
+  return isTestKey() ? 'test' : 'live';
+}
 
 export type Settings = {
   edition: string;
@@ -35,6 +42,14 @@ export type Settings = {
   splitPct: number;
   /** The venue's first cut, in cents, off the top before the split. */
   venueFirst: number;
+  /** Guests pay Stripe's card fee on top at checkout (cardFeeFor in
+   *  lib/tierMath.ts), so nobody else pays it. */
+  passCardFee: boolean;
+  /** The venue's Stripe account for the key's mode (lib/connect.ts). Blank
+   *  account: no venue connected, so tickets charge the platform account. */
+  venue: { account: string; ready: boolean };
+  /** Application fees SETTLE VENUE has already handed back, in cents. */
+  venueSettled: number;
 };
 
 export const SETTING_FIELDS = [
@@ -55,11 +70,15 @@ export const SETTING_FIELDS = [
 
 export async function getSettings(): Promise<Settings> {
   const tiersP = activeTiers();
+  // Interpolated, never from input: stripeMode() is one of two literals.
+  const mode = stripeMode();
   const rows = await q(
     `SELECT s.edition, s.event_date, s.event_time, s.hood, s.cover, s.bar,
             s.ig_handle, s.ig_url, s.address, s.address_at,
             s.ticket_url, s.ticket_price, s.camera_price,
-            s.starts_at, s.ends_at, s.split_pct, s.venue_first, s.spots_shown_at,
+            s.starts_at, s.ends_at, s.split_pct, s.venue_first, s.pass_card_fee, s.spots_shown_at,
+            s.venue_account_${mode} AS venue_account, s.venue_ready_${mode} AS venue_ready,
+            s.venue_settled_${mode} AS venue_settled,
             (SELECT capacity FROM event_state WHERE id = $1) AS capacity,
             (SELECT capacity FROM event_state WHERE id = $2) AS demo_capacity
      FROM settings s WHERE s.id = 1`,
@@ -89,6 +108,9 @@ export async function getSettings(): Promise<Settings> {
     spotsShownAt: Number(r.spots_shown_at ?? DEFAULTS.spotsShownAt),
     splitPct: Number(r.split_pct ?? DEFAULT_SPLIT_PCT),
     venueFirst: Number(r.venue_first ?? DEFAULT_VENUE_FIRST_CENTS),
+    passCardFee: r.pass_card_fee === true,
+    venue: { account: String(r.venue_account ?? ''), ready: r.venue_ready === true },
+    venueSettled: Number(r.venue_settled ?? 0),
   };
 }
 
@@ -115,7 +137,7 @@ const COLUMN: Record<string, string> = {
  * that would leave the party in an inconsistent, permanently-full state.
  */
 export async function updateSettings(
-  patch: Partial<Record<string, string | number>>
+  patch: Partial<Record<string, string | number | boolean>>
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   for (const key of SETTING_FIELDS) {
     const v = patch[key];
@@ -195,6 +217,14 @@ export async function updateSettings(
       return { ok: false, error: 'venueFirst must be between 0 and 100000000 cents' };
     }
     await q(`UPDATE settings SET venue_first = $1 WHERE id = 1`, [n]);
+  }
+  // A plain yes or no. Anything else is refused rather than guessed at: this
+  // changes what every guest is charged.
+  if (patch.passCardFee !== undefined) {
+    const v = patch.passCardFee;
+    const on = v === true || v === 'true' ? true : v === false || v === 'false' ? false : null;
+    if (on === null) return { ok: false, error: 'passCardFee must be true or false' };
+    await q(`UPDATE settings SET pass_card_fee = $1 WHERE id = 1`, [on]);
   }
 
   // A whole number, and zero is allowed: it means the count is never said

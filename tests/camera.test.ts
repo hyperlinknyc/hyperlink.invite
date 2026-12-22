@@ -107,16 +107,16 @@ async function fresh(prices: { ticketPrice: number; cameraPrice: number }) {
 // ── the split ────────────────────────────────────────────────────────────
 
 test('splitCharge takes the camera out of the amount, and only a sane one', () => {
-  assert.deepEqual(splitCharge(3500, { [CAMERA_META]: '1500' }), { ticket: 2000, camera: 1500 });
-  assert.deepEqual(splitCharge(2000, {}), { ticket: 2000, camera: null });
-  assert.deepEqual(splitCharge(2000, { [CAMERA_META]: '0' }), { ticket: 2000, camera: null });
-  assert.deepEqual(splitCharge(2000, null), { ticket: 2000, camera: null });
+  assert.deepEqual(splitCharge(3500, { [CAMERA_META]: '1500' }), { ticket: 2000, camera: 1500, cardFee: null });
+  assert.deepEqual(splitCharge(2000, {}), { ticket: 2000, camera: null, cardFee: null });
+  assert.deepEqual(splitCharge(2000, { [CAMERA_META]: '0' }), { ticket: 2000, camera: null, cardFee: null });
+  assert.deepEqual(splitCharge(2000, null), { ticket: 2000, camera: null, cardFee: null });
   // Edited by hand in the dashboard, or nonsense: the whole amount stays the
   // ticket's, so the venue's arithmetic is never short.
   for (const bad of ['abc', '-500', '15.5', '9999']) {
-    assert.deepEqual(splitCharge(2000, { [CAMERA_META]: bad }), { ticket: 2000, camera: null }, bad);
+    assert.deepEqual(splitCharge(2000, { [CAMERA_META]: bad }), { ticket: 2000, camera: null, cardFee: null }, bad);
   }
-  assert.deepEqual(splitCharge(null, { [CAMERA_META]: '1500' }), { ticket: null, camera: null });
+  assert.deepEqual(splitCharge(null, { [CAMERA_META]: '1500' }), { ticket: null, camera: null, cardFee: null });
 });
 
 // ── settings ─────────────────────────────────────────────────────────────
@@ -160,7 +160,7 @@ test('ticking the camera moves the same intent to ticket + camera, and back', as
   assert.equal(on.ticketAmount, 2000);
   const live = [...intents.values()].find((i) => i.client_secret === on.clientSecret)!;
   assert.equal(live.metadata[CAMERA_META], '1500');
-  assert.equal(live.description, 'HYPERLINK — TICKET + DISPOSABLE CAMERA');
+  assert.equal(live.description, 'HYPERLINK — TICKET $20 + DISPOSABLE CAMERA $15');
 
   const off = await call(intentRoute, { code: g.code, camera: false });
   assert.equal(off.clientSecret, first.clientSecret);
@@ -202,7 +202,7 @@ test('on a sliding scale the camera rides on top of the tier, and survives a cha
   const a = await call(intentRoute, { code: g.code, tierId: by.SUPPORTER.id, camera: true });
   assert.equal(a.amount, 5000);
   assert.equal(a.ticketAmount, 3500);
-  assert.equal(intents.get(`pi_fake_${made}`)!.description, 'HYPERLINK — SUPPORTER + DISPOSABLE CAMERA');
+  assert.equal(intents.get(`pi_fake_${made}`)!.description, 'HYPERLINK — SUPPORTER $35 + DISPOSABLE CAMERA $15');
 
   const b = await call(intentRoute, { code: g.code, tierId: by.STANDARD.id, camera: true });
   assert.equal(b.clientSecret, a.clientSecret);

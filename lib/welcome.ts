@@ -9,7 +9,7 @@
 import { after } from 'next/server';
 import { getSettings } from './settings';
 import { hasNoInstagram, ticketState, tokenForCode } from './invites';
-import { priceOf, ticketMode, ticketsOn } from './tickets';
+import { ticketModeFor, ticketsOnFor } from './tickets';
 import { sendAcceptance } from './guestmail';
 
 /**
@@ -48,7 +48,7 @@ export async function sendWelcome(
       eventTime: settings.eventTime,
       hood: settings.hood,
       ticketUnpaid:
-        !!node && ticketsOn(settings.ticketUrl, priceOf(settings), node.world) && node.status !== 'paid',
+        !!node && ticketsOnFor(settings, node.world) && node.status !== 'paid',
       noInstagram: o.noInstagram,
     });
   } catch {
@@ -67,7 +67,7 @@ export async function welcomeOnPaid(code: string, origin: string): Promise<boole
   try {
     const [settings, node] = await Promise.all([getSettings(), ticketState(code)]);
     if (!node?.email) return false;
-    if (ticketMode(settings.ticketUrl, priceOf(settings), node.world) !== 'embedded') return false;
+    if (ticketModeFor(settings, node.world) !== 'embedded') return false;
     const noInstagram = await hasNoInstagram(code);
     return await sendWelcome(code, node.email, origin, { noInstagram });
   } catch {

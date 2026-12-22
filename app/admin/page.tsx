@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
-import type { Tier } from '@/lib/tierMath';
+import VenuePanel from '@/components/VenuePanel';
+import { dollars, shownPrice, type Tier } from '@/lib/tierMath';
 import type { WalletSummary } from '@/lib/walletUpdates';
 import {
   type ChainIndex,
@@ -87,6 +88,8 @@ type Settings = {
   /** The money arithmetic under the tiers. Saved by TierEditor. */
   splitPct?: number;
   venueFirst?: number;
+  /** Guests pay the card fee on top. Saved on its own, the moment it flips. */
+  passCardFee?: boolean;
 };
 
 type State = {
@@ -114,6 +117,12 @@ type State = {
     amount: number | null;
     /** Cents paid for a disposable camera; null for none. */
     camera: number | null;
+    /** Cents the guest paid on top for card processing; null for none. */
+    cardFee?: number | null;
+    /** Paid through the venue's Stripe account, with a fee taken on it. */
+    venueSale?: boolean;
+    /** That fee has already been handed back to the venue. */
+    feeReturned?: boolean;
     /** When the door scanner let them in; null until then. */
     checkedInAt: string | null;
   }[];
@@ -756,6 +765,48 @@ export default function Admin() {
     refresh();
   }
 
+  /**
+   * Refund a guest's ticket in full; on a ticket sold through the venue, hand
+   * the fee back to the venue too. On a ticket the venue already refunded in
+   * its own dashboard, only the fee moves (RETURN FEE).
+   */
+  async function refundGuest(g: {
+    code: string;
+    name: string;
+    amount: number | null;
+    camera: number | null;
+    cardFee?: number | null;
+    ticket: string;
+    venueSale?: boolean;
+  }) {
+    const feeOnly = g.ticket === 'refunded';
+    // The whole charge goes back: the camera with the ticket, and the card
+    // fee the guest paid on top of them.
+    const total = (g.amount ?? 0) + (g.camera ?? 0) + (g.cardFee ?? 0);
+    const what = g.camera ? 'ticket and camera' : 'ticket';
+    const ask = feeOnly
+      ? `Hand your fee on ${g.name}'s ticket back to the venue?\n\n` +
+        `The venue refunded this guest from its own dashboard, which left your ` +
+        `fee with you. This moves it to the venue's Stripe balance.`
+      : `Refund ${g.name}'s ${what}${total ? ` (${dollars(total)})` : ''} in full?\n\n` +
+        (g.venueSale ? `Your fee on it goes back to the venue too. ` : '') +
+        `They stay on the list (REMOVE them if they shouldn't come), but the ` +
+        `ticket stops counting as paid. This cannot be undone.`;
+    if (!window.confirm(ask)) return;
+    const res = await post('/api/admin/refund', { code: g.code });
+    if (!res.ok) {
+      setMsg(`COULD NOT REFUND: ${res.message ?? res.reason ?? 'unknown error'}`);
+      return;
+    }
+    const who = g.name.toUpperCase();
+    const parts = [
+      res.refunded ? `REFUNDED ${who} ${dollars(res.refunded)}` : `${who} WAS ALREADY REFUNDED`,
+      res.feeReturned ? `${dollars(res.feeReturned)} OF YOUR FEE WENT BACK TO THE VENUE` : '',
+    ].filter(Boolean);
+    setMsg(parts.join(' · ') + '.');
+    refresh();
+  }
+
   async function purgeDemo() {
     if (!window.confirm('Wipe ALL demo codes and reset the demo counter?')) return;
     const res = await post('/api/admin/demo-purge', {});
@@ -805,6 +856,32 @@ export default function Admin() {
     refresh();
   }
 
+  /**
+   * Who pays Stripe's card fee. Saved the moment it flips, apart from the
+   * form above, because it changes what every guest is charged and should
+   * never ride along unnoticed with an edit to the date.
+   */
+  async function flipCardFee() {
+    if (!state) return;
+    const next = !state.settings.passCardFee;
+    const ask = next
+      ? `Have guests pay the card fee?\n\n` +
+        `Each order gets a processing fee on top, just enough to cover Stripe's ` +
+        `2.9% + 30¢ (a $20 ticket becomes ${dollars(shownPrice(2000, true))}). Every price ` +
+        `guests see includes it. Neither you nor the venue pays Stripe anything.\n\n` +
+        `Applies to checkouts from now on; tickets already paid stay as they were.`
+      : `Stop charging guests the card fee?\n\n` +
+        `Stripe's fee comes out of the ticket money again, from now on.`;
+    if (!window.confirm(ask)) return;
+    const res = await post('/api/admin/settings', { passCardFee: next });
+    if (res.ok) {
+      setMsg(next ? 'GUESTS NOW PAY THE CARD FEE.' : 'THE CARD FEE COMES OUT OF THE TAKINGS AGAIN.');
+      refresh();
+    } else {
+      setMsg(`REJECTED: ${res.error ?? 'unknown error'}`);
+    }
+  }
+
   async function saveSettings() {
     if (!draft) return;
     const cents = centsFromForm(draft.ticketPrice);
@@ -819,7 +896,7 @@ export default function Admin() {
     }
     // Tiers and the money arithmetic save from TierEditor; leave them out of
     // this one, or a stale copy here would put back what was just changed.
-    const { tiers: _tiers, splitPct: _split, venueFirst: _venue, ...fields } = draft;
+    const { tiers: _tiers, splitPct: _split, venueFirst: _venue, passCardFee: _fee, ...fields } = draft;
     const res = await post('/api/admin/settings', {
       ...fields,
       ticketPrice: cents,
@@ -843,8 +920,8 @@ export default function Admin() {
           g.name,
           g.chain || 'NO COLOR',
           g.instagram ? `@${g.instagram}` : g.noInstagram ? 'NO IG (CHOSE)' : 'NO IG',
-          g.ticket === 'paid' ? `PAID${g.tier ? ` ${g.tier}` : ''}` : 'UNPAID',
-          g.camera ? '+CAMERA' : '',
+          g.ticket === 'paid' ? `PAID${g.tier ? ` ${g.tier}` : ''}` : g.ticket === 'refunded' ? 'REFUNDED' : 'UNPAID',
+          g.camera && g.ticket === 'paid' ? '+CAMERA' : '',
           g.phone,
         ]
           .filter(Boolean)
@@ -1313,7 +1390,8 @@ export default function Admin() {
     ? { idx: indexChain(state.codes), byCode: new Map(state.codes.map((x) => [x.code, x])) }
     : null;
   // Disposable cameras bought with tickets: the number to have at the door.
-  const cameras = state?.guests.filter((g) => g.camera).length ?? 0;
+  // A refunded ticket's camera was refunded with it.
+  const cameras = state?.guests.filter((g) => g.camera && g.ticket === 'paid').length ?? 0;
   // Through the door so far, from the scanner's check-ins.
   const arrived = state?.guests.filter((g) => g.checkedInAt).length ?? 0;
 
@@ -1576,6 +1654,19 @@ export default function Admin() {
               [REVERT]
             </span>
           </div>
+          {state && (
+            <div className="line field">
+              <span className="field-label">CARD FEE   </span>
+              <span className="act" onClick={flipCardFee}>
+                {state.settings.passCardFee ? '[GUESTS PAY IT]' : '[TAKINGS PAY IT]'}
+              </span>
+              <span className="dim field-hint">
+                {state.settings.passCardFee
+                  ? `added at checkout, in every price: $20 → ${dollars(shownPrice(2000, true))}. tap to stop`
+                  : `stripe's 2.9% + 30¢ comes out of the ticket money. tap to pass it to guests`}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Google passes update the same way (lib/googleLive.ts). */}
@@ -1666,6 +1757,7 @@ export default function Admin() {
             tiers={state.settings.tiers ?? []}
             splitPct={state.settings.splitPct}
             venueFirst={state.settings.venueFirst}
+            passCardFee={!!state.settings.passCardFee}
             sales={state.sales}
             capacity={state.counts.capacity}
             post={post}
@@ -1673,6 +1765,12 @@ export default function Admin() {
             refresh={refresh}
           />
         )}
+
+        {/* ── VENUE ──────────────────────────────────────────────── */}
+        {/* The venue's own Stripe account (Connect): tickets are sold through
+            it once Stripe has cleared it, and the venue's first cut is
+            settled from here after the night. */}
+        {state && <VenuePanel post={post} say={setMsg} refresh={refresh} />}
 
         {/* ── FREE SLOTS ─────────────────────────────────────────── */}
         {/* Declined invitations nobody has refilled. Each row is a guest who
@@ -1924,9 +2022,22 @@ export default function Admin() {
                   <span className="dim">{'  NO IG'}</span>
                 )}
                 {g.ticket === 'paid' ? (
-                  <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>
+                  <>
+                    <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>{' '}
+                    <span className="act" onClick={() => refundGuest(g)}>[REFUND]</span>
+                  </>
+                ) : g.ticket === 'refunded' ? (
+                  <>
+                    <span className="warn">{'  REFUNDED'}</span>
+                    {g.venueSale && !g.feeReturned ? (
+                      <>
+                        {' '}
+                        <span className="act" onClick={() => refundGuest(g)}>[RETURN FEE]</span>
+                      </>
+                    ) : null}
+                  </>
                 ) : null}
-                {g.camera ? <span>{'  + CAMERA'}</span> : null}
+                {g.camera && g.ticket === 'paid' ? <span>{'  + CAMERA'}</span> : null}
                 {g.checkedInAt ? (
                   <span className="ok">{`  ✓ IN ${new Date(g.checkedInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}</span>
                 ) : null}

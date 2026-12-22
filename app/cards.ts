@@ -1470,10 +1470,14 @@ export function paidLines(paid: {
   tier?: { name: string; price: number } | null;
   /** The disposable camera, in cents, if they added one. */
   camera?: number | null;
+  /** The card processing fee they paid on top, in cents, if any. Listed, so
+   *  the lines add up to what their card was charged. */
+  cardFee?: number | null;
   /** Extra invitations the tier came with, minted and waiting to be sent. */
   extraInvites?: number;
 }): Line[] {
   const camera = paid.camera && paid.camera > 0 ? paid.camera : 0;
+  const fee = paid.cardFee && paid.cardFee > 0 ? paid.cardFee : 0;
   const extra = paid.extraInvites && paid.extraInvites > 0 ? paid.extraInvites : 0;
   return [
     L('> PAYMENT CONFIRMED', 'dim'),
@@ -1483,8 +1487,9 @@ export function paidLines(paid: {
       : []),
     ...(paid.tier ? [L(`  ${paid.tier.name} · ${dollars(paid.tier.price)}`, 'dim')] : []),
     ...(camera ? [L(`  + DISPOSABLE CAMERA · ${dollars(camera)}`, 'dim')] : []),
+    ...(fee ? [L(`  + CARD PROCESSING FEE · ${dollars(fee)}`, 'dim')] : []),
     ...(extra ? [L(`  + ${countWord(extra)} MORE INVITE${extra === 1 ? '' : 'S'}`, 'dim')] : []),
-    ...(paid.position || paid.tier || camera || extra ? [BLANK] : []),
+    ...(paid.position || paid.tier || camera || fee || extra ? [BLANK] : []),
     // Said here, the one moment they are certainly reading: where to collect
     // the camera (the door list marks who bought one), and that the tap leads
     // to the extra invitation. One paragraph, so all of it fits one screen.
