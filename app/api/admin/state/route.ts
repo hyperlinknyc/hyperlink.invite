@@ -7,6 +7,8 @@ import { CHAIN_PALETTE } from '@/lib/config';
 import { tierStats } from '@/lib/tiers';
 import { sweepAddressDrop, walletSummary } from '@/lib/walletUpdates';
 
+import { GUEST_LIST, listPasses } from '@/lib/guestPass';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
@@ -63,7 +65,8 @@ export async function GET(req: Request) {
       // Shown only beside a guest with no Instagram, whose address it carries.
       email: c.no_instagram ? c.email ?? '' : '',
       ticket: c.ticket_status,
-      tier: c.ticket_tier_id != null ? tierName.get(c.ticket_tier_id) ?? '' : '',
+      tier: c.guest_pass ? GUEST_LIST : c.ticket_tier_id != null ? tierName.get(c.ticket_tier_id) ?? '' : '',
+      guestList: !!c.guest_pass,
       amount: c.ticket_amount,
       // A disposable camera to hand them at the door, in cents; null for none.
       camera: c.camera_amount,
@@ -103,5 +106,6 @@ export async function GET(req: Request) {
     taken: { live: liveTaken, demo: demoTaken },
     sales,
     wallet,
+    passes: await listPasses(),
   });
 }

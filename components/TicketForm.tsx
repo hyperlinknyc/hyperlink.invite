@@ -508,12 +508,250 @@ async function post(path: string, body: unknown) {
     .catch(() => null);
 }
 
+/** A seat holding a guest list code: what is left to pay for. */
+type Listed = { cameraPrice: number; passFee: boolean };
+
+const listedOf = (r: { cameraPrice?: unknown; passCardFee?: unknown }): Listed => ({
+  cameraPrice: Number(r.cameraPrice ?? 0),
+  passFee: r.passCardFee === true,
+});
+
+type DeskProps = Props & { onGuestList: (l: Listed) => void };
+
 export default function TicketForm(props: Props) {
-  return props.tiered ? <TieredDesk {...props} /> : <SingleDesk {...props} />;
+  const [listed, setListed] = useState<Listed | null>(null);
+  if (listed) return <GuestDesk {...props} listed={listed} />;
+  return (
+    <>
+      {props.tiered ? (
+        <TieredDesk {...props} onGuestList={setListed} />
+      ) : (
+        <SingleDesk {...props} onGuestList={setListed} />
+      )}
+      <GuestCodeEntry code={props.code} onPaid={props.onPaid} onGuestList={setListed} />
+    </>
+  );
+}
+
+const linkStyle: React.CSSProperties = {
+  background: 'transparent',
+  border: 0,
+  padding: '10px 0',
+  color: 'var(--dim)',
+  font: 'inherit',
+  textDecoration: 'underline',
+  cursor: 'pointer',
+};
+
+const boxButton: React.CSSProperties = {
+  marginTop: 12,
+  width: '100%',
+  padding: '12px 0',
+  background: 'transparent',
+  color: 'var(--green)',
+  border: '1px solid currentColor',
+  font: 'inherit',
+  letterSpacing: '0.08em',
+  cursor: 'pointer',
+};
+
+/** "Have a guest list code?" under the desk: closed until asked for. */
+function GuestCodeEntry({
+  code,
+  onPaid,
+  onGuestList,
+}: {
+  code: string;
+  onPaid: Props['onPaid'];
+  onGuestList: (l: Listed) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function apply() {
+    if (busy || !value.trim()) return;
+    setBusy(true);
+    setNote(null);
+    const r = await post('/api/ticket/guestlist', { code, pass: value });
+    setBusy(false);
+    if (r?.result === 'guestlist') return onGuestList(listedOf(r));
+    if (r?.result === 'paid') return onPaid({ tier: { name: 'GUEST LIST', price: 0 } });
+    setNote(
+      r?.result === 'badpass'
+        ? 'THAT CODE IS NOT ON THE LIST, OR IT HAS BEEN USED.'
+        : r?.result === 'ratelimited'
+          ? 'TOO MANY ATTEMPTS — COOL DOWN'
+          : 'COULD NOT CHECK THAT CODE — TRY AGAIN.'
+    );
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        style={linkStyle}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+      >
+        HAVE A GUEST LIST CODE?
+      </button>
+    );
+  }
+  return (
+    <div className="pay-email" onClick={(e) => e.stopPropagation()} style={{ marginTop: 12 }}>
+      <label htmlFor="guest-code" className="pay-email-label">
+        Guest list code
+      </label>
+      <input
+        id="guest-code"
+        className="pay-email-input"
+        autoCapitalize="characters"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        value={value}
+        disabled={busy}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') void apply();
+        }}
+      />
+      {note ? <div className="pay-email-note bad">{note}</div> : null}
+      <button type="button" style={boxButton} disabled={busy} onClick={apply}>
+        {busy ? 'CHECKING ...' : 'APPLY'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The desk for a guest list seat: the ticket is free. With a camera on sale
+ * they choose whether to buy one; only then is there a card form.
+ */
+function GuestDesk({ code, email, mailBack, onPaid, onMessage, listed }: Props & { listed: Listed }) {
+  const [addr, setAddr] = useState(email ?? '');
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const addrRef = useRef<HTMLInputElement>(null);
+  const [charge, setCharge] = useState<{
+    clientSecret: string;
+    account: string | null;
+    amount: number;
+    cardFee: number;
+  } | null>(null);
+  const free = { name: 'GUEST LIST', price: 0 };
+
+  /** Free ticket, no camera: the address first, so they have a way back in. */
+  async function claim() {
+    if (busy) return;
+    const typed = normalizeEmail(addr);
+    if (!isEmailAddress(typed)) {
+      setNote(typed ? 'THAT IS NOT AN ADDRESS I CAN REACH.' : 'YOUR EMAIL FIRST.');
+      addrRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    const saved = await post('/api/ticket/email', { code, email: typed });
+    if (saved?.result !== 'ok') {
+      setBusy(false);
+      setNote('COULD NOT SAVE YOUR EMAIL — TRY AGAIN.');
+      return;
+    }
+    const to = String(saved.email ?? typed);
+    const r = await post('/api/ticket/guestlist', { code, claim: true });
+    if (r?.result === 'paid') return onPaid({ tier: free, email: to });
+    setBusy(false);
+    onMessage(
+      r?.result === 'busy'
+        ? 'A PAYMENT IS STILL PROCESSING — TRY AGAIN IN A MINUTE.'
+        : 'THE TICKET DESK IS NOT ANSWERING'
+    );
+  }
+
+  async function withCamera() {
+    if (busy) return;
+    setBusy(true);
+    const r = await post('/api/ticket/intent', { code, camera: true });
+    setBusy(false);
+    if (r?.result === 'paid') return onPaid({ tier: free });
+    if (r?.result === 'ok' && r.clientSecret) {
+      setCharge({
+        clientSecret: String(r.clientSecret),
+        account: accountOf(r),
+        amount: Number(r.amount ?? 0),
+        cardFee: Number(r.cardFee ?? 0),
+      });
+      return;
+    }
+    onMessage(WHY[r?.result] ?? 'THE TICKET DESK IS NOT ANSWERING');
+  }
+
+  const options = useMemo(
+    () => (charge ? { clientSecret: charge.clientSecret, appearance: APPEARANCE } : null),
+    [charge]
+  );
+
+  if (charge && options) {
+    return (
+      <div>
+        <button type="button" style={linkStyle} onClick={() => setCharge(null)}>
+          ‹ WITHOUT THE CAMERA
+        </button>
+        <Elements key={charge.clientSecret} stripe={getStripe(charge.account)} options={options}>
+          <Inner
+            code={code}
+            email={addr || email}
+            mailBack={mailBack}
+            payLabel={`[ PAY ${dollars(charge.amount)} ]`}
+            order={orderSummary({
+              ticket: 0,
+              camera: listed.cameraPrice,
+              fee: charge.cardFee,
+              total: charge.amount,
+            })}
+            onPaid={(to) =>
+              onPaid({ tier: free, camera: listed.cameraPrice, cardFee: charge.cardFee || null, email: to })
+            }
+            onMessage={onMessage}
+          />
+        </Elements>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div style={{ padding: '4px 0 12px' }}>GUEST LIST — YOUR TICKET IS FREE.</div>
+      <EmailField
+        value={addr}
+        note={note}
+        hint={mailBack ? 'YOUR CONFIRMATION, AND YOUR WAY BACK IN.' : 'YOUR CONFIRMATION GOES HERE.'}
+        disabled={busy}
+        inputRef={addrRef}
+        onChange={(v) => {
+          setAddr(v);
+          if (note) setNote(null);
+        }}
+      />
+      <button type="button" style={boxButton} disabled={busy} onClick={claim}>
+        {busy ? 'WORKING ...' : '[ CLAIM YOUR TICKET ]'}
+      </button>
+      {listed.cameraPrice > 0 ? (
+        <button type="button" style={linkStyle} disabled={busy} onClick={withCamera}>
+          {`ADD A DISPOSABLE CAMERA · ${dollars(shownPrice(listed.cameraPrice, listed.passFee))}`}
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 /** One price for everyone: the form opens straight away. */
-function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
+function SingleDesk({ code, email, mailBack, onPaid, onMessage, onGuestList }: DeskProps) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   /** The connected account the intent lives on; null: ours. */
   const [account, setAccount] = useState<string | null>(null);
@@ -547,6 +785,7 @@ function SingleDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
     (async () => {
       const r = await firstAsk('/api/ticket/intent', code);
       if (r?.result === 'paid') return onPaid();
+      if (r?.result === 'guestlist') return onGuestList(listedOf(r));
       if (r?.result === 'ok' && r.clientSecret) {
         setAmount(Number(r.amount ?? 0));
         setTicketAmount(Number(r.ticketAmount ?? 0));
@@ -694,7 +933,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * pick another until they pay. The price is never sent from here: the
  * browser names a tier, the server reads its price and charges that.
  */
-function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
+function TieredDesk({ code, email, mailBack, onPaid, onMessage, onGuestList }: DeskProps) {
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [holdMinutes, setHoldMinutes] = useState(20);
   const [failed, setFailed] = useState<string | null>(null);
@@ -739,6 +978,7 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
       // Only the first load may use the early answer; a reload is for news.
       const r = await (first ? firstAsk('/api/ticket/tiers', code) : post('/api/ticket/tiers', { code }));
       if (r?.result === 'paid') return onPaid();
+      if (r?.result === 'guestlist') return onGuestList(listedOf(r));
       if (r?.result === 'ok' && Array.isArray(r.tiers)) {
         const list = r.tiers as Offer[];
         setPicked((was) =>
@@ -776,6 +1016,7 @@ function TieredDesk({ code, email, mailBack, onPaid, onMessage }: Props) {
     ]);
     setHolding(null);
     if (r?.result === 'paid') return onPaid();
+    if (r?.result === 'guestlist') return onGuestList(listedOf(r));
     if (r?.result === 'ok' && r.clientSecret) {
       setCamera(!!r.camera);
       setChosen({

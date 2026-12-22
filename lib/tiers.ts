@@ -187,7 +187,8 @@ async function worldCounts(world: number, except = ''): Promise<WorldCounts> {
     `WITH bar AS (${WAVE_BAR})
      SELECT c.ticket_tier_id AS id,
             count(*) FILTER (WHERE c.ticket_status = 'paid')::int AS paid,
-            count(*) FILTER (WHERE c.ticket_status = 'paid' AND ${OPENS_WAVES('t')})::int AS wave_paid,
+            count(*) FILTER (WHERE c.ticket_status = 'paid' AND c.guest_pass IS NULL
+                               AND ${OPENS_WAVES('t')})::int AS wave_paid,
             count(*) FILTER (WHERE c.ticket_status <> 'paid' AND c.tier_slot IS NOT NULL)::int AS held,
             count(*) FILTER (WHERE (c.tier_slot IS NOT NULL OR c.ticket_status = 'paid')
                                AND c.code <> $2)::int AS taken,
@@ -346,7 +347,7 @@ export async function holdTier(code: string, tier: Tier): Promise<HoldResult> {
          bar AS (${WAVE_BAR}),
          paid AS (
            SELECT x.ticket_tier_id AS tier_id, count(*)::int AS n,
-                  count(*) FILTER (WHERE ${OPENS_WAVES('pt')})::int AS w
+                  count(*) FILTER (WHERE x.guest_pass IS NULL AND ${OPENS_WAVES('pt')})::int AS w
              FROM codes x
              JOIN me ON x.world = me.world
              CROSS JOIN bar

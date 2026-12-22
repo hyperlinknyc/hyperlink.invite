@@ -113,6 +113,7 @@ type State = {
     email: string;
     ticket: string;
     tier: string;
+    guestList?: boolean;
     /** Cents charged, once paid. */
     amount: number | null;
     /** Cents paid for a disposable camera; null for none. */
@@ -131,6 +132,15 @@ type State = {
   door: { source: 'admin' | 'env' | 'none'; changedAt: string | null };
   /** Passes in Apple Wallet, and the address alert. */
   wallet?: WalletSummary;
+  passes?: {
+    pass: string;
+    world: number;
+    note: string;
+    usedBy: string | null;
+    usedName: string | null;
+    claimed: boolean;
+    removed: boolean;
+  }[];
   palette: ChainColor[];
   /** Colours on a chain someone is still in, per world. */
   taken: { live: string[]; demo: string[] };
@@ -348,6 +358,103 @@ function TreeGutter({ cells }: { cells: Gutter }) {
         <span key={i} className={`tg tg-${c}`} />
       ))}
     </span>
+  );
+}
+
+/**
+ * Guest list codes (lib/guestPass.ts): one per free spot, used once. The guest
+ * still needs their own invitation; they type the code at the ticket step.
+ */
+function GuestListPanel({
+  passes,
+  post,
+  say,
+  refresh,
+}: {
+  passes: NonNullable<State['passes']>;
+  post: (path: string, body: unknown) => Promise<{ ok?: boolean; pass?: string }>;
+  say: (text: string) => void;
+  refresh: () => void;
+}) {
+  const [note, setNote] = useState('');
+  const used = passes.filter((p) => p.world === 1 && p.claimed).length;
+  const live = passes.filter((p) => p.world === 1 && !p.removed).length;
+
+  async function make(world: 'live' | 'demo') {
+    const res = await post('/api/admin/guest-pass', { world, note });
+    say(res.ok ? `GUEST LIST CODE ${res.pass} MADE.` : 'COULD NOT MAKE A CODE.');
+    if (res.ok) setNote('');
+    refresh();
+  }
+
+  async function remove(pass: string) {
+    if (!window.confirm(`Delete guest list code ${pass}? It will stop working.`)) return;
+    const r = await fetch('/api/admin/guest-pass', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pass }),
+    }).then((x) => x.json());
+    say(r.ok ? `${pass} DELETED.` : `${pass} IS IN USE. REMOVE THE GUEST FIRST.`);
+    refresh();
+  }
+
+  return (
+    <div className="admin-block">
+      <div className="line dim">
+        ── GUEST LIST ({live} CODES · {used} USED) ───────────
+      </div>
+      <div className="line dim">
+        One code, one free ticket. The guest still needs an invite link and enters the code at the
+        ticket step. A camera is still paid.
+      </div>
+      <div className="line field">
+        <span className="field-label">FOR </span>
+        <input
+          type="text"
+          value={note}
+          maxLength={60}
+          placeholder="name, optional"
+          onChange={(e) => setNote(e.target.value)}
+          style={{ background: 'transparent', color: 'inherit', border: '1px solid currentColor', font: 'inherit' }}
+        />{' '}
+        <span className="act" onClick={() => make('live')}>
+          [MAKE CODE]
+        </span>{' '}
+        <span className="act dim" onClick={() => make('demo')}>
+          [MAKE TEST CODE]
+        </span>
+      </div>
+      {passes.map((p) => (
+        <div className="line" key={p.pass}>
+          <span className="nw">{p.pass}</span>
+          {p.world !== 1 ? <span className="dim">{'  TEST'}</span> : null}
+          {p.note ? <span>{`  ${p.note}`}</span> : null}
+          <span className={p.claimed ? 'ok' : 'dim'}>
+            {p.removed
+              ? '  GUEST REMOVED'
+              : p.claimed
+                ? `  USED BY ${p.usedName ?? p.usedBy}`
+                : p.usedBy
+                  ? `  ENTERED BY ${p.usedName ?? p.usedBy}`
+                  : '  NOT USED'}
+          </span>{' '}
+          <span
+            className="act"
+            onClick={() => {
+              navigator.clipboard?.writeText(p.pass);
+              say(`${p.pass} COPIED.`);
+            }}
+          >
+            [COPY]
+          </span>{' '}
+          {p.claimed ? null : (
+            <span className="act" onClick={() => remove(p.pass)}>
+              [DELETE]
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -1766,6 +1873,11 @@ export default function Admin() {
           />
         )}
 
+        {/* ── GUEST LIST ─────────────────────────────────────────── */}
+        {state && (
+          <GuestListPanel passes={state.passes ?? []} post={post} say={setMsg} refresh={refresh} />
+        )}
+
         {/* ── VENUE ──────────────────────────────────────────────── */}
         {/* The venue's own Stripe account (Connect): tickets are sold through
             it once Stripe has cleared it, and the venue's first cut is
@@ -2024,7 +2136,9 @@ export default function Admin() {
                 {g.ticket === 'paid' ? (
                   <>
                     <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>{' '}
-                    <span className="act" onClick={() => refundGuest(g)}>[REFUND]</span>
+                    {g.guestList && !g.camera ? null : (
+                      <span className="act" onClick={() => refundGuest(g)}>[REFUND]</span>
+                    )}
                   </>
                 ) : g.ticket === 'refunded' ? (
                   <>

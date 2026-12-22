@@ -80,7 +80,16 @@ export async function POST(req: Request) {
   let tier: { id: number; name: string; price: number } | null = null;
   /** Extra invitations the chosen tier comes with, once paid. */
   let bonus = 0;
-  if (settings.tiers.length) {
+  // A guest list seat (lib/guestPass.ts): the ticket is free, so there is a
+  // charge only for a camera.
+  const listed = !!node.guestPass;
+  if (listed) {
+    const price = Math.max(0, settings.cameraPrice);
+    if (body.camera !== true || !price) {
+      return NextResponse.json({ result: 'guestlist', cameraPrice: price, passCardFee: settings.passCardFee });
+    }
+    amount = 0;
+  } else if (settings.tiers.length) {
     const want = Number(body.tierId);
     const t = settings.tiers.find((x) => x.id === want);
     if (!t) return NextResponse.json({ result: 'notier' });
@@ -96,7 +105,7 @@ export async function POST(req: Request) {
     // guest picked from (the tiers route) did not offer it either.
     bonus = t.bonusInvites > 0 && !(await isFull(node.world)) ? t.bonusInvites : 0;
   }
-  if (amount <= 0) return NextResponse.json({ result: 'free' });
+  if (amount <= 0 && !listed) return NextResponse.json({ result: 'free' });
 
   // The camera, on top of whatever the ticket costs. Asked for by the browser,
   // priced here. Off sale (0) means a stale tick from an old page buys nothing.
@@ -141,7 +150,9 @@ export async function POST(req: Request) {
   // venue can see which sales carried a camera. Blank for one plain ticket
   // with nothing added, as before.
   const items = [
-    ...(tier || camera || cardFee ? [`${tier?.name ?? 'TICKET'} ${dollars(ticketAmount)}`] : []),
+    ...(tier || camera || cardFee
+      ? [`${tier?.name ?? (listed ? 'GUEST LIST' : 'TICKET')} ${dollars(ticketAmount)}`]
+      : []),
     ...(camera ? [`DISPOSABLE CAMERA ${dollars(camera)}`] : []),
     ...(cardFee ? [`CARD PROCESSING FEE ${dollars(cardFee)}`] : []),
   ];

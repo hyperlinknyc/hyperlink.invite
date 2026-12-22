@@ -1110,6 +1110,7 @@ const NEW_EPOCH = `md5(random()::text || clock_timestamp()::text || id::text)`;
 /** Admin: wipe the demo world back to zero. Never touches the live party. */
 export async function purgeDemo(): Promise<number> {
   const rows = await q(`DELETE FROM codes WHERE world = $1 RETURNING id`, [WORLD_DEMO]);
+  await q(`DELETE FROM guest_passes WHERE world = $1`, [WORLD_DEMO]);
   // next_position resets here, unlike on a removal. Nothing survives a purge,
   // so no position can collide — and leaving it climbing made the next demo
   // guest read as "GUEST 11" in a five-seat world.
@@ -1141,6 +1142,9 @@ export async function purgeLive(): Promise<{ codes: number; guests: number }> {
   const rows = await q(
     `WITH del AS (
        DELETE FROM codes WHERE world = $1 RETURNING status
+     ),
+     passes AS (
+       DELETE FROM guest_passes WHERE world = $1 RETURNING pass
      ),
      reset AS (
        UPDATE event_state
@@ -1179,6 +1183,7 @@ export type CodeRow = {
   no_instagram: boolean;
   ticket_status: string;
   ticket_tier_id: number | null;
+  guest_pass: string | null;
   ticket_amount: number | null;
   /** The disposable camera bought with the ticket, in cents; null for none. */
   camera_amount: number | null;
@@ -1201,7 +1206,7 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
                       invitee_phone, passphrase, sms_status, chain_color,
                       slot, email, instagram, no_instagram, ticket_status,
                       ticket_tier_id, ticket_amount, camera_amount, card_fee, stripe_account,
-                      fee_returned, declined_reason,
+                      guest_pass, fee_returned, declined_reason,
                       created_at::text, decided_at::text, checked_in_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
@@ -1366,6 +1371,8 @@ export type TicketState = {
   /** The account that intent lives on: the venue's acct_…, or null for the
    *  platform's own. Every call about the intent goes to this account. */
   stripeAccount: string | null;
+  /** The guest list code this seat is holding (lib/guestPass.ts). */
+  guestPass: string | null;
   email: string | null;
   position: number | null;
   world: World;
@@ -1373,7 +1380,8 @@ export type TicketState = {
 
 export async function ticketState(code: string): Promise<TicketState | null> {
   const rows = await q(
-    `SELECT ticket_status, stripe_payment_intent, stripe_account, email, position, status, world
+    `SELECT ticket_status, stripe_payment_intent, stripe_account, email, position, status, world,
+            guest_pass
      FROM codes WHERE code = $1`,
     [code]
   );
@@ -1382,6 +1390,7 @@ export async function ticketState(code: string): Promise<TicketState | null> {
     status: String(rows[0].ticket_status ?? 'unclaimed'),
     intentId: (rows[0].stripe_payment_intent as string | null) ?? null,
     stripeAccount: (rows[0].stripe_account as string | null) || null,
+    guestPass: (rows[0].guest_pass as string | null) || null,
     email: (rows[0].email as string | null) ?? null,
     position: rows[0].position === null ? null : Number(rows[0].position),
     world: Number(rows[0].world) as World,

@@ -226,6 +226,20 @@ const SCHEMA: Stmt[] = [
   // says by the time it runs.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS card_fee INT`,
 
+  // ── guest list ────────────────────────────────────────────────────────
+  // Single-use free-ticket codes made in /admin (lib/guestPass.ts), and the
+  // one a seat is holding.
+  `CREATE TABLE IF NOT EXISTS guest_passes (
+    pass TEXT PRIMARY KEY,
+    world INT NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT '',
+    used_by TEXT,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS guest_passes_used_by ON guest_passes (used_by)`,
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS guest_pass TEXT`,
+
   // ── ticket tiers ───────────────────────────────────────────────────────
   // A sliding scale: each tier is a price a guest may choose, some of them
   // limited in number. Global, like the rest of the settings; the count of
