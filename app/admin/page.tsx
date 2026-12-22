@@ -367,12 +367,17 @@ function TreeGutter({ cells }: { cells: Gutter }) {
  */
 function GuestListPanel({
   passes,
+  colors,
   post,
   say,
   refresh,
 }: {
   passes: NonNullable<State['passes']>;
-  post: (path: string, body: unknown) => Promise<{ ok?: boolean; pass?: string }>;
+  colors: string[];
+  post: (
+    path: string,
+    body: unknown
+  ) => Promise<{ ok?: boolean; pass?: string; seed?: string; color?: string; passes?: string[] }>;
   say: (text: string) => void;
   refresh: () => void;
 }) {
@@ -384,6 +389,29 @@ function GuestListPanel({
     const res = await post('/api/admin/guest-pass', { world, note });
     say(res.ok ? `GUEST LIST CODE ${res.pass} MADE.` : 'COULD NOT MAKE A CODE.');
     if (res.ok) setNote('');
+    refresh();
+  }
+
+  const [dj, setDj] = useState('');
+  const [djColor, setDjColor] = useState('');
+  /** The kit just made, as the message to send the DJ. */
+  const [kit, setKit] = useState('');
+
+  async function makeKit() {
+    if (!dj.trim()) return say('TYPE THE DJ’S NAME FIRST.');
+    const res = await post('/api/admin/dj-kit', { name: dj, color: djColor });
+    if (!res.ok) return say('NO KIT MADE. PICK A COLOR AND TRY AGAIN.');
+    const [own, ...friends] = res.passes ?? [];
+    setKit(
+      [
+        `Your invite: ${window.location.origin}/?c=${res.seed}`,
+        `Your guest list code (free ticket): ${own}`,
+        `Guest list codes for your two people: ${friends.join(', ')}`,
+        'Send them their invites from your link, with one code each.',
+      ].join('\n')
+    );
+    say(`${res.color} DJ KIT MADE FOR ${dj.trim().toUpperCase()}.`);
+    setDj('');
     refresh();
   }
 
@@ -424,6 +452,50 @@ function GuestListPanel({
           [MAKE TEST CODE]
         </span>
       </div>
+      <div className="line field">
+        <span className="field-label">DJ </span>
+        <input
+          type="text"
+          value={dj}
+          maxLength={40}
+          placeholder="DJ name"
+          onChange={(e) => setDj(e.target.value)}
+          style={{ background: 'transparent', color: 'inherit', border: '1px solid currentColor', font: 'inherit' }}
+        />{' '}
+        <select
+          value={djColor}
+          aria-label="DJ chain color"
+          onChange={(e) => setDjColor(e.target.value)}
+          style={{ background: '#08090b', color: 'inherit', border: '1px solid currentColor', font: 'inherit' }}
+        >
+          <option value="">NEXT FREE COLOR</option>
+          {colors.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>{' '}
+        <span className="act" onClick={makeKit}>
+          [MAKE DJ KIT]
+        </span>
+      </div>
+      {kit ? (
+        <div className="line">
+          <div style={{ whiteSpace: 'pre-wrap' }}>{kit}</div>
+          <span
+            className="act"
+            onClick={() => {
+              navigator.clipboard?.writeText(kit);
+              say('KIT COPIED.');
+            }}
+          >
+            [COPY MESSAGE]
+          </span>{' '}
+          <span className="act" onClick={() => setKit('')}>
+            [DISMISS]
+          </span>
+        </div>
+      ) : null}
       {passes.map((p) => (
         <div className="line" key={p.pass}>
           <span className="nw">{p.pass}</span>
@@ -1875,7 +1947,13 @@ export default function Admin() {
 
         {/* ── GUEST LIST ─────────────────────────────────────────── */}
         {state && (
-          <GuestListPanel passes={state.passes ?? []} post={post} say={setMsg} refresh={refresh} />
+          <GuestListPanel
+            passes={state.passes ?? []}
+            colors={state.palette.map((p) => p.name)}
+            post={post}
+            say={setMsg}
+            refresh={refresh}
+          />
         )}
 
         {/* ── VENUE ──────────────────────────────────────────────── */}

@@ -678,6 +678,11 @@ places.
 `[DELETE]` kills a code nobody has finished with. To take back a claimed one,
 remove the guest. `[MAKE TEST CODE]` makes one that works on a demo pass only.
 
+**DJ kit.** Under GUEST LIST, type the DJ's name, pick a chain color and tap
+`[MAKE DJ KIT]`. It mints their seed and three codes noted with their name
+(theirs and two friends'), with a message to copy and send. Three codes come
+out of your guest list spots.
+
 ### Disposable camera add-on
 
 `/admin → CAMERA $` (default `15`). House cameras are free for everyone on
