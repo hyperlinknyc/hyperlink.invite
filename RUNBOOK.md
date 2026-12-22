@@ -303,7 +303,7 @@ so a guest can't change what they're charged. `[LOAD SUGGESTED]` fills in:
 | ACCESSIBILITY | $20 | THE SAME NIGHT, FOR A LITTLE LESS | 40 | 10 at a time, next every 30 sold at $25+ | — | — |
 | SUGGESTED | $25 | COVERS YOUR NIGHT | none | — | — | — |
 | BRING ONE MORE | $30 | EVERY 4 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 4 paid | 1 |
-| PAY IT FORWARD | $35 | EVERY 2 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 2 paid | 1 |
+| PAY IT FORWARD | $35 | EVERY 2 OF THESE OPENS A $5 SPOT | none | — | +1 HONOR spot every 2 paid | 2 |
 
 The math behind the top two: a $5 place is $20 short of SUGGESTED, so it
 takes 4 tickets that are $5 over ($30) or 2 that are $10 over ($35) to pay
@@ -322,7 +322,7 @@ whole scale can be compared without tapping anything. Tapping a row picks it
 and opens its longer **description** in place of the short line;
 `CONTINUE WITH $N` goes on to the card form. Keep the short line to what the
 tier does, and leave extra invites out of both: the list adds `+1 INVITE`
-itself, and drops it once the room is full. A limited tier says `LIMITED`
+(or `+2 INVITES`) itself, and drops it once the room is full. A limited tier says `LIMITED`
 at the end of its description once picked; on its closed row only if the
 short line says so (the preset does for $5, not for $20, whose line is too
 long for it).

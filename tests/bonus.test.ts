@@ -25,6 +25,7 @@ import {
   reissueInvite,
 } from '../lib/invites';
 import { saveTiers } from '../lib/tiers';
+import { SUGGESTED_TIERS } from '../lib/tierMath';
 import { BONUS_META, bonusInvitesOf } from '../lib/tickets';
 import { stripe } from '../lib/stripe';
 import { POST as intentRoute } from '../app/api/ticket/intent/route';
@@ -153,6 +154,34 @@ test('paying for a tier with an extra invitation mints it, in slot 3', async () 
   );
   assert.equal(Number(rows[0].depth), Number(rows[0].pdepth) + 1);
   assert.equal(rows[0].chain_color, rows[0].pcolor);
+});
+
+test('the suggested $35 tier comes with two extra invitations, in slots 3 and 4', async () => {
+  await reset(40);
+  await q(`DELETE FROM ticket_tiers`);
+  intents.clear();
+  assert.ok((await updateSettings({ ticketPrice: 0, cameraPrice: 0 })).ok);
+  const saved = await saveTiers(SUGGESTED_TIERS);
+  assert.ok(saved.ok, JSON.stringify(saved));
+  const by = Object.fromEntries(saved.tiers.map((t) => [t.name, t]));
+  assert.equal(by['BRING ONE MORE'].bonusInvites, 1);
+  assert.equal(by['PAY IT FORWARD'].bonusInvites, 2);
+
+  const g = await guest('FORWARD');
+  const offers = await call(tiersRoute, { code: g.code });
+  const forward = offers.tiers.find((t: { name: string }) => t.name === 'PAY IT FORWARD');
+  assert.equal(forward.bonusInvites, 2, 'the list shows +2 INVITES');
+
+  const { reply, intent } = await buy(g.code, by['PAY IT FORWARD'].id);
+  assert.equal(reply.bonusInvites, 2);
+  assert.equal(intent.metadata[BONUS_META], '2');
+  const slots = await inviteSlots(g.code);
+  assert.deepEqual(slots.map((i) => i.slot), [1, 2, 3, 4]);
+  assert.ok(slots.slice(2).every((i) => i.status === 'unused'));
+
+  // Told again, by the webhook after the browser: still two, not four.
+  await grantBonusInvites(g.code, 2);
+  assert.deepEqual(await slotsOf(g.code), [1, 2, 3, 4]);
 });
 
 test('the same payment reported again and again still mints it once', async () => {

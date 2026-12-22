@@ -135,7 +135,8 @@ export const SUGGESTED_TIERS: TierDraft[] = [
     // Index 0: HONOR SYSTEM, at the top.
     sponsors: 0,
     sponsorEvery: 2,
-    bonusInvites: 1,
+    // Two, as the concept packet promises the venue: $30 adds one, $35 two.
+    bonusInvites: 2,
   },
 ];
 
