@@ -5,138 +5,247 @@ import { INTRO_MS, Logo } from './Logo';
 
 /** The steel opening: the mark flickers up as it always has, two steel chains
  *  swing in and slam onto it, and the hit sets off every chain colour. Played
- *  whole every time: the slam is the point. True black behind, so it sits on
- *  the page's own. Cached for a year (next.config.mjs): a new cut needs a new
- *  file name. */
-const SRC = '/opening/steel-3.mp4';
+ *  whole every time: the slam is the point.
+ *
+ *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
+ *  refuse, delay or hide videos that start by themselves, and each did it
+ *  differently. The pack is a count, that many sizes (all uint32, little
+ *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
+ *  a new cut needs a new file name. */
+const SRC = '/opening/steel-4.bin';
+const FPS = 30;
 
-/** The same film as a moving picture, for a browser that refuses to start a
- *  video by itself (Low Power Mode, Safari's Auto-Play setting). Pictures are
- *  never refused. Only fetched when needed. */
-const STILL_SRC = '/opening/steel-3.webp';
-const FILM_MS = 3730;
-
-/** How long the film gets to start before the drawn mark plays instead. */
+/** Frames in hand before it starts: enough to ride out a hiccup. */
+const LEAD = 24;
+/** Frames decoded ahead of the one showing. All of them at once is ~400MB. */
+const AHEAD = 8;
+/** How long it gets to start before the drawn mark plays instead. */
 const START_WAIT_MS = 1800;
+/** How long one frame may hold, mid-film, before the opening is cut short. */
+const STALL_MS = 1500;
 
-/** Slack past the film's own length before a stalled one is given up on. */
-const STALL_MS = 700;
+type Pic = ImageBitmap | HTMLImageElement;
+type Reel = { count: number; frames: Blob[]; failed: boolean };
+
+/** Fills `reel` as the bytes land, so a slow line can start before the end. */
+async function load(reel: Reel, signal: AbortSignal) {
+  try {
+    const res = await fetch(SRC, { signal });
+    if (!res.ok || !res.body) throw new Error(String(res.status));
+    const reader = res.body.getReader();
+    let buf = new Uint8Array(1 << 20);
+    let have = 0;
+    let sizes: number[] | null = null;
+    let at = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (have + value.length > buf.length) {
+        const more = new Uint8Array(Math.max(buf.length * 2, have + value.length));
+        more.set(buf.subarray(0, have));
+        buf = more;
+      }
+      buf.set(value, have);
+      have += value.length;
+      const dv = new DataView(buf.buffer);
+      if (!sizes) {
+        if (have < 4) continue;
+        const n = dv.getUint32(0, true);
+        at = 4 + n * 4;
+        if (have < at) continue;
+        sizes = Array.from({ length: n }, (_, i) => dv.getUint32(4 + i * 4, true));
+        reel.count = n;
+      }
+      while (reel.frames.length < sizes.length && at + sizes[reel.frames.length] <= have) {
+        const size = sizes[reel.frames.length];
+        reel.frames.push(new Blob([buf.slice(at, at + size)], { type: 'image/webp' }));
+        at += size;
+      }
+    }
+    if (!reel.count || reel.frames.length < reel.count) throw new Error('short');
+  } catch {
+    reel.failed = true;
+  }
+}
+
+async function decode(blob: Blob): Promise<Pic> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob);
+    } catch {}
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const drop = (p?: Pic) => {
+  if (p && 'close' in p) p.close();
+};
 
 /**
  * Mounted from the server's HTML, idle, so the film is already downloading
- * while the page's code loads. `run` starts it; `onDone` is called once, when
- * whatever played has finished. A browser that refuses it gets the same
- * film as a picture; a line too slow for either gets the drawn logo's
- * opening, so nobody is left on a black screen.
+ * while the guest looks at black. `run` starts it; `onDone` is called once,
+ * when whatever played has finished. A line too slow for it gets the drawn
+ * logo's opening, so nobody is left on a black screen.
  */
 export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
-  const ref = useRef<HTMLVideoElement>(null);
+  const ref = useRef<HTMLCanvasElement>(null);
+  const reelRef = useRef<Reel | null>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
-  const [show, setShow] = useState<'none' | 'film' | 'picture' | 'drawn'>('none');
-  const [picture, setPicture] = useState<string | null>(null);
-  const pictureShownRef = useRef<() => void>(() => {});
+  const [show, setShow] = useState<'none' | 'film' | 'drawn'>('none');
 
   useEffect(() => {
-    const v = ref.current;
-    if (!run || !v) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const stop = new AbortController();
+    const reel: Reel = { count: 0, frames: [], failed: false };
+    reelRef.current = reel;
+    void load(reel, stop.signal);
+    return () => stop.abort();
+  }, []);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!run || !canvas) return;
     let over = false;
-    let timer: ReturnType<typeof setTimeout>;
-    let state: 'waiting' | 'film' | 'picture' | 'drawn' = 'waiting';
-    let url: string | null = null;
+    let raf = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pics = new Map<number, Pic>();
+    const asked = new Set<number>();
+    let broken = false;
 
     const finish = () => {
       if (over) return;
       over = true;
-      clearTimeout(timer);
-      v.pause();
+      cancelAnimationFrame(raf);
+      pics.forEach(drop);
+      pics.clear();
       setShow('none');
       doneRef.current();
     };
     const drawn = () => {
-      if (over || state !== 'waiting') return;
-      state = 'drawn';
-      clearTimeout(timer);
-      v.pause();
+      cancelAnimationFrame(raf);
       setShow('drawn');
       timer = setTimeout(finish, INTRO_MS);
     };
-    // Refused: same film, as a picture. It gets the same time
-    // to arrive, so a line too slow for it falls through to the drawn mark.
-    const refused = async () => {
-      if (over || state !== 'waiting') return;
-      clearTimeout(timer);
-      timer = setTimeout(drawn, START_WAIT_MS);
-      try {
-        const res = await fetch(STILL_SRC);
-        if (!res.ok) throw new Error(String(res.status));
-        const blob = await res.blob();
-        if (over || state !== 'waiting') return;
-        // A fresh address each time, so it starts from its first frame.
-        url = URL.createObjectURL(blob);
-        pictureShownRef.current = () => {
-          if (over || state !== 'waiting') return;
-          state = 'picture';
-          clearTimeout(timer);
-          setShow('picture');
-          timer = setTimeout(finish, FILM_MS);
-        };
-        setPicture(url);
-      } catch {
-        drawn();
+
+    const ask = (from: number, reel: Reel) => {
+      for (let i = from; i < Math.min(from + AHEAD, reel.frames.length); i++) {
+        if (asked.has(i)) continue;
+        asked.add(i);
+        decode(reel.frames[i]).then(
+          (p) => (over || i <= shown ? drop(p) : void pics.set(i, p)),
+          () => (broken = true),
+        );
       }
     };
-    const playing = () => {
-      if (over || state !== 'waiting') return;
-      state = 'film';
-      clearTimeout(timer);
-      setShow('film');
-      const left = (v.duration || 3.7) - v.currentTime;
-      timer = setTimeout(finish, left * 1000 + STALL_MS);
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#08090b';
+    const paint = (p: Pic) => {
+      if (!ctx) return;
+      const { width: w, height: h } = canvas;
+      // The film's own black lifts to the page's, so no edge shows.
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'screen';
+      ctx.drawImage(p, 0, 0, w, h);
+      // Top and bottom fade out; so do the sides where the screen is wider
+      // than the film, or the chains would end in mid-air.
+      ctx.globalCompositeOperation = 'destination-out';
+      const fade = (x1: number, y1: number, edge: number) => {
+        const g = ctx.createLinearGradient(0, 0, x1, y1);
+        g.addColorStop(0, '#000');
+        g.addColorStop(edge, 'rgba(0,0,0,0)');
+        g.addColorStop(1 - edge, 'rgba(0,0,0,0)');
+        g.addColorStop(1, '#000');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      };
+      fade(0, h, 0.12);
+      if (window.innerWidth > canvas.clientWidth) fade(w, 0, 0.16);
     };
 
-    v.addEventListener('playing', playing);
-    v.addEventListener('ended', finish);
-    timer = setTimeout(drawn, START_WAIT_MS);
-    // React does not write `muted` into the HTML, and phones only autoplay
-    // a film they know is silent.
-    v.muted = true;
-    v.currentTime = 0;
-    v.play().catch(refused);
+    // The clock only runs while the tab is on screen (rAF), and holds on a
+    // frame that has not landed, so nothing is played unseen or skipped.
+    let last = 0;
+    let waited = 0;
+    let held = 0;
+    let clock = -1;
+    let shown = -1;
+    const tick = (now: number) => {
+      if (over) return;
+      const dt = last ? Math.min(100, now - last) : 0;
+      last = now;
+      const reel = reelRef.current;
+      if (!ctx || !reel) return drawn();
+
+      if (clock < 0) {
+        waited += dt;
+        ask(0, reel);
+        const lead = reel.count > 0 && reel.frames.length >= Math.min(LEAD, reel.count);
+        if (lead && pics.has(0)) {
+          clock = 0;
+          setShow('film');
+        } else if (broken || reel.failed || waited > START_WAIT_MS) return drawn();
+      } else {
+        clock += dt;
+        const want = Math.floor((clock * FPS) / 1000);
+        if (want >= reel.count) return finish();
+        ask(shown + 1, reel);
+        // The newest frame that is both due and ready.
+        let next = want;
+        while (next > shown && !pics.has(next)) next--;
+        if (next === shown && want > shown) {
+          held += dt;
+          clock = ((shown + 1) * 1000) / FPS;
+          if (broken || held > STALL_MS) return finish();
+        }
+        if (next > shown) {
+          held = 0;
+          paint(pics.get(next)!);
+          for (let i = shown; i <= next; i++) {
+            drop(pics.get(i));
+            pics.delete(i);
+          }
+          shown = next;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
 
     return () => {
       over = true;
       clearTimeout(timer);
-      v.pause();
-      v.removeEventListener('playing', playing);
-      v.removeEventListener('ended', finish);
-      if (url) URL.revokeObjectURL(url);
+      cancelAnimationFrame(raf);
+      pics.forEach(drop);
     };
   }, [run]);
 
   return (
     <>
-      <video
+      <link
+        rel="preload"
+        as="fetch"
+        href={SRC}
+        crossOrigin="anonymous"
+        media="(prefers-reduced-motion: no-preference)"
+      />
+      <canvas
         ref={ref}
         className={`opening${show === 'film' ? ' on' : ''}`}
-        src={SRC}
-        muted
-        playsInline
-        preload="auto"
-        disablePictureInPicture
+        width={960}
+        height={960}
         aria-hidden="true"
-        tabIndex={-1}
       />
-      {picture && show !== 'drawn' && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className={`opening${show === 'picture' ? ' on' : ''}`}
-          src={picture}
-          alt=""
-          onLoad={() => pictureShownRef.current()}
-          onError={() => setPicture(null)}
-        />
-      )}
       {show === 'drawn' && <Logo glitch />}
     </>
   );
