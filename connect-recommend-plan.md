@@ -2,8 +2,19 @@
 
 *Drafted 2026-12-18. Not yet confirmed with the venue — see **M. Open questions**.*
 
-*Status: built on this branch (sections A–H, J steps 2–4, and the review items 1–5); not yet run
-against Stripe. How to operate it: RUNBOOK → Selling through the venue's account.*
+*Status: built on this branch (sections A–H, J steps 2–4, and the review items 1–5). How to operate
+it: RUNBOOK → Selling through the venue's account.*
+
+*Sandbox test, 2026-12-22, against a Stripe sandbox with a test venue ("ErF (test)"), all passing:
+venue created (full dashboard, Stripe-collected fees and losses); payments refused until Stripe cleared
+card payments; hosted onboarding with test data, then card payments and payouts active; a $20 ticket +
+$10 camera paid on the venue's account with a $19.27 application fee, as the formula gives;
+`payment_intent.succeeded`, `charge.refunded` and `account.updated` (real events, re-signed locally)
+handled; SETTLE VENUE refunded $2.50 of the fee, and a second press refunded nothing; a full refund from
+the venue's side turned the ticket `refunded`. Not covered: the browser card form (Stripe.js), real webhook
+delivery to a deployed endpoint, Apple Pay domains, a restricted key's permissions. Found: a refund made
+by the venue leaves the application fee with the organiser (here $16.77 kept on a fully refunded $30
+sale) — see M.*
 
 **How this plan was made.** Stripe's `stripe_implementation_planner` was not reachable from the session that wrote it:
 the Stripe MCP needs a session reload and sign-in, and the CLI planner needs an API key. So it follows Stripe's own
@@ -163,7 +174,7 @@ The existing per-IP rate limits and server-side pricing stay.
 2. **Is the deal still "venue first $350, then 50%" of net?** The fee math reads `/admin`, so only confirm the shape.
 3. **Is the camera fine on the venue's receipt?** On a direct charge the venue is the seller of the whole basket. The alternative is a second charge on your account, which costs the guest a second payment.
 4. **Can your platform account run Connect as an individual?** Stripe reviews the platform profile when Connect is enabled, so confirm there before launch.
-5. **Who handles refunds?** Refunds made in the venue's dashboard may not return your application fee. Agree on who refunds, or route refunds through `/admin`.
+5. **Who handles refunds?** Confirmed in the sandbox: a refund made in the venue's dashboard does not return your application fee. On a fully refunded $30 sale the venue paid back all $30 and you kept $16.77. Agree on who refunds, or route refunds through `/admin` with the fee returned too.
 
 ---
 
