@@ -1093,6 +1093,10 @@ export type CodeRow = {
   ticket_amount: number | null;
   /** The disposable camera bought with the ticket, in cents; null for none. */
   camera_amount: number | null;
+  /** The venue's connected account the ticket was paid on; null for ours. */
+  stripe_account: string | null;
+  /** Set once /admin handed the ticket's fee back to the venue (lib/refund.ts). */
+  fee_returned: number | null;
   declined_reason: string | null;
   created_at: string;
   decided_at: string | null;
@@ -1103,7 +1107,8 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
                       invited_name, depth, position, world,
                       invitee_phone, passphrase, sms_status, chain_color,
                       slot, email, instagram, no_instagram, ticket_status,
-                      ticket_tier_id, ticket_amount, camera_amount, declined_reason,
+                      ticket_tier_id, ticket_amount, camera_amount, stripe_account,
+                      fee_returned, declined_reason,
                       created_at::text, decided_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
@@ -1341,6 +1346,8 @@ export async function markTicketPaid(
             camera_amount = $4,
             application_fee = COALESCE($5, application_fee),
             stripe_account = CASE WHEN $6::boolean THEN $7::text ELSE stripe_account END,
+            -- A new payment's fee has not been handed back (lib/refund.ts).
+            fee_returned = NULL,
             paid_at = now(),
             node_expires_at = NULL
       WHERE code = $1 AND status = 'accepted' AND ticket_status <> 'paid'

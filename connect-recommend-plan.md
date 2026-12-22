@@ -16,6 +16,13 @@ delivery to a deployed endpoint, Apple Pay domains, a restricted key's permissio
 by the venue leaves the application fee with the organiser (here $16.77 kept on a fully refunded $30
 sale) — see M.*
 
+*Refund buttons, same sandbox, same day, all passing: `[RETURN FEE]` on that venue-refunded sale handed
+the $16.77 back and took its $2.50 SETTLE slice off the settled total; `[REFUND]` on a sale whose fee
+SETTLE had already cut into refunded the guest $30 and Stripe returned the remaining $16.77 of the fee
+in the same call; the next SETTLE then took the $2.50 first cut from the ticket still sold, leaving the
+organiser exactly the formula's $7.06; pressing either button again, and Stripe's refund event, moved
+nothing.*
+
 **How this plan was made.** Stripe's `stripe_implementation_planner` was not reachable from the session that wrote it:
 the Stripe MCP needs a session reload and sign-in, and the CLI planner needs an API key. So it follows Stripe's own
 Connect guidance instead (the `connect-recommend` and `stripe-best-practices` skills from docs.stripe.com), applied
@@ -174,7 +181,7 @@ The existing per-IP rate limits and server-side pricing stay.
 2. **Is the deal still "venue first $350, then 50%" of net?** The fee math reads `/admin`, so only confirm the shape.
 3. **Is the camera fine on the venue's receipt?** On a direct charge the venue is the seller of the whole basket. The alternative is a second charge on your account, which costs the guest a second payment.
 4. **Can your platform account run Connect as an individual?** Stripe reviews the platform profile when Connect is enabled, so confirm there before launch.
-5. **Who handles refunds?** Confirmed in the sandbox: a refund made in the venue's dashboard does not return your application fee. On a fully refunded $30 sale the venue paid back all $30 and you kept $16.77. Agree on who refunds, or route refunds through `/admin` with the fee returned too.
+5. **Who handles refunds?** Confirmed in the sandbox: a refund made in the venue's dashboard does not return your application fee. On a fully refunded $30 sale the venue paid back all $30 and you kept $16.77. Built since: `[REFUND]` on the door list refunds the guest and returns the fee together, and `[RETURN FEE]` hands the fee back after a venue-side refund (`lib/refund.ts`). Still agree with the venue that refunds go through you, or that they tell you when they refund.
 
 ---
 

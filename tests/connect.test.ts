@@ -27,6 +27,7 @@ import {
 import { isTestKey, ticketMode, ticketModeFor } from '../lib/tickets';
 import { getSettings } from '../lib/settings';
 import { accountSigOk, readinessOf, signAccount, storedVenue } from '../lib/connect';
+import { recordFeeReturned } from '../lib/refund';
 import { guest, reset } from './helpers';
 
 /** Run `fn` with these Stripe keys set, putting the old ones back after. */
@@ -269,4 +270,52 @@ test('a platform charge records no account and no fee', async () => {
   assert.equal(rows[0].application_fee, null);
   assert.equal(await markTicketRefunded('pi_platform', null), code);
   await q(`DELETE FROM codes WHERE world = $1`, [WORLD_LIVE]);
+});
+
+test('returning a fee takes its settled slice off the settled total, once', async () => {
+  await reset(10);
+  await withKeys('sk_test_example', 'pk_test_example', async () => {
+    await q(`UPDATE settings SET venue_account_test = 'acct_venue', venue_ready_test = true,
+                                 venue_settled_test = 400 WHERE id = 1`);
+    const { code } = await guest('FEE BACK');
+    await attachPaymentIntent(code, 'pi_fee', 'acct_venue');
+    await markTicketPaid(code, 'pi_fee', 2000, null, 0, 956);
+
+    // SETTLE had taken 250 of this ticket's fee: that slice stops counting.
+    assert.equal(await recordFeeReturned(code, 250, 'acct_venue'), 250);
+    assert.equal((await getSettings()).venueSettled, 150);
+    // A second press, or a retried request, takes nothing more off.
+    assert.equal(await recordFeeReturned(code, 250, 'acct_venue'), 0);
+    assert.equal((await getSettings()).venueSettled, 150);
+
+    // A new payment on the same seat can have its fee handed back in turn.
+    await markTicketRefunded('pi_fee', 'acct_venue');
+    await attachPaymentIntent(code, 'pi_fee_2', 'acct_venue');
+    assert.equal(await markTicketPaid(code, 'pi_fee_2', 2000, null, 0, 956), true);
+    assert.equal(await recordFeeReturned(code, 100, 'acct_venue'), 100);
+    assert.equal((await getSettings()).venueSettled, 50);
+  });
+  await q(`UPDATE settings SET venue_account_test = '', venue_ready_test = false,
+                               venue_settled_test = 0 WHERE id = 1`);
+});
+
+test('a fee returned on another venue\'s ticket leaves this venue\'s total alone', async () => {
+  await reset(10);
+  await withKeys('sk_test_example', 'pk_test_example', async () => {
+    await q(`UPDATE settings SET venue_account_test = 'acct_new', venue_ready_test = true,
+                                 venue_settled_test = 300 WHERE id = 1`);
+    const { code } = await guest('OLD VENUE');
+    await attachPaymentIntent(code, 'pi_old_venue', 'acct_old');
+    await markTicketPaid(code, 'pi_old_venue', 2000, null, 0, 956);
+    assert.equal(await recordFeeReturned(code, 250, 'acct_old'), 0);
+    assert.equal((await getSettings()).venueSettled, 300);
+    // And the total never goes below zero.
+    const { code: other } = await guest('NEW VENUE');
+    await attachPaymentIntent(other, 'pi_new_venue', 'acct_new');
+    await markTicketPaid(other, 'pi_new_venue', 2000, null, 0, 956);
+    assert.equal(await recordFeeReturned(other, 900, 'acct_new'), 300);
+    assert.equal((await getSettings()).venueSettled, 0);
+  });
+  await q(`UPDATE settings SET venue_account_test = '', venue_ready_test = false,
+                               venue_settled_test = 0 WHERE id = 1`);
 });

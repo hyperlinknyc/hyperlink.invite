@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
 import VenuePanel from '@/components/VenuePanel';
-import type { Tier } from '@/lib/tierMath';
+import { dollars, type Tier } from '@/lib/tierMath';
 import {
   type ChainIndex,
   cameInOn,
@@ -114,6 +114,10 @@ type State = {
     amount: number | null;
     /** Cents paid for a disposable camera; null for none. */
     camera: number | null;
+    /** Paid through the venue's Stripe account, with a fee taken on it. */
+    venueSale?: boolean;
+    /** That fee has already been handed back to the venue. */
+    feeReturned?: boolean;
   }[];
   sales?: TierSales;
   palette: ChainColor[];
@@ -656,6 +660,46 @@ export default function Admin() {
     refresh();
   }
 
+  /**
+   * Refund a guest's ticket in full; on a ticket sold through the venue, hand
+   * the fee back to the venue too. On a ticket the venue already refunded in
+   * its own dashboard, only the fee moves (RETURN FEE).
+   */
+  async function refundGuest(g: {
+    code: string;
+    name: string;
+    amount: number | null;
+    camera: number | null;
+    ticket: string;
+    venueSale?: boolean;
+  }) {
+    const feeOnly = g.ticket === 'refunded';
+    // The whole charge goes back, the camera with the ticket.
+    const total = (g.amount ?? 0) + (g.camera ?? 0);
+    const what = g.camera ? 'ticket and camera' : 'ticket';
+    const ask = feeOnly
+      ? `Hand your fee on ${g.name}'s ticket back to the venue?\n\n` +
+        `The venue refunded this guest from its own dashboard, which left your ` +
+        `fee with you. This moves it to the venue's Stripe balance.`
+      : `Refund ${g.name}'s ${what}${total ? ` (${dollars(total)})` : ''} in full?\n\n` +
+        (g.venueSale ? `Your fee on it goes back to the venue too. ` : '') +
+        `They stay on the list (REMOVE them if they shouldn't come), but the ` +
+        `ticket stops counting as paid. This cannot be undone.`;
+    if (!window.confirm(ask)) return;
+    const res = await post('/api/admin/refund', { code: g.code });
+    if (!res.ok) {
+      setMsg(`COULD NOT REFUND: ${res.message ?? res.reason ?? 'unknown error'}`);
+      return;
+    }
+    const who = g.name.toUpperCase();
+    const parts = [
+      res.refunded ? `REFUNDED ${who} ${dollars(res.refunded)}` : `${who} WAS ALREADY REFUNDED`,
+      res.feeReturned ? `${dollars(res.feeReturned)} OF YOUR FEE WENT BACK TO THE VENUE` : '',
+    ].filter(Boolean);
+    setMsg(parts.join(' · ') + '.');
+    refresh();
+  }
+
   async function purgeDemo() {
     if (!window.confirm('Wipe ALL demo codes and reset the demo counter?')) return;
     const res = await post('/api/admin/demo-purge', {});
@@ -743,8 +787,8 @@ export default function Admin() {
           g.name,
           g.chain || 'NO COLOR',
           g.instagram ? `@${g.instagram}` : g.noInstagram ? 'NO IG (CHOSE)' : 'NO IG',
-          g.ticket === 'paid' ? `PAID${g.tier ? ` ${g.tier}` : ''}` : 'UNPAID',
-          g.camera ? '+CAMERA' : '',
+          g.ticket === 'paid' ? `PAID${g.tier ? ` ${g.tier}` : ''}` : g.ticket === 'refunded' ? 'REFUNDED' : 'UNPAID',
+          g.camera && g.ticket === 'paid' ? '+CAMERA' : '',
           g.phone,
         ]
           .filter(Boolean)
@@ -1213,7 +1257,8 @@ export default function Admin() {
     ? { idx: indexChain(state.codes), byCode: new Map(state.codes.map((x) => [x.code, x])) }
     : null;
   // Disposable cameras bought with tickets: the number to have at the door.
-  const cameras = state?.guests.filter((g) => g.camera).length ?? 0;
+  // A refunded ticket's camera was refunded with it.
+  const cameras = state?.guests.filter((g) => g.camera && g.ticket === 'paid').length ?? 0;
 
   /** Where one world's minter stands: the colour it will use and that colour's group. */
   const minterView = (w: WorldKey) => {
@@ -1698,9 +1743,22 @@ export default function Admin() {
                   <span className="dim">{'  NO IG'}</span>
                 )}
                 {g.ticket === 'paid' ? (
-                  <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>
+                  <>
+                    <span className="dim">{`  PAID${g.tier ? ` · ${g.tier}` : ''}${g.amount != null ? ` · $${(g.amount / 100).toFixed(g.amount % 100 ? 2 : 0)}` : ''}`}</span>{' '}
+                    <span className="act" onClick={() => refundGuest(g)}>[REFUND]</span>
+                  </>
+                ) : g.ticket === 'refunded' ? (
+                  <>
+                    <span className="warn">{'  REFUNDED'}</span>
+                    {g.venueSale && !g.feeReturned ? (
+                      <>
+                        {' '}
+                        <span className="act" onClick={() => refundGuest(g)}>[RETURN FEE]</span>
+                      </>
+                    ) : null}
+                  </>
                 ) : null}
-                {g.camera ? <span>{'  + CAMERA'}</span> : null}
+                {g.camera && g.ticket === 'paid' ? <span>{'  + CAMERA'}</span> : null}
                 <span className="dim">{g.phone ? `  ${g.phone}` : ''}</span>
                 {g.invitedAs &&
                   !g.name.toLowerCase().startsWith(g.invitedAs.toLowerCase()) && (

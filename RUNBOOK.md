@@ -488,12 +488,22 @@ shows the arithmetic before you press it, settling twice only sends what is
 still due, and what you keep afterwards equals the floor estimate's YOURS
 formula on the real takings.
 
-- **Refunds.** A full refund — by the venue in its dashboard, or by you —
-  turns the guest's ticket from `paid` to `refunded`: their address is no
-  longer released and the tier stops counting the sale. The guest stays on
-  the list; revoke them if they should go. They can buy again from their own
-  link. Agree with the venue who refunds: a refund made in the venue's
-  dashboard does not necessarily return your application fee.
+- **Refunds: use `[REFUND]` on the door list.** It gives the guest back the
+  whole charge (ticket and camera) from the venue's account, and hands your
+  fee on it back to the venue in the same step. Nobody pays for the other:
+  the venue is out only Stripe's processing fee, which Stripe keeps on any
+  refund. If SETTLE had already handed part of that fee back, the panel's
+  settled figure drops by that part, and the next SETTLE takes the first cut
+  from the tickets still sold.
+- **If the venue refunds from its own dashboard,** the guest is refunded but
+  your fee stays with you (tested: on a $30 sale the venue paid back $30 and
+  you kept $16.77). The guest shows `REFUNDED [RETURN FEE]`; press it to hand
+  the fee back. Either way the ticket turns from `paid` to `refunded`: their
+  address is no longer released and the tier stops counting the sale. The
+  guest stays on the list — `[REMOVE]` them if they should go — and can buy
+  again from their own link. Pressing `[REFUND]` or `[RETURN FEE]` twice never
+  moves money twice. The door list shows the live party only, so in test mode
+  these run against the API, not from the panel.
 - **Test first.** With test keys the whole flow runs in the demo world: a test
   venue account, Stripe's test onboarding (use their test data), test cards,
   settlement. Test and live venues are stored separately, so switching keys

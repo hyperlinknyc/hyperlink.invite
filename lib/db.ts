@@ -213,6 +213,12 @@ const SCHEMA: Stmt[] = [
   // (which a new attempt overwrites): a refunded intent still reads
   // 'succeeded' at Stripe, and must never mark the seat paid again.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS refunded_intent TEXT`,
+  // Set once /admin has handed this ticket's application fee back to the
+  // venue (REFUND or RETURN FEE, lib/refund.ts): the part of that fee an
+  // earlier SETTLE VENUE had already returned, in cents, often 0. NULL: not
+  // handed back. Doubles as the guard that takes that part off the settled
+  // total exactly once.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS fee_returned INT`,
 
   // ── ticket tiers ───────────────────────────────────────────────────────
   // A sliding scale: each tier is a price a guest may choose, some of them
