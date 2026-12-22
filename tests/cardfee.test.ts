@@ -210,7 +210,7 @@ test('every price a guest sees is the price they pay', () => {
   const order = orderSummary({ ticket: 2000, camera: 1500, fee: cardFeeFor(3500), total: 3500 + cardFeeFor(3500) });
   assert.deepEqual(
     order.lines.map((l) => [l.label, l.amount]),
-    [['TICKET', 2000], ['DISPOSABLE CAMERA', 1500], ['PROCESSING FEE', cardFeeFor(3500)]]
+    [['TICKET', 2000], ['DISPOSABLE CAMERA', 1500], ['CARD PROCESSING FEE', cardFeeFor(3500)]]
   );
   assert.equal(order.total, 3500 + cardFeeFor(3500));
   // The floor estimate takes nothing off for Stripe when guests pay it.

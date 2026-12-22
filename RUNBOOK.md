@@ -431,7 +431,7 @@ the same Stripe charge as the ticket, and the receipt reads
 
 `/admin → CARD FEE`, under the event settings. Off (`[TAKINGS PAY IT]`, the
 default), Stripe's 2.9% + 30¢ comes out of the ticket money as before. Tap it
-to `[GUESTS PAY IT]` and every order gets a **PROCESSING FEE** on top, just
+to `[GUESTS PAY IT]` and every order gets a **CARD PROCESSING FEE** on top, just
 enough that Stripe's cut leaves the ticket and camera whole: $15 → $15.76,
 $20 → $20.91, $20 + a $15 camera → $36.36. Nobody else pays Stripe anything,
 and the split is taken from the whole ticket price.

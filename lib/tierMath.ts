@@ -552,8 +552,9 @@ export function orderSummary(o: {
   if (o.camera > 0) lines.push({ label: 'DISPOSABLE CAMERA', amount: o.camera });
   const n = o.invites && o.invites > 0 ? o.invites : 0;
   if (n) lines.push({ label: n === 1 ? 'ONE MORE INVITE' : `${n} MORE INVITES`, amount: 0 });
-  // Last, just above the total, where checkouts put it. Named for what it is.
-  if (o.fee && o.fee > 0) lines.push({ label: 'PROCESSING FEE', amount: o.fee });
+  // Last, just above the total, where checkouts put it. Worded like the note
+  // above the tier list (PRICES INCLUDE THE CARD PROCESSING FEE).
+  if (o.fee && o.fee > 0) lines.push({ label: 'CARD PROCESSING FEE', amount: o.fee });
   const sum = lines.reduce((n, l) => n + l.amount, 0);
   return { lines: o.ticket > 0 && sum === o.total ? lines : [], total: o.total };
 }
