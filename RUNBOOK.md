@@ -320,8 +320,17 @@ gets the new one within a minute or so, with a lock-screen alert for what
 changed ("Time changed: 23:00 - 03:00", "Your wristband: VIOLET"). Edits to
 anything a pass doesn't show send nothing. It needs the phone online, and
 only works for passes added since 19 Dec 2026 (older ones: delete and add
-again). Google passes are still a snapshot of the day they were saved, so
-settle the details before the chain closes all the same.
+again).
+
+**Live passes (Google).** A Google pass is updated too, through the Wallet
+API: date, time, wristband colour, and at ADDR DROP the address, with a maps
+link and one notification. A removed guest's pass goes inactive and loses the
+address. Only passes whose ADD TO GOOGLE WALLET was tapped since this went in
+are updated. A pass saved before that stays as it was. WHERE and the other
+details Apple shows but Google's pass doesn't are unchanged. Google limits
+these notifications to three per pass per day. Failures are only in the
+server log, so test on an Android phone with a demo ticket
+(`[TEST ON DEMO PASSES]`) before the night.
 
 **The address alert (Apple).** When ADDR DROP passes, the pass's WHERE
 changes from the neighbourhood to the address, on a row of its own under

@@ -17,6 +17,7 @@
 import { after } from 'next/server';
 import { q } from './db';
 import { WORLD_DEMO } from './defaults';
+import { alertGooglePasses, googleSummary, syncGooglePasses } from './googleLive';
 import { nyLocalToUtc } from './ical';
 import { getSettings, type Settings } from './settings';
 import { appleWalletConfigured } from './wallet';
@@ -53,7 +54,8 @@ export async function passesChanged(scope: 'all' | 'demo' = 'all'): Promise<Upda
           [WORLD_DEMO]
         )
       : await q(`UPDATE wallet_passes SET updated_at = now() RETURNING push_token`);
-  return pushTo(rows);
+  const [apple] = await Promise.all([pushTo(rows), syncGooglePasses(scope)]);
+  return apple;
 }
 
 /**
@@ -68,7 +70,8 @@ export async function passChangedForCode(code: string): Promise<UpdateResult> {
      RETURNING w.push_token`,
     [code]
   );
-  return pushTo(rows);
+  const [apple] = await Promise.all([pushTo(rows), syncGooglePasses('all', code)]);
+  return apple;
 }
 
 async function pushTo(rows: Record<string, unknown>[]): Promise<UpdateResult> {
@@ -125,6 +128,7 @@ export async function checkAddressDrop(settings?: Settings, now = new Date()): P
   );
   if (!won.length) return false;
   await passesChanged('all');
+  await alertGooglePasses('all', now);
   return true;
 }
 
@@ -179,7 +183,9 @@ export async function sendAddressAlert(now = new Date()): Promise<({ ok: true } 
     };
   }
   await q(`UPDATE wallet_state SET drop_alerted = $1, drop_alerted_at = now() WHERE id = 1`, [s.addressAt]);
-  return { ok: true, ...(await passesChanged('all')) };
+  const apple = await passesChanged('all');
+  await alertGooglePasses('all', now);
+  return { ok: true, ...apple };
 }
 
 /**
@@ -190,7 +196,9 @@ export async function sendAddressAlert(now = new Date()): Promise<({ ok: true } 
  */
 export async function testAddressAlert(): Promise<{ ok: true } & UpdateResult> {
   await q(`UPDATE wallet_state SET demo_alert_at = now() WHERE id = 1`);
-  return { ok: true, ...(await passesChanged('demo')) };
+  const apple = await passesChanged('demo');
+  await alertGooglePasses('demo');
+  return { ok: true, ...apple };
 }
 
 /** RESET DEMO PASSES: demo passes go back to "not out yet", without an
@@ -240,11 +248,13 @@ export async function walletSummary() {
     q(`SELECT drop_alerted, drop_alerted_at, demo_alert_at, pushed_at, pushed_to FROM wallet_state WHERE id = 1`),
     getSettings(),
   ]);
+  const google = await googleSummary();
   const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
   const at = s.address.trim() && s.addressAt.trim() ? nyLocalToUtc(s.addressAt) : null;
   const st = state[0] ?? {};
   return {
     apple: appleWalletConfigured(),
+    google,
     livePasses: Number(counts[0]?.live ?? 0),
     demoPasses: Number(counts[0]?.demo ?? 0),
     phones: Number(counts[0]?.phones ?? 0),

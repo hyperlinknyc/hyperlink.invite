@@ -1,8 +1,10 @@
 import { doorUrl, type DoorGuest } from './door';
 import { applePassImages, BRAND } from './passArt';
-import { addressLink, ticketAddress } from './passAddress';
+import { passAddressFor } from './passAddress';
 import { passEvent } from './ticketRequest';
-import { buildApplePass, type PassAddress } from './wallet';
+import { buildApplePass } from './wallet';
+
+export { passAddressFor };
 
 /**
  * A guest's signed .pkpass with today's event details: what the ADD TO APPLE
@@ -16,21 +18,6 @@ export async function applePassFor(guest: DoorGuest, origin: string): Promise<Bu
     passAddressFor(guest, origin),
   ]);
   return buildApplePass(guest, ev, doorUrl(origin, guest.token), images, addr);
-}
-
-/** What this guest's pass says about the address right now. */
-export async function passAddressFor(guest: DoorGuest, origin: string): Promise<PassAddress> {
-  const { state } = await ticketAddress(guest.token, guest.demo);
-  switch (state.state) {
-    case 'open':
-      return { state: 'open', address: state.address, link: addressLink(origin, guest.token) };
-    case 'early':
-      return { state: 'early', at: state.at };
-    case 'unpaid':
-      return { state: 'unpaid' };
-    default:
-      return { state: 'sealed' };
-  }
 }
 
 export const PKPASS_HEADERS = {

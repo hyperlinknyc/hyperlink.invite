@@ -343,8 +343,18 @@ export function googleClaims(
   g: DoorGuest,
   ev: PassEvent,
   doorLink: string,
-  o: { issuerId: string; email: string; origin: string; now?: Date }
+  o: {
+    issuerId: string;
+    email: string;
+    origin: string;
+    now?: Date;
+    /** The address, once it's out, so a pass saved after the drop has it. */
+    addr?: PassAddress;
+    /** The id this ticket was first saved under (lib/googleLive.ts). */
+    objectId?: string;
+  }
 ): Record<string, unknown> {
+  const open = o.addr?.state === 'open' ? o.addr : null;
   const node = nodeLabel(g.position);
   const { start, end } = times(ev);
   // New York's clock, with its offset: Google shows the clock part as
@@ -367,7 +377,7 @@ export function googleClaims(
   const classId = `${o.issuerId}.${gid(`hyperlink_${ev.edition}`) || 'hyperlink'}_${fingerprint(eventClass)}`;
   const ticket = {
     classId,
-    state: 'ACTIVE',
+    state: g.removed ? 'INACTIVE' : 'ACTIVE',
     ticketHolderName: g.name,
     ...(node ? { ticketNumber: node } : {}),
     // The pass itself in the wristband's colour: Google picks the text
@@ -380,11 +390,13 @@ export function googleClaims(
         header: g.demo ? 'DEMO · NOT VALID' : 'WRISTBAND',
         body: g.chain?.name ?? '—',
       },
+      ...(open ? [{ id: 'address', header: 'THE ADDRESS', body: oneLine(open.address) }] : []),
       { id: 'when', header: 'WHEN', body: [ev.eventDate, ev.eventTime].filter(Boolean).join(' · ') },
       ...(g.camera
         ? [{ id: 'camera', header: 'CAMERA', body: 'Included. The door hands it over when you scan in.' }]
         : []),
     ],
+    ...(open ? { linksModuleData: { uris: [{ id: 'maps', uri: open.link, description: 'OPEN IN MAPS' }] } } : {}),
   };
   return {
     iss: o.email,
@@ -396,7 +408,7 @@ export function googleClaims(
       eventTicketClasses: [{ id: classId, ...eventClass }],
       eventTicketObjects: [
         {
-          id: `${o.issuerId}.${g.demo ? 'demo_' : ''}${g.token}_${fingerprint(ticket)}`,
+          id: o.objectId ?? `${o.issuerId}.${g.demo ? 'demo_' : ''}${g.token}_${fingerprint(ticket)}`,
           ...ticket,
         },
       ],
@@ -404,13 +416,52 @@ export function googleClaims(
   };
 }
 
-/** The link that opens Google Wallet's save screen. Null when unconfigured. */
-export function googleSaveUrl(g: DoorGuest, ev: PassEvent, doorLink: string, origin: string): string | null {
+export type GoogleSave = { url: string; objectId: string; classId: string };
+
+/** The link that opens Google Wallet's save screen, and the ids it saves
+ *  under. Null when unconfigured. */
+export function googleSave(
+  g: DoorGuest,
+  ev: PassEvent,
+  doorLink: string,
+  origin: string,
+  extra: { addr?: PassAddress; objectId?: string } = {}
+): GoogleSave | null {
   const sa = serviceAccount();
   const issuerId = process.env.GOOGLE_WALLET_ISSUER_ID;
   if (!sa || !issuerId) return null;
+  const claims = googleClaims(g, ev, doorLink, { issuerId, email: sa.client_email, origin, ...extra });
+  const object = (claims.payload as { eventTicketObjects: { id: string; classId: string }[] }).eventTicketObjects[0];
+  return {
+    url: `https://pay.google.com/gp/v/save/${signJwt(claims, sa.private_key)}`,
+    objectId: object.id,
+    classId: object.classId,
+  };
+}
+
+export const googleSaveUrl = (g: DoorGuest, ev: PassEvent, doorLink: string, origin: string): string | null =>
+  googleSave(g, ev, doorLink, origin)?.url ?? null;
+
+function signJwt(claims: Record<string, unknown>, key: string): string {
   const head = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const body = b64url(JSON.stringify(googleClaims(g, ev, doorLink, { issuerId, email: sa.client_email, origin })));
-  const sig = createSign('RSA-SHA256').update(`${head}.${body}`).sign(sa.private_key);
-  return `https://pay.google.com/gp/v/save/${head}.${body}.${b64url(sig)}`;
+  const body = b64url(JSON.stringify(claims));
+  const sig = createSign('RSA-SHA256').update(`${head}.${body}`).sign(key);
+  return `${head}.${body}.${b64url(sig)}`;
+}
+
+/** The service account's signed request for an API token. */
+export function googleTokenAssertion(now = new Date()): string | null {
+  const sa = serviceAccount();
+  if (!sa) return null;
+  const iat = Math.floor(now.getTime() / 1000);
+  return signJwt(
+    {
+      iss: sa.client_email,
+      scope: 'https://www.googleapis.com/auth/wallet_object.issuer',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat,
+      exp: iat + 3600,
+    },
+    sa.private_key
+  );
 }
