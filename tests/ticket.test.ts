@@ -411,7 +411,9 @@ test('a ticket reference opens only its own ticket, only for a while, and not on
   const [, exp, sig] = ref.split('.');
   // Another ticket's token under this signature, a bent signature, junk.
   assert.equal(tokenFromRef(`ffffffffffffffff.${exp}.${sig}`), null);
-  assert.equal(tokenFromRef(`${token}.${exp}.${sig.slice(0, -1)}A`), null);
+  // (The signature may already end in A, so bend it to something it isn't.)
+  const bent = sig.slice(0, -1) + (sig.endsWith('A') ? 'B' : 'A');
+  assert.equal(tokenFromRef(`${token}.${exp}.${bent}`), null);
   assert.equal(tokenFromRef(`${token}.zzzzzz.${sig}`), null);
   assert.equal(tokenFromRef(''), null);
   // Three days on, it has lapsed.
