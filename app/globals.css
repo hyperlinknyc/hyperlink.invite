@@ -982,14 +982,15 @@ a.cta:active {
   position: absolute;
   width: 100%;
   max-width: 560px;
-  visibility: hidden;
+  /* Not `visibility`: Safari can hold back a video it counts as hidden. */
+  opacity: 0;
   pointer-events: none;
   mix-blend-mode: screen;
   -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
   mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
 }
 .opening.on {
-  visibility: visible;
+  opacity: 1;
 }
 /* Wider than the film: the chains fade out at the sides instead of being cut. */
 @media (min-width: 561px) {

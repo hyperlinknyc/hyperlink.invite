@@ -630,7 +630,7 @@ export default function Home() {
       // The mark comes first, alone and centred on the screen — it flickers
       // up, steel chains slam onto it, it runs through every colour — so the page reads as
       // a real, branded thing before anything is asked of the guest or any
-      // code starts to print. A second or so for someone who has seen it.
+      // code starts to print.
       if (reducedMotion()) {
         setIntro('over');
       } else {
