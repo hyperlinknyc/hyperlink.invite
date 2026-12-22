@@ -7,7 +7,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  swing in and slam onto it, and the hit sets off every chain colour. True black behind, so it sits on the
  *  page's own. Cached for a year (next.config.mjs): a new cut needs a new
  *  file name. */
-const SRC = '/opening/steel-1.mp4';
+const SRC = '/opening/steel-2.mp4';
 
 /** Where a guest who has seen it comes in: chain already locked, the last
  *  colours, out. There is a keyframe here, so the seek is instant. */
@@ -73,7 +73,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
       try {
         localStorage.setItem(SEEN_KEY, '1');
       } catch {}
-      const left = (v.duration || 2.6) - v.currentTime;
+      const left = (v.duration || 3.1) - v.currentTime;
       timer = setTimeout(finish, left * 1000 + STALL_MS);
     };
 
