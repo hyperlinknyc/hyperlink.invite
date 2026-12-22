@@ -357,7 +357,9 @@ export function googleClaims(
     eventName: lv(`${EVENT_NAME} — ${ev.edition}`),
     hexBackgroundColor: BLACK,
     logo: {
-      sourceUri: { uri: `${o.origin}/api/pass/mark?size=660` },
+      // The site's mark at rest. Google keeps the image it first fetched for
+      // a class, so a new look needs a new address (and so a new class id).
+      sourceUri: { uri: `${o.origin}/api/pass/mark?size=660&tone=plain` },
       contentDescription: lv(EVENT_NAME),
     },
     ...(startAt ? { dateTime: { start: startAt, ...(endAt ? { end: endAt } : {}) } } : {}),
