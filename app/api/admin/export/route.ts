@@ -23,7 +23,7 @@ export async function GET(req: Request) {
   // first name they addressed it to. issuer_id stays for joins, but it is a
   // row number, not something a person can read.
   const header =
-    'position,name,chain_color,invited_by,invited_by_position,invite_number,invited_as,email,instagram,ticket_status,ticket_tier,ticket_amount,camera,phone,code,status,declined_reason,sms_status,depth,issuer_id,created_at,decided_at';
+    'position,name,chain_color,invited_by,invited_by_position,invite_number,invited_as,email,instagram,ticket_status,ticket_tier,ticket_amount,camera,card_fee,phone,code,status,declined_reason,sms_status,depth,issuer_id,created_at,decided_at';
   const ordered = [...codes].sort((a, b) => {
     // Accepted guests first, in arrival order; everything else after.
     if (a.position != null && b.position != null) return a.position - b.position;
@@ -50,6 +50,9 @@ export async function GET(req: Request) {
       // What they paid for a disposable camera; blank for none. Kept apart
       // from ticket_amount so the ticket column still sums to the door take.
       c.camera_amount != null ? (c.camera_amount / 100).toFixed(2) : '',
+      // What they paid on top to cover Stripe's fee; blank for none. Not
+      // takings: it went to Stripe.
+      c.card_fee != null ? (c.card_fee / 100).toFixed(2) : '',
       c.invitee_phone,
       c.code,
       c.status,

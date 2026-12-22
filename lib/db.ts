@@ -219,6 +219,12 @@ const SCHEMA: Stmt[] = [
   // handed back. Doubles as the guard that takes that part off the settled
   // total exactly once.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS fee_returned INT`,
+  // What the guest paid on top for card processing, in cents (cardFeeFor in
+  // lib/tierMath.ts); NULL when they paid none. Kept out of ticket_amount like
+  // the camera: it covers Stripe's fee, so the ticket's net is the whole
+  // ticket, and SETTLE VENUE has to know that per ticket, whatever the setting
+  // says by the time it runs.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS card_fee INT`,
 
   // ── ticket tiers ───────────────────────────────────────────────────────
   // A sliding scale: each tier is a price a guest may choose, some of them
@@ -372,6 +378,10 @@ const SCHEMA: Stmt[] = [
   // (cents) are paid. Never charged, never shown to a guest.
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS split_pct INT NOT NULL DEFAULT 50`,
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS venue_first INT NOT NULL DEFAULT 35000`,
+  // Guests pay Stripe's card fee on top of their ticket (and camera) at
+  // checkout, so neither the venue nor the organiser pays it. Off: as before,
+  // the fee comes out of the takings.
+  `ALTER TABLE settings ADD COLUMN IF NOT EXISTS pass_card_fee BOOLEAN NOT NULL DEFAULT false`,
 
   // The venue's Stripe account, when tickets are sold through Connect (see
   // lib/connect.ts). One per mode, because a test key and a live key see

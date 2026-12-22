@@ -427,6 +427,29 @@ the same Stripe charge as the ticket, and the receipt reads
   venue split above count tickets only. The camera money is in its own
   `camera` column in the export.
 
+### Card fee: guests can pay it
+
+`/admin → CARD FEE`, under the event settings. Off (`[TAKINGS PAY IT]`, the
+default), Stripe's 2.9% + 30¢ comes out of the ticket money as before. Tap it
+to `[GUESTS PAY IT]` and every order gets a **PROCESSING FEE** on top, just
+enough that Stripe's cut leaves the ticket and camera whole: $15 → $15.76,
+$20 → $20.91, $20 + a $15 camera → $36.36. Nobody else pays Stripe anything,
+and the split is taken from the whole ticket price.
+
+- **Every price guests see includes it.** The tier list says PRICES INCLUDE
+  THE CARD PROCESSING FEE and shows $20.91, not "$20 + fee"; the camera shows
+  what it adds; YOUR ORDER breaks it out on its own line above the total.
+  Live-event tickets have to be advertised at their total price, so if your
+  COVER line (or a flyer) quotes a price, quote the one with the fee in it.
+- **It works out per ticket.** The fee is stored apart from the ticket and
+  camera (`card_fee` in the export), so flipping the switch mid-sale is safe:
+  tickets already sold keep the arithmetic they were sold with, and SETTLE
+  VENUE reads each one that way.
+- **US cards only, exactly.** A card from abroad costs Stripe another
+  1.5% or so, which still comes out of the venue's side. Rare at a party.
+- **A full refund gives the fee back too,** so on a refunded ticket the venue
+  is still out Stripe's processing fee (Stripe keeps it on any refund).
+
 ### Testing the embedded form
 
 ```sh
@@ -479,6 +502,9 @@ fill in the platform profile. Turn on Radar for Platforms.
 **The fee on each charge** is `split% × (ticket − Stripe's 2.9% + 30¢)` plus
 the camera price less its 2.9% — YOUR SHARE % from the tier editor, worked
 out on the server like the price. Stripe's processing fee is the venue's.
+With CARD FEE on `[GUESTS PAY IT]` the guest covers Stripe's fee, so it is
+`split% × ticket` plus the whole camera, and the venue keeps the rest of the
+ticket untouched.
 
 **After the night: `[SETTLE VENUE $…]`.** Every ticket carried the plain
 split, but the deal gives the venue its first `AFTER VENUE FIRST $` before

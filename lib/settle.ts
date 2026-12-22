@@ -32,7 +32,7 @@ export async function settlePreview(): Promise<SettlePreview> {
   const world = settleWorld();
   const rows = account
     ? await q(
-        `SELECT ticket_amount, camera_amount, application_fee FROM codes
+        `SELECT ticket_amount, camera_amount, card_fee, application_fee FROM codes
           WHERE world = $1 AND ticket_status = 'paid'
             AND stripe_account = $2 AND application_fee IS NOT NULL`,
         [world, account]
@@ -43,6 +43,7 @@ export async function settlePreview(): Promise<SettlePreview> {
       ticket: Number(r.ticket_amount ?? 0),
       camera: r.camera_amount == null ? null : Number(r.camera_amount),
       fee: Number(r.application_fee),
+      cardFee: r.card_fee == null ? null : Number(r.card_fee),
     })),
     settings.venueFirst,
     settings.splitPct,

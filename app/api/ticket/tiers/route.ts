@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { isFull, ticketState } from '@/lib/invites';
+import { getSettings } from '@/lib/settings';
 import { tierOffers } from '@/lib/tiers';
 import { TIER_HOLD_MINUTES } from '@/lib/config';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -26,9 +27,20 @@ export async function POST(req: Request) {
   if (!node) return NextResponse.json({ result: 'invalid' });
   if (node.status === 'paid') return NextResponse.json({ result: 'paid' });
 
-  const [offers, full] = await Promise.all([tierOffers(code, node.world), isFull(node.world)]);
+  const [offers, full, settings] = await Promise.all([
+    tierOffers(code, node.world),
+    isFull(node.world),
+    getSettings(),
+  ]);
   // A sealed room has nobody left to invite, so no tier offers an invitation:
   // the card never promises what the payment could not deliver.
   const tiers = full ? offers.map(({ bonusInvites: _, ...t }) => t) : offers;
-  return NextResponse.json({ result: 'ok', tiers, holdMinutes: TIER_HOLD_MINUTES });
+  // Guests pay the card fee on top: the list shows every price with it in
+  // (shownPrice, lib/tierMath.ts), worked out from this.
+  return NextResponse.json({
+    result: 'ok',
+    tiers,
+    holdMinutes: TIER_HOLD_MINUTES,
+    passCardFee: settings.passCardFee,
+  });
 }

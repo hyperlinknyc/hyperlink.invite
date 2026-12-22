@@ -1093,6 +1093,8 @@ export type CodeRow = {
   ticket_amount: number | null;
   /** The disposable camera bought with the ticket, in cents; null for none. */
   camera_amount: number | null;
+  /** What the guest paid on top for card processing, in cents; null for none. */
+  card_fee: number | null;
   /** The venue's connected account the ticket was paid on; null for ours. */
   stripe_account: string | null;
   /** Set once /admin handed the ticket's fee back to the venue (lib/refund.ts). */
@@ -1107,7 +1109,7 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
                       invited_name, depth, position, world,
                       invitee_phone, passphrase, sms_status, chain_color,
                       slot, email, instagram, no_instagram, ticket_status,
-                      ticket_tier_id, ticket_amount, camera_amount, stripe_account,
+                      ticket_tier_id, ticket_amount, camera_amount, card_fee, stripe_account,
                       fee_returned, declined_reason,
                       created_at::text, decided_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
@@ -1335,15 +1337,20 @@ export async function markTicketPaid(
   /** The account the paid intent lives on, when the caller knows it (the
    *  webhook does): recorded with the intent, so a later refund event from
    *  that account is believed. Undefined leaves the recorded one. */
-  account?: string | null
+  account?: string | null,
+  /** What the guest paid on top for card processing, in cents (splitCharge
+   *  takes it out of the amount, like the camera); null for none. */
+  cardFee?: number | null
 ): Promise<boolean> {
   const cam = Number.isFinite(camera) && Number(camera) > 0 ? Number(camera) : null;
+  const paidFee = Number.isFinite(cardFee) && Number(cardFee) > 0 ? Number(cardFee) : null;
   const rows = await q(
     `UPDATE codes
         SET ticket_status = 'paid',
             stripe_payment_intent = $2,
             ticket_amount = COALESCE($3, ticket_amount),
             camera_amount = $4,
+            card_fee = $8,
             application_fee = COALESCE($5, application_fee),
             stripe_account = CASE WHEN $6::boolean THEN $7::text ELSE stripe_account END,
             -- A new payment's fee has not been handed back (lib/refund.ts).
@@ -1363,6 +1370,7 @@ export async function markTicketPaid(
       Number.isFinite(fee) ? Number(fee) : null,
       account !== undefined,
       account || null,
+      paidFee,
     ]
   );
   // Whether or not this call is the one that marked it paid: the guest is

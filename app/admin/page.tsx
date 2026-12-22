@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
 import VenuePanel from '@/components/VenuePanel';
-import { dollars, type Tier } from '@/lib/tierMath';
+import { dollars, shownPrice, type Tier } from '@/lib/tierMath';
 import {
   type ChainIndex,
   cameInOn,
@@ -87,6 +87,8 @@ type Settings = {
   /** The money arithmetic under the tiers. Saved by TierEditor. */
   splitPct?: number;
   venueFirst?: number;
+  /** Guests pay the card fee on top. Saved on its own, the moment it flips. */
+  passCardFee?: boolean;
 };
 
 type State = {
@@ -114,6 +116,8 @@ type State = {
     amount: number | null;
     /** Cents paid for a disposable camera; null for none. */
     camera: number | null;
+    /** Cents the guest paid on top for card processing; null for none. */
+    cardFee?: number | null;
     /** Paid through the venue's Stripe account, with a fee taken on it. */
     venueSale?: boolean;
     /** That fee has already been handed back to the venue. */
@@ -670,12 +674,14 @@ export default function Admin() {
     name: string;
     amount: number | null;
     camera: number | null;
+    cardFee?: number | null;
     ticket: string;
     venueSale?: boolean;
   }) {
     const feeOnly = g.ticket === 'refunded';
-    // The whole charge goes back, the camera with the ticket.
-    const total = (g.amount ?? 0) + (g.camera ?? 0);
+    // The whole charge goes back: the camera with the ticket, and the card
+    // fee the guest paid on top of them.
+    const total = (g.amount ?? 0) + (g.camera ?? 0) + (g.cardFee ?? 0);
     const what = g.camera ? 'ticket and camera' : 'ticket';
     const ask = feeOnly
       ? `Hand your fee on ${g.name}'s ticket back to the venue?\n\n` +
@@ -749,6 +755,32 @@ export default function Admin() {
     refresh();
   }
 
+  /**
+   * Who pays Stripe's card fee. Saved the moment it flips, apart from the
+   * form above, because it changes what every guest is charged and should
+   * never ride along unnoticed with an edit to the date.
+   */
+  async function flipCardFee() {
+    if (!state) return;
+    const next = !state.settings.passCardFee;
+    const ask = next
+      ? `Have guests pay the card fee?\n\n` +
+        `Each order gets a processing fee on top, just enough to cover Stripe's ` +
+        `2.9% + 30¢ (a $20 ticket becomes ${dollars(shownPrice(2000, true))}). Every price ` +
+        `guests see includes it. Neither you nor the venue pays Stripe anything.\n\n` +
+        `Applies to checkouts from now on; tickets already paid stay as they were.`
+      : `Stop charging guests the card fee?\n\n` +
+        `Stripe's fee comes out of the ticket money again, from now on.`;
+    if (!window.confirm(ask)) return;
+    const res = await post('/api/admin/settings', { passCardFee: next });
+    if (res.ok) {
+      setMsg(next ? 'GUESTS NOW PAY THE CARD FEE.' : 'THE CARD FEE COMES OUT OF THE TAKINGS AGAIN.');
+      refresh();
+    } else {
+      setMsg(`REJECTED: ${res.error ?? 'unknown error'}`);
+    }
+  }
+
   async function saveSettings() {
     if (!draft) return;
     const cents = centsFromForm(draft.ticketPrice);
@@ -763,7 +795,7 @@ export default function Admin() {
     }
     // Tiers and the money arithmetic save from TierEditor; leave them out of
     // this one, or a stale copy here would put back what was just changed.
-    const { tiers: _tiers, splitPct: _split, venueFirst: _venue, ...fields } = draft;
+    const { tiers: _tiers, splitPct: _split, venueFirst: _venue, passCardFee: _fee, ...fields } = draft;
     const res = await post('/api/admin/settings', {
       ...fields,
       ticketPrice: cents,
@@ -1519,6 +1551,19 @@ export default function Admin() {
               [REVERT]
             </span>
           </div>
+          {state && (
+            <div className="line field">
+              <span className="field-label">CARD FEE   </span>
+              <span className="act" onClick={flipCardFee}>
+                {state.settings.passCardFee ? '[GUESTS PAY IT]' : '[TAKINGS PAY IT]'}
+              </span>
+              <span className="dim field-hint">
+                {state.settings.passCardFee
+                  ? `added at checkout, in every price: $20 → ${dollars(shownPrice(2000, true))}. tap to stop`
+                  : `stripe's 2.9% + 30¢ comes out of the ticket money. tap to pass it to guests`}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* ── TICKET TIERS ───────────────────────────────────────── */}
@@ -1527,6 +1572,7 @@ export default function Admin() {
             tiers={state.settings.tiers ?? []}
             splitPct={state.settings.splitPct}
             venueFirst={state.settings.venueFirst}
+            passCardFee={!!state.settings.passCardFee}
             sales={state.sales}
             capacity={state.counts.capacity}
             post={post}

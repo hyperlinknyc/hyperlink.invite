@@ -152,7 +152,7 @@ export function ticketsOnFor(s: Sellable, world: number = WORLD_LIVE): boolean {
 export const CAMERA_META = 'camera';
 
 /**
- * Split what Stripe charged into the ticket and the camera.
+ * Split what Stripe charged into the ticket, the camera and the card fee.
  *
  * Defensive on purpose: the metadata is a string someone could edit in the
  * Stripe dashboard, so anything that is not a whole number of cents between
@@ -162,13 +162,24 @@ export const CAMERA_META = 'camera';
 export function splitCharge(
   amount: number | null | undefined,
   metadata: Record<string, string> | null | undefined
-): { ticket: number | null; camera: number | null } {
+): { ticket: number | null; camera: number | null; cardFee: number | null } {
   const total = Number.isFinite(amount) ? Number(amount) : null;
   const raw = Number(metadata?.[CAMERA_META] ?? 0);
   const camera =
     total !== null && Number.isInteger(raw) && raw > 0 && raw <= total ? raw : null;
-  return { ticket: total === null ? null : total - (camera ?? 0), camera };
+  // The card fee the guest paid on top, read the same careful way: it has to
+  // fit in what is left once the camera is out.
+  const rest = total === null ? null : total - (camera ?? 0);
+  const rawFee = Number(metadata?.[CARD_FEE_META] ?? 0);
+  const cardFee =
+    rest !== null && Number.isInteger(rawFee) && rawFee > 0 && rawFee < rest ? rawFee : null;
+  return { ticket: rest === null ? null : rest - (cardFee ?? 0), camera, cardFee };
 }
+
+/** The metadata key on the PaymentIntent: cents of the amount the guest paid
+ *  on top for card processing (cardFeeFor, lib/tierMath.ts). Not the ticket's
+ *  and not the camera's; it is there to cover Stripe's fee. */
+export const CARD_FEE_META = 'card_fee';
 
 // ── Extra invitations ────────────────────────────────────────────────
 // A pricier tier can come with extra invitations, minted once its ticket is

@@ -3,8 +3,15 @@ import type Stripe from 'stripe';
 import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { ticketState, attachPaymentIntent, markTicketPaid, isFull } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
-import { BONUS_META, CAMERA_META, bonusInvitesOf, splitCharge, ticketModeFor } from '@/lib/tickets';
-import { applicationFee } from '@/lib/tierMath';
+import {
+  BONUS_META,
+  CAMERA_META,
+  CARD_FEE_META,
+  bonusInvitesOf,
+  splitCharge,
+  ticketModeFor,
+} from '@/lib/tickets';
+import { applicationFee, cardFeeFor } from '@/lib/tierMath';
 import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
@@ -41,6 +48,11 @@ const UPDATABLE = new Set(['requires_payment_method', 'requires_confirmation', '
  * so Stripe.js confirms the payment there too. An intent left on another
  * account (made before the venue was connected, or for a previous venue) is
  * cancelled there and a new one made, never reused across accounts.
+ *
+ * With the card fee passed on (settings.passCardFee) the guest pays Stripe's
+ * fee on top: cardFeeFor the ticket and camera together, added to the amount
+ * and written into the metadata like the camera, so the ticket's net is the
+ * whole ticket and the split is taken from that.
  */
 export async function POST(req: Request) {
   if (await overLimit(clientIp(req))) {
@@ -91,6 +103,11 @@ export async function POST(req: Request) {
   const camera = body.camera === true && cameraPrice > 0 ? cameraPrice : 0;
   const ticketAmount = amount;
   amount += camera;
+  // Stripe's fee on the whole charge, paid by the guest on top when the
+  // setting says so. Worked from the ticket and camera alone, never from a
+  // total that already has a fee in it.
+  const cardFee = settings.passCardFee ? cardFeeFor(amount) : 0;
+  amount += cardFee;
 
   // The join key, and the tier for whoever reads the payment in Stripe.
   // Tickets may be sold through the venue's account, where this is the only
@@ -106,13 +123,16 @@ export async function POST(req: Request) {
     // What settling it owes the guest, as promised now. '0' rather than
     // absent, so moving off a tier that had extra invitations clears it.
     [BONUS_META]: String(bonus),
+    // Cents of the amount that are the card fee, '0' for none — overwritten
+    // when the setting changes between one visit and the next.
+    [CARD_FEE_META]: String(cardFee),
   };
   // Whose charge it is. ticketModeFor has already refused a venue that is not
   // ready, so a stored account here is one that can take it.
   const account = settings.venue.account || null;
   const opts = account ? { stripeAccount: account } : undefined;
   const fee = account
-    ? applicationFee({ ticket: ticketAmount, camera, splitPct: settings.splitPct })
+    ? applicationFee({ ticket: ticketAmount, camera, splitPct: settings.splitPct, cardFee })
     : null;
 
   // What the receipt says was bought. Blank for one plain ticket, as before.
@@ -132,6 +152,10 @@ export async function POST(req: Request) {
       cameraPrice,
       camera: camera > 0,
       ticketAmount,
+      // The card fee on this intent (0: none), and whether guests pay it at
+      // all, so the checkout can show the camera at what it adds.
+      cardFee,
+      passCardFee: settings.passCardFee,
       bonusInvites: bonus,
       // The connected account the intent lives on, for Stripe.js; null: ours.
       account,
@@ -152,7 +176,9 @@ export async function POST(req: Request) {
         paid.ticket,
         paid.camera,
         bonusInvitesOf(existing.metadata),
-        existing.application_fee_amount ?? null
+        existing.application_fee_amount ?? null,
+        undefined,
+        paid.cardFee
       );
       // Refused only when this is the payment that was refunded: it still
       // reads succeeded, but it is not a payment for this seat any more, so a
@@ -165,7 +191,8 @@ export async function POST(req: Request) {
         (existing.application_fee_amount ?? null) === fee &&
         existing.metadata?.tier_id === metadata.tier_id &&
         (existing.metadata?.[CAMERA_META] ?? '0') === metadata[CAMERA_META] &&
-        (existing.metadata?.[BONUS_META] ?? '0') === metadata[BONUS_META]
+        (existing.metadata?.[BONUS_META] ?? '0') === metadata[BONUS_META] &&
+        (existing.metadata?.[CARD_FEE_META] ?? '0') === metadata[CARD_FEE_META]
       ) {
         return ok(existing);
       }

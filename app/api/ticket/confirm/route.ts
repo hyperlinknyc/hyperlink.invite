@@ -46,7 +46,9 @@ export async function POST(req: Request) {
       paid.ticket,
       paid.camera,
       bonusInvitesOf(intent.metadata),
-      intent.application_fee_amount ?? null
+      intent.application_fee_amount ?? null,
+      undefined,
+      paid.cardFee
     );
     // The old intent of a refunded seat still reads succeeded; it settles
     // nothing (markTicketPaid refuses it), so the seat is not paid.

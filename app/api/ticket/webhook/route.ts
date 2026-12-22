@@ -62,7 +62,8 @@ export async function POST(req: Request) {
         paid.camera,
         bonusInvitesOf(intent.metadata),
         intent.application_fee_amount ?? null,
-        account
+        account,
+        paid.cardFee
       );
     }
   }
