@@ -429,6 +429,11 @@ Free, but Google approves the issuer before everyone can save.
 The pass logo is fetched by Google from `/api/pass/mark` on the live site,
 so test Google passes on the deployed site, not on localhost.
 
+Google keeps the first version saved and never updates it. After changing the
+date, time or a chain colour, the next **ADD TO GOOGLE WALLET** saves a fresh
+pass (the old one stays until the guest deletes it). Times show in New York
+time.
+
 ## Instagram
 
 The account is public: anyone can follow it, see the DJ reveal and the

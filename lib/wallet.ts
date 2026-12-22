@@ -18,9 +18,9 @@
 //
 // See RUNBOOK → Wallet passes for setting both up.
 
-import { createSign } from 'node:crypto';
+import { createHash, createSign } from 'node:crypto';
 import type { DoorGuest } from './door';
-import { nyLocalToUtc } from './ical';
+import { nyLocalToUtc, nyLocalWithOffset } from './ical';
 import { passSerial, walletAuthToken } from './walletService';
 
 const EVENT_NAME = 'HYPERLINK';
@@ -326,10 +326,18 @@ const lv = (value: string) => ({ defaultValue: { language: 'en-US', value } });
 /** Google allows letters, digits, '.', '_' and '-' after the issuer id. */
 const gid = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
 
+/** A short fingerprint of what a pass says, for its Google id. */
+const fingerprint = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 8);
+
 /**
  * The claims for a "save to Google Wallet" link. The class (the event) and the
  * object (this guest's ticket) travel together in the token, so nothing has
  * to be created through Google's API first: the save makes both.
+ *
+ * Google keeps the first version of a class or object saved under an id and
+ * ignores what later saves say. So each id ends in a fingerprint of what it
+ * says: change the date, time or a colour and the next save makes a new one,
+ * right, instead of reusing the old.
  */
 export function googleClaims(
   g: DoorGuest,
@@ -339,7 +347,45 @@ export function googleClaims(
 ): Record<string, unknown> {
   const node = nodeLabel(g.position);
   const { start, end } = times(ev);
-  const classId = `${o.issuerId}.${gid(`hyperlink_${ev.edition}`) || 'hyperlink'}`;
+  // New York's clock, with its offset: Google shows the clock part as
+  // written, so a UTC time read 10 PM as 3 AM.
+  const startAt = start ? nyLocalWithOffset(ev.startsAt) : null;
+  const endAt = startAt && end ? nyLocalWithOffset(ev.endsAt) : null;
+  const eventClass = {
+    issuerName: EVENT_NAME,
+    reviewStatus: 'UNDER_REVIEW',
+    eventName: lv(`${EVENT_NAME} — ${ev.edition}`),
+    hexBackgroundColor: BLACK,
+    logo: {
+      // The site's mark at rest. Google keeps the image it first fetched for
+      // a class, so a new look needs a new address (and so a new class id).
+      sourceUri: { uri: `${o.origin}/api/pass/mark?size=660&tone=plain` },
+      contentDescription: lv(EVENT_NAME),
+    },
+    ...(startAt ? { dateTime: { start: startAt, ...(endAt ? { end: endAt } : {}) } } : {}),
+  };
+  const classId = `${o.issuerId}.${gid(`hyperlink_${ev.edition}`) || 'hyperlink'}_${fingerprint(eventClass)}`;
+  const ticket = {
+    classId,
+    state: 'ACTIVE',
+    ticketHolderName: g.name,
+    ...(node ? { ticketNumber: node } : {}),
+    // The pass itself in the wristband's colour: Google picks the text
+    // colour to read on it.
+    hexBackgroundColor: g.chain?.hex ?? BRAND,
+    barcode: { type: 'QR_CODE', value: doorLink, ...(node ? { alternateText: `NODE ${node}` } : {}) },
+    textModulesData: [
+      {
+        id: 'wristband',
+        header: g.demo ? 'DEMO · NOT VALID' : 'WRISTBAND',
+        body: g.chain?.name ?? '—',
+      },
+      { id: 'when', header: 'WHEN', body: [ev.eventDate, ev.eventTime].filter(Boolean).join(' · ') },
+      ...(g.camera
+        ? [{ id: 'camera', header: 'CAMERA', body: 'Included. The door hands it over when you scan in.' }]
+        : []),
+    ],
+  };
   return {
     iss: o.email,
     aud: 'google',
@@ -347,42 +393,11 @@ export function googleClaims(
     iat: Math.floor((o.now ?? new Date()).getTime() / 1000),
     origins: [o.origin],
     payload: {
-      eventTicketClasses: [
-        {
-          id: classId,
-          issuerName: EVENT_NAME,
-          reviewStatus: 'UNDER_REVIEW',
-          eventName: lv(`${EVENT_NAME} — ${ev.edition}`),
-          hexBackgroundColor: BLACK,
-          logo: {
-            sourceUri: { uri: `${o.origin}/api/pass/mark?size=660` },
-            contentDescription: lv(EVENT_NAME),
-          },
-          ...(start ? { dateTime: { start: start.toISOString(), ...(end ? { end: end.toISOString() } : {}) } } : {}),
-        },
-      ],
+      eventTicketClasses: [{ id: classId, ...eventClass }],
       eventTicketObjects: [
         {
-          id: `${o.issuerId}.${g.demo ? 'demo_' : ''}${g.token}`,
-          classId,
-          state: 'ACTIVE',
-          ticketHolderName: g.name,
-          ...(node ? { ticketNumber: node } : {}),
-          // The pass itself in the wristband's colour: Google picks the text
-          // colour to read on it.
-          hexBackgroundColor: g.chain?.hex ?? BRAND,
-          barcode: { type: 'QR_CODE', value: doorLink, ...(node ? { alternateText: `NODE ${node}` } : {}) },
-          textModulesData: [
-            {
-              id: 'wristband',
-              header: g.demo ? 'DEMO · NOT VALID' : 'WRISTBAND',
-              body: g.chain?.name ?? '—',
-            },
-            { id: 'when', header: 'WHEN', body: [ev.eventDate, ev.eventTime].filter(Boolean).join(' · ') },
-            ...(g.camera
-              ? [{ id: 'camera', header: 'CAMERA', body: 'Included. The door hands it over when you scan in.' }]
-              : []),
-          ],
+          id: `${o.issuerId}.${g.demo ? 'demo_' : ''}${g.token}_${fingerprint(ticket)}`,
+          ...ticket,
         },
       ],
     },

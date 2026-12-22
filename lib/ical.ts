@@ -42,6 +42,21 @@ export function nyLocalToUtc(local: string): Date | null {
   return new Date(naive - tzOffsetMinutes(guess) * 60000);
 }
 
+/**
+ * "2027-02-06T22:00" as New York's clock reads it, with New York's offset at
+ * that moment: "2027-02-06T22:00:00-05:00". For readers, like Google Wallet,
+ * that show the clock part as written rather than in the phone's own zone.
+ */
+export function nyLocalWithOffset(local: string): string | null {
+  const m = local.trim().match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})$/);
+  const utc = nyLocalToUtc(local);
+  if (!m || !utc) return null;
+  const off = tzOffsetMinutes(utc);
+  const a = Math.abs(off);
+  const hhmm = `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  return `${m[1]}T${m[2]}:00${off < 0 ? '-' : '+'}${hhmm}`;
+}
+
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
 /** RFC 5545 says fold long lines at 75 octets; calendars are strict about it. */

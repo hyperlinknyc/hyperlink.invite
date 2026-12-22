@@ -25,6 +25,7 @@ import { DELETE as walletDelete, GET as walletGet, POST as walletPost } from '..
 import { inAppleWallet, passSerial, walletAuthToken } from '../lib/walletService';
 import { reset, guest } from './helpers';
 import { q } from '../lib/db';
+import { nyLocalWithOffset } from '../lib/ical';
 
 process.env.SESSION_SECRET ??= 'test-secret';
 
@@ -270,9 +271,13 @@ test('the Google save link is a JWT signed by the service account, carrying even
     assert.equal(claims.iss, 'wallet@hyperlink.iam.gserviceaccount.com');
     const cls = claims.payload.eventTicketClasses[0];
     const obj = claims.payload.eventTicketObjects[0];
-    assert.equal(cls.id, '3388000000012345678.hyperlink_edition_001');
+    assert.match(cls.id, /^3388000000012345678\.hyperlink_edition_001_[0-9a-f]{8}$/);
     assert.equal(obj.classId, cls.id);
-    assert.equal(obj.id, `3388000000012345678.${GUEST.token}`);
+    assert.match(obj.id, new RegExp(`^3388000000012345678\\.${GUEST.token}_[0-9a-f]{8}$`));
+    // New York's clock, with its offset: Google shows the clock part as written.
+    assert.deepEqual(cls.dateTime, { start: '2027-03-06T22:00:00-05:00', end: '2027-03-07T04:00:00-05:00' });
+    // The logo is the site's mark at rest, off-white, the same for every guest.
+    assert.match(cls.logo.sourceUri.uri, /\/api\/pass\/mark\?size=660&tone=plain$/);
     assert.equal(obj.ticketHolderName, 'RYAN PARK');
     assert.equal(obj.hexBackgroundColor, '#bb9af4', 'the pass is the wristband colour');
     assert.deepEqual(obj.barcode, { type: 'QR_CODE', value: LINK, alternateText: 'NODE #012' });
@@ -291,8 +296,48 @@ test('a demo ticket in Google Wallet says so, and lives under its own id', () =>
     origin: 'https://x',
   }) as any;
   const obj = c.payload.eventTicketObjects[0];
-  assert.equal(obj.id, `1.demo_${GUEST.token}`);
+  assert.match(obj.id, new RegExp(`^1\\.demo_${GUEST.token}_[0-9a-f]{8}$`));
   assert.equal(obj.textModulesData[0].header, 'DEMO · NOT VALID');
+});
+
+test('Google keeps the first save under an id, so a change to the pass makes new ids', () => {
+  const o = { issuerId: '1', email: 'e', origin: 'https://x' };
+  const ids = (g: DoorGuest, ev: PassEvent) => {
+    const p = (googleClaims(g, ev, LINK, { ...o, now: new Date(0) }) as any).payload;
+    return { cls: p.eventTicketClasses[0].id, obj: p.eventTicketObjects[0].id };
+  };
+  const first = ids(GUEST, EVENT);
+  // The same pass again: the same ids, so a second tap finds it already saved.
+  assert.deepEqual(ids(GUEST, EVENT), first);
+  // A new time: a new event, and a new ticket on it.
+  const moved = ids(GUEST, { ...EVENT, startsAt: '2027-03-06T23:00' });
+  assert.notEqual(moved.cls, first.cls);
+  assert.notEqual(moved.obj, first.obj);
+  // A new wristband colour: the same event, a new ticket.
+  const recoloured = ids({ ...GUEST, chain: { ...GUEST.chain!, hex: '#ff0000' } }, EVENT);
+  assert.equal(recoloured.cls, first.cls);
+  assert.notEqual(recoloured.obj, first.obj);
+});
+
+test('the logo Google fetches: the site\u2019s off-white mark, or a palette colour, and nothing else', async () => {
+  (globalThis as any).React = (await import('react')).default;
+  const { GET: markRoute } = await import('../app/api/pass/mark/route');
+  const get = async (qs: string) => {
+    const r = await markRoute(new Request(`https://x/api/pass/mark?${qs}`));
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    return createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex');
+  };
+  const plain = await get('size=64&tone=plain');
+  const green = await get('size=64');
+  assert.notEqual(plain, green, 'the plain mark is not the old green one');
+  // A colour that isn't in the palette falls back to the brand green.
+  assert.equal(await get('size=64&color=%23123456'), green);
+});
+
+test('New York clock times carry New York\u2019s offset for that date', () => {
+  assert.equal(nyLocalWithOffset('2027-02-06T22:00'), '2027-02-06T22:00:00-05:00');
+  assert.equal(nyLocalWithOffset('2027-07-10 21:30'), '2027-07-10T21:30:00-04:00');
+  assert.equal(nyLocalWithOffset('SAT 02.06'), null);
 });
 
 test('a camera bought with the ticket is on both passes, and only when it was bought', () => {
@@ -366,7 +411,9 @@ test('a ticket reference opens only its own ticket, only for a while, and not on
   const [, exp, sig] = ref.split('.');
   // Another ticket's token under this signature, a bent signature, junk.
   assert.equal(tokenFromRef(`ffffffffffffffff.${exp}.${sig}`), null);
-  assert.equal(tokenFromRef(`${token}.${exp}.${sig.slice(0, -1)}A`), null);
+  // (The signature may already end in A, so bend it to something it isn't.)
+  const bent = sig.slice(0, -1) + (sig.endsWith('A') ? 'B' : 'A');
+  assert.equal(tokenFromRef(`${token}.${exp}.${bent}`), null);
   assert.equal(tokenFromRef(`${token}.zzzzzz.${sig}`), null);
   assert.equal(tokenFromRef(''), null);
   // Three days on, it has lapsed.
