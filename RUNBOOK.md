@@ -326,8 +326,7 @@ again).
 API: date, time, wristband colour, and at ADDR DROP the address, with a maps
 link and one notification. A removed guest's pass goes inactive and loses the
 address. Only passes whose ADD TO GOOGLE WALLET was tapped since this went in
-are updated. A pass saved before that stays as it was. WHERE and the other
-details Apple shows but Google's pass doesn't are unchanged. Google limits
+are updated. A pass saved before that stays as it was. Google limits
 these notifications to three per pass per day. Failures are only in the
 server log, so test on an Android phone with a demo ticket
 (`[TEST ON DEMO PASSES]`) before the night.
@@ -438,10 +437,8 @@ Free, but Google approves the issuer before everyone can save.
 The pass logo is fetched by Google from `/api/pass/mark` on the live site,
 so test Google passes on the deployed site, not on localhost.
 
-Google keeps the first version saved and never updates it. After changing the
-date, time or a chain colour, the next **ADD TO GOOGLE WALLET** saves a fresh
-pass (the old one stays until the guest deletes it). Times show in New York
-time.
+A saved pass is updated through the Wallet API (see "Live passes (Google)"),
+with the same service account. Times show in New York time.
 
 ## Instagram
 
