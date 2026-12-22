@@ -6,7 +6,7 @@ Capacity is enforced atomically in Postgres.
 
 ## How it works
 
-- Guests open a share link (`hyperlink.nyc/?c=CODE`) or type a code.
+- Guests open a share link (`hyperlink.rsvp/?c=CODE`) or type a code.
 - Valid code → invitation reveal → ACCEPT or DECLINE (declining burns the code).
 - Accepting puts their name on the door and mints **two** fresh codes to pass
   on, shown together on one board with a share button each. Seeds included.
@@ -37,7 +37,7 @@ Capacity is enforced atomically in Postgres.
 | Never more live invitations than slots (2, plus up to 2 a paid tier adds) | `codes_issuer_slot_live` unique index, `lib/db.ts` |
 | Capacity | `event_state.capacity`, edited at `/admin` |
 | What counts as a handle, and as "no Instagram" (`none`, `n/a` …) | `normalizeInstagram()` / `looksLikeNoInstagram()` in `lib/instagram.ts`. A guest can go without; see RUNBOOK → Guests with no Instagram. |
-| What the ticket QR carries | `hyperlink.nyc/d/<door_token>` — `lib/doorToken.ts`. Never the code, which would let whoever photographs it into the guest's session. |
+| What the ticket QR carries | `hyperlink.rsvp/d/<door_token>` — `lib/doorToken.ts`. Never the code, which would let whoever photographs it into the guest's session. |
 | Who the door lets in, and a second scan | `checkIn()` in `lib/door.ts`: one conditional UPDATE, so two phones scanning the same ticket get one IN and one ALREADY IN. |
 | When guests are told how many spots are left | `spotsLeftShown()` in `app/cards.ts`, against SHOW LEFT at `/admin`. Display only. The capacity is shown to guests only beside that count. |
 
@@ -54,8 +54,8 @@ Capacity is enforced atomically in Postgres.
 
 | | |
 |---|---|
-| Site | https://hyperlink-invite.vercel.app |
-| Admin | https://hyperlink-invite.vercel.app/admin |
+| Site | https://hyperlink.rsvp |
+| Admin | https://hyperlink.rsvp/admin |
 | Vercel project | `hyperlinknyc1/hyperlink-invite` |
 | Database | Neon `neon-pink-desert`, attached via Vercel marketplace |
 
@@ -154,17 +154,19 @@ vercel deploy --prod
 
 The database schema creates itself on first request — no migration step.
 
-## Attaching the domain (not yet done)
+## The domain
 
-Once `hyperlink.nyc` is registered:
+`hyperlink.rsvp`, bought through Vercel and attached to the `hyperlink-nyc`
+project. Vercel runs its DNS and certificate. `hyperlink-invite.vercel.app`
+still serves the same site. `hyperlink.nyc` belongs to another site; here
+it is only the Instagram handle.
 
-```bash
-vercel domains add hyperlink.nyc
-```
+Share links, emails, calendar events and passes take their address from the
+request, so they carry whichever one the site was opened on. The link preview
+takes the project's production domain, read when the site is deployed.
 
-Vercel prints the DNS record to set at the registrar. Certificates are
-automatic. No code change is needed — share links read their origin from
-the browser, so they switch to `hyperlink.nyc` on their own.
+Before selling tickets, point the Stripe webhook at `hyperlink.rsvp` (mail
+sent from it carries that address) and verify the domain for Apple Pay.
 
 ## Night-of operations
 
