@@ -42,6 +42,21 @@ export function nyLocalToUtc(local: string): Date | null {
   return new Date(naive - tzOffsetMinutes(guess) * 60000);
 }
 
+/**
+ * "2027-02-06T22:00" as New York's clock reads it, with New York's offset at
+ * that moment: "2027-02-06T22:00:00-05:00". For readers, like Google Wallet,
+ * that show the clock part as written rather than in the phone's own zone.
+ */
+export function nyLocalWithOffset(local: string): string | null {
+  const m = local.trim().match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})$/);
+  const utc = nyLocalToUtc(local);
+  if (!m || !utc) return null;
+  const off = tzOffsetMinutes(utc);
+  const a = Math.abs(off);
+  const hhmm = `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  return `${m[1]}T${m[2]}:00${off < 0 ? '-' : '+'}${hhmm}`;
+}
+
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
 /** RFC 5545 says fold long lines at 75 octets; calendars are strict about it. */
@@ -84,8 +99,8 @@ export type IcsInput = {
   code?: string;
   /** Where that code opens the terminal again. */
   link?: string;
-  /** The guest has no Instagram: the address reaches them at their link,
-   *  so the event says that instead of telling them to follow. */
+  /** The guest has no Instagram, so the event does not point them at the
+   *  story; the address is at their link either way. */
   noInstagram?: boolean;
   /** ADDR DROP, New York time, as the admin set it. When it is still to
    *  come, the event carries a second alert that goes off then. */
@@ -134,12 +149,15 @@ export function buildIcs(opts: IcsInput, now: Date = new Date()): string | null 
           `Keep it — it is how you get back in.\n\n`
         : '') +
         `You're on the list.\n\n` +
-        (opts.noInstagram && opts.link
+        // The address is only ever at the guest's own link: the account is
+        // public, so the story says when it is out and never what it is.
+        (opts.link
           ? `The exact address drops 48 hours before, at your link above. ` +
             (dropAlert ? `This event alerts you when it does. ` : '') +
+            (opts.noInstagram ? '' : `Our Instagram story (${opts.igHandle}) says when, too. `) +
             `Open it then and it will be there.\n\n`
-          : `Exact address drops on Instagram — follow ${opts.igHandle}. ` +
-            `The account is private; request it and we'll let you in.\n\n`) +
+          : `The exact address drops 48 hours before, at the link in your invite. ` +
+            `Our Instagram story (${opts.igHandle}) says when.\n\n`) +
         `Cover: ${opts.cover}. Bar: ${opts.bar}.`
     )}`,
     'BEGIN:VALARM',
@@ -149,7 +167,7 @@ export function buildIcs(opts: IcsInput, now: Date = new Date()): string | null 
     `DESCRIPTION:${esc(
       opts.code
         ? `HYPERLINK tonight — your code: ${opts.code}` +
-            (opts.noInstagram && opts.link ? '. The address is at your link.' : '')
+            (opts.link ? '. The address is at your link.' : '')
         : 'HYPERLINK tonight'
     )}`,
     'END:VALARM',
@@ -161,11 +179,9 @@ export function buildIcs(opts: IcsInput, now: Date = new Date()): string | null 
           // Their link shows the address to them once it is out (after the
           // ticket, on a ticketed night), so that is where this points.
           `DESCRIPTION:${esc(
-            own && opts.noInstagram
+            own
               ? `HYPERLINK — the address is out. Open your link: ${opts.link}`
-              : own
-                ? `HYPERLINK — the address is out. On our Instagram and at your link: ${opts.link}`
-                : `HYPERLINK — the address is out on Instagram: ${opts.igHandle}`
+              : `HYPERLINK — the address is out. Check the link in your invite.`
           )}`,
           'END:VALARM',
         ]

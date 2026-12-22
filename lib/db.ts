@@ -316,6 +316,67 @@ const SCHEMA: Stmt[] = [
    WHERE url_token IS NULL`,
   `CREATE UNIQUE INDEX IF NOT EXISTS codes_url_token ON codes (url_token)`,
 
+  // ── the door ───────────────────────────────────────────────────────────
+  // What the ticket's QR code carries. Its own token, never url_token or the
+  // code: both of those open the guest's screen (board, invitations, the
+  // address), and a QR gets screenshotted and passed round. This one opens
+  // nothing — it only means something to door staff, behind their login.
+  // Defaulted and backfilled the same way as url_token above.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS door_token TEXT`,
+  `ALTER TABLE codes ALTER COLUMN door_token
+     SET DEFAULT substr(md5(random()::text || clock_timestamp()::text || random()::text), 1, 16)`,
+  `UPDATE codes SET door_token = substr(md5(random()::text || clock_timestamp()::text || id::text), 1, 16)
+   WHERE door_token IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_door_token ON codes (door_token)`,
+  // When the door scanned them in. One stamp, set once: a second scan of the
+  // same ticket is told when the first one was, which is how a screenshot
+  // handed to a friend gets caught.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ`,
+  // The door password set from /admin, hashed (lib/adminAuth.ts). One row at
+  // most. Its own table, not a settings column: settings travel to guests'
+  // browsers, and this never leaves the server.
+  `CREATE TABLE IF NOT EXISTS door_access (
+    id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    pass_hash TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  // Phones that have a ticket in Apple Wallet. Wallet reports a pass to the
+  // pass's web service when it is added and again when it is deleted
+  // (lib/walletService.ts), which is how the ticket card can say it's in.
+  // Goes with its code: a purge takes these rows along.
+  `CREATE TABLE IF NOT EXISTS wallet_passes (
+    door_token TEXT NOT NULL REFERENCES codes (door_token) ON DELETE CASCADE ON UPDATE CASCADE,
+    device_id TEXT NOT NULL,
+    push_token TEXT NOT NULL DEFAULT '',
+    added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (door_token, device_id)
+  )`,
+  // When what this phone's copy of the pass shows last changed: Wallet asks
+  // "what changed since…" after a push, and gets the passes newer than that
+  // (lib/walletUpdates.ts).
+  `ALTER TABLE wallet_passes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
+  // A ticket's Google Wallet pass, recorded when the save link is handed out,
+  // so it can be updated afterwards (lib/googleLive.ts).
+  `CREATE TABLE IF NOT EXISTS google_passes (
+    door_token TEXT PRIMARY KEY REFERENCES codes (door_token) ON DELETE CASCADE ON UPDATE CASCADE,
+    object_id TEXT NOT NULL,
+    class_id TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  // One row: the address alert and the last push, for the admin and so the
+  // drop alert goes out once. drop_alerted holds the ADDR DROP time it went
+  // out for, so moving the drop arms it again.
+  `CREATE TABLE IF NOT EXISTS wallet_state (
+    id INT PRIMARY KEY CHECK (id = 1),
+    drop_alerted TEXT NOT NULL DEFAULT '',
+    drop_alerted_at TIMESTAMPTZ,
+    demo_alert_at TIMESTAMPTZ,
+    pushed_at TIMESTAMPTZ,
+    pushed_to INT NOT NULL DEFAULT 0
+  )`,
+  `INSERT INTO wallet_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`,
+
   // ── expiry ─────────────────────────────────────────────────────────────
   // A code nobody passes on is worth less than one back in the inviter's hands:
   // a deadline is what gets it sent tonight instead of sitting in a text. When
@@ -419,6 +480,13 @@ const SCHEMA: Stmt[] = [
   // saying how empty it is. Edited at /admin as SHOW LEFT.
   `ALTER TABLE settings ADD COLUMN IF NOT EXISTS spots_shown_at INT NOT NULL
      DEFAULT ${Math.max(0, Math.floor(DEFAULTS.spotsShownAt))}`,
+
+  // The link a guest who declined texts back to their inviter carries this
+  // (/back?t=…). It opens that one returned invitation and nothing else —
+  // no address, no ticket, no other invite — since the guest who sent it
+  // holds it too. Picked by their browser and stored with the decline.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS back_token TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS codes_back_token ON codes (back_token)`,
 
   `CREATE TABLE IF NOT EXISTS attempts (
     id SERIAL PRIMARY KEY,

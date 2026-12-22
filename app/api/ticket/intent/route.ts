@@ -15,6 +15,7 @@ import { applicationFee, cardFeeFor, dollars } from '@/lib/tierMath';
 import { holdTier } from '@/lib/tiers';
 import { stripe } from '@/lib/stripe';
 import { clientIp, overLimit } from '@/lib/rateLimit';
+import { inBackground, welcomeOnPaid } from '@/lib/welcome';
 
 export const dynamic = 'force-dynamic';
 
@@ -186,6 +187,10 @@ export async function POST(req: Request) {
         undefined,
         paid.cardFee
       );
+      // This request settled it: the acceptance mail goes out now
+      // (lib/welcome.ts), after the answer.
+      const origin = new URL(req.url).origin;
+      if (changed) inBackground(() => welcomeOnPaid(code, origin));
       // Refused only when this is the payment that was refunded: it still
       // reads succeeded, but it is not a payment for this seat any more, so a
       // new intent is made below. Otherwise the seat is paid.

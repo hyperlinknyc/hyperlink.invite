@@ -153,7 +153,7 @@ test('the tree marks the same free slots as FREE SLOTS does', async () => {
 test('an invitation that ran out says EXPIRED, not DECLINED', async () => {
   const p = await party();
   await q(`UPDATE codes SET code_expires_at = now() - interval '1 minute' WHERE code = $1`, [p.theo.code]);
-  assert.ok((await expireStaleCodes()) >= 1);
+  assert.ok((await expireStaleCodes()).length >= 1);
   const codes = await allCodes(WORLD_LIVE);
   const idx = indexChain(codes);
   const theo = codes.find((c) => c.code === p.theo.code)!;

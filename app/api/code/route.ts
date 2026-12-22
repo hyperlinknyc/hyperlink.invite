@@ -67,8 +67,10 @@ export async function POST(req: Request) {
     // Owing a ticket means they never finished. Their screen is rebuilt
     // from the node so it can take them through the rest — the board, any
     // invitation still to send, the ticket, their chain's colour — rather
-    // than only to the address.
-    const resume = unpaid ? await nodeResume(code) : null;
+    // than only to the address. So is the screen of someone opening /back,
+    // paid or not: an invitation came back to them to send again. The code
+    // is the credential either way, as it is for /api/invites.
+    const resume = unpaid || body.back === true ? await nodeResume(code) : null;
     return NextResponse.json({
       result: 'yours',
       address,

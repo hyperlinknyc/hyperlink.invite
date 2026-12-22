@@ -25,7 +25,6 @@ import {
   reissueInvite,
 } from '../lib/invites';
 import { saveTiers } from '../lib/tiers';
-import { SUGGESTED_TIERS } from '../lib/tierMath';
 import { BONUS_META, bonusInvitesOf } from '../lib/tickets';
 import { stripe } from '../lib/stripe';
 import { POST as intentRoute } from '../app/api/ticket/intent/route';
@@ -90,7 +89,7 @@ async function call(route: (req: Request) => Promise<Response>, body: Record<str
   return res.json();
 }
 
-/** A sliding scale where the top two tiers come with one more invitation. */
+/** The suggested scale's perks: one more invitation at $30, two at $35. */
 async function scale(capacity = 40) {
   await reset(capacity);
   await q(`DELETE FROM ticket_tiers`);
@@ -100,7 +99,7 @@ async function scale(capacity = 40) {
     { name: 'NEEDS', blurb: '', price: 500, cap: 30 },
     { name: 'SUGGESTED', blurb: '', price: 2500, cap: null },
     { name: 'BRING ONE MORE', blurb: '', price: 3000, cap: null, sponsors: 0, sponsorEvery: 4, bonusInvites: 1 },
-    { name: 'PAY IT FORWARD', blurb: '', price: 3500, cap: null, sponsors: 0, sponsorEvery: 2, bonusInvites: 1 },
+    { name: 'PAY IT FORWARD', blurb: '', price: 3500, cap: null, sponsors: 0, sponsorEvery: 2, bonusInvites: 2 },
   ]);
   assert.ok(saved.ok, JSON.stringify(saved));
   return Object.fromEntries(saved.tiers.map((t) => [t.name, t]));
@@ -156,32 +155,15 @@ test('paying for a tier with an extra invitation mints it, in slot 3', async () 
   assert.equal(rows[0].chain_color, rows[0].pcolor);
 });
 
-test('the suggested $35 tier comes with two extra invitations, in slots 3 and 4', async () => {
-  await reset(40);
-  await q(`DELETE FROM ticket_tiers`);
-  intents.clear();
-  assert.ok((await updateSettings({ ticketPrice: 0, cameraPrice: 0 })).ok);
-  const saved = await saveTiers(SUGGESTED_TIERS);
-  assert.ok(saved.ok, JSON.stringify(saved));
-  const by = Object.fromEntries(saved.tiers.map((t) => [t.name, t]));
-  assert.equal(by['BRING ONE MORE'].bonusInvites, 1);
-  assert.equal(by['PAY IT FORWARD'].bonusInvites, 2);
-
-  const g = await guest('FORWARD');
-  const offers = await call(tiersRoute, { code: g.code });
-  const forward = offers.tiers.find((t: { name: string }) => t.name === 'PAY IT FORWARD');
-  assert.equal(forward.bonusInvites, 2, 'the list shows +2 INVITES');
-
+test('paying for a tier with two extra invitations mints both, in slots 3 and 4', async () => {
+  const by = await scale();
+  const g = await guest('VERY GENEROUS');
   const { reply, intent } = await buy(g.code, by['PAY IT FORWARD'].id);
   assert.equal(reply.bonusInvites, 2);
   assert.equal(intent.metadata[BONUS_META], '2');
   const slots = await inviteSlots(g.code);
   assert.deepEqual(slots.map((i) => i.slot), [1, 2, 3, 4]);
-  assert.ok(slots.slice(2).every((i) => i.status === 'unused'));
-
-  // Told again, by the webhook after the browser: still two, not four.
-  await grantBonusInvites(g.code, 2);
-  assert.deepEqual(await slotsOf(g.code), [1, 2, 3, 4]);
+  assert.ok(slots.every((i) => i.status === 'unused'));
 });
 
 test('the same payment reported again and again still mints it once', async () => {
@@ -194,14 +176,14 @@ test('the same payment reported again and again still mints it once', async () =
   await markTicketPaid(g.code, intent.id, 3500, null, bonusInvitesOf(intent.metadata));
   assert.equal((await call(intentRoute, { code: g.code, tierId: by['PAY IT FORWARD'].id })).result, 'paid');
   assert.equal((await call(confirmRoute, { code: g.code })).result, 'paid');
-  await Promise.all([grantBonusInvites(g.code, 1), grantBonusInvites(g.code, 1)]);
+  await Promise.all([grantBonusInvites(g.code, 2), grantBonusInvites(g.code, 2)]);
 
-  assert.deepEqual(await slotsOf(g.code), [1, 2, 3]);
+  assert.deepEqual(await slotsOf(g.code), [1, 2, 3, 4]);
   const n = await q(
     `SELECT count(*)::int AS n FROM codes c JOIN codes p ON p.id = c.issuer_id WHERE p.code = $1`,
     [g.code]
   );
-  assert.equal(Number(n[0].n), 3);
+  assert.equal(Number(n[0].n), 4);
 });
 
 test('no extra invitation below $30, or on a single price', async () => {
@@ -258,7 +240,7 @@ test('a full room offers no extra invitation, promises none and mints none', asy
   assert.equal(reply.bonusInvites, 0);
   assert.equal(intent.metadata[BONUS_META], '0');
   // Even asked for directly, a sealed room gets nothing.
-  assert.deepEqual(await grantBonusInvites(g.code, 1), []);
+  assert.deepEqual(await grantBonusInvites(g.code, 2), []);
   assert.ok(!(await slotsOf(g.code)).includes(3));
 });
 
@@ -269,7 +251,7 @@ test('while there is room, the tiers route names the perk on the top two tiers o
   const perk = Object.fromEntries(
     offers.tiers.map((t: { name: string; bonusInvites?: number }) => [t.name, t.bonusInvites ?? 0])
   );
-  assert.deepEqual(perk, { NEEDS: 0, SUGGESTED: 0, 'BRING ONE MORE': 1, 'PAY IT FORWARD': 1 });
+  assert.deepEqual(perk, { NEEDS: 0, SUGGESTED: 0, 'BRING ONE MORE': 1, 'PAY IT FORWARD': 2 });
 });
 
 // ── an ordinary invitation from there on ─────────────────────────────────

@@ -109,9 +109,10 @@ export const SUGGESTED_TIERS: TierDraft[] = [
     cap: null,
   },
   // The two above SUGGESTED say what the guest gets, not what the money is
-  // for in the abstract: an invitation of their own to hand out, and a $5
-  // place opened for someone else. A $5 place is $20 short of SUGGESTED, so
-  // it takes 4 tickets $5 over to open one, or 2 tickets $10 over. Their
+  // for in the abstract: invitations of their own to hand out (one at $30,
+  // two at $35), and a $5 place opened for someone else. A $5 place is $20
+  // short of SUGGESTED, so it takes 4 tickets $5 over to open one, or 2
+  // tickets $10 over. Their
   // words leave the invitation out: the list adds it from EXTRA INVITES, so
   // it is never promised once the room is full and none can be sent.
   {
@@ -135,7 +136,8 @@ export const SUGGESTED_TIERS: TierDraft[] = [
     // Index 0: HONOR SYSTEM, at the top.
     sponsors: 0,
     sponsorEvery: 2,
-    // Two, as the concept packet promises the venue: $30 adds one, $35 two.
+    // Two, not one: with the same perk as $30, the $5 more bought nothing
+    // the guest could see but the sponsorship. Two gives it its own reason.
     bonusInvites: 2,
   },
 ];
@@ -552,7 +554,9 @@ export function orderSummary(o: {
   ];
   if (o.camera > 0) lines.push({ label: 'DISPOSABLE CAMERA', amount: o.camera });
   const n = o.invites && o.invites > 0 ? o.invites : 0;
-  if (n) lines.push({ label: n === 1 ? 'ONE MORE INVITE' : `${n} MORE INVITES`, amount: 0 });
+  // In words, as the paid card says it ("+ TWO MORE INVITES").
+  const word = ['', 'ONE', 'TWO', 'THREE', 'FOUR'][n] ?? String(n);
+  if (n) lines.push({ label: `${word} MORE INVITE${n === 1 ? '' : 'S'}`, amount: 0 });
   // Last, just above the total, where checkouts put it. Worded like the note
   // above the tier list (PRICES INCLUDE THE CARD PROCESSING FEE).
   if (o.fee && o.fee > 0) lines.push({ label: 'CARD PROCESSING FEE', amount: o.fee });

@@ -3,6 +3,7 @@ import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { declineInvite } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 import { notifyDecline } from '@/lib/notify';
+import { sendInviteBack } from '@/lib/guestmail';
 import { WORLD_LIVE } from '@/lib/defaults';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,9 @@ export async function POST(req: Request) {
   const code = normalizeCode(String(body.code ?? ''));
   if (!isPlausibleCode(code)) return NextResponse.json({ result: 'invalid' });
 
-  const res = await declineInvite(code);
+  // The token in the link they text back (see /api/back), picked by their
+  // browser so the message can be written before this answers.
+  const res = await declineInvite(code, typeof body.back === 'string' ? body.back : null);
   if (!res.ok) return NextResponse.json({ result: res.reason });
 
   // Tell the organiser a slot just opened, so the inviter can be nudged
@@ -32,6 +35,15 @@ export async function POST(req: Request) {
       declinedBy: res.inviter.invitedName,
       adminUrl: `${origin}/admin`,
     }).catch(() => {});
+    // And the inviter, privately, with their own way back in to everything.
+    // The text the guest sends them opens only the returned invitation (see
+    // /api/back), since the guest holds that link too.
+    if (res.inviter.email && res.inviter.urlToken) {
+      void sendInviteBack(res.inviter.email, {
+        invitedName: res.inviter.invitedName,
+        nodeUrl: `${origin}/n/${res.inviter.urlToken}?back`,
+      }).catch(() => {});
+    }
   }
 
   return NextResponse.json({ result: 'declined' });

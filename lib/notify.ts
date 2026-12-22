@@ -118,3 +118,39 @@ export function notifyDecline(ev: {
     url: ev.adminUrl,
   });
 }
+
+/**
+ * Invitations ran out unopened, which frees their slots the same way a
+ * decline does. One note per sweep, not one per code: both of a guest's
+ * invitations usually lapse together, and a sweep can retire several
+ * guests' at once. `mailed` says which inviters were already told by
+ * mail, so the organiser knows who still needs a DM.
+ */
+export function notifyExpired(
+  notices: {
+    inviterName: string;
+    chainColor: string | null;
+    slots: number[];
+    invitedNames: (string | null)[];
+    mailed: boolean;
+  }[],
+  adminUrl?: string
+): Promise<void> {
+  if (!notices.length) return Promise.resolve();
+  const count = notices.reduce((s, n) => s + n.slots.length, 0);
+  const lines = notices.map((n) => {
+    const chain = n.chainColor ? ` (${n.chainColor} chain)` : '';
+    const what = n.slots
+      .map((s, i) => `invite ${s}${n.invitedNames[i] ? ` to ${n.invitedNames[i]!.toUpperCase()}` : ''}`)
+      .join(', ');
+    return `${n.inviterName}${chain}: ${what}${n.mailed ? ' — mailed' : ' — not mailed, DM them'}`;
+  });
+  return notifyOrganiser({
+    title: count === 1 ? 'HYPERLINK — invite expired' : `HYPERLINK — ${count} invites expired`,
+    body:
+      `Nobody opened ${count === 1 ? 'this' : 'these'} in time, so the slot` +
+      `${count === 1 ? ' is' : 's are'} free to send again.\n` +
+      lines.join('\n'),
+    url: adminUrl,
+  });
+}

@@ -62,8 +62,8 @@ export function acceptanceMail(opts: {
   eventTime: string;
   hood: string;
   ticketUnpaid: boolean;
-  /** They have no Instagram, so the story is not how the address reaches
-   *  them: this link is. */
+  /** They have no Instagram, so there is no story to tell them the address
+   *  is out: they are told to open the link then. */
   noInstagram?: boolean;
 }): { subject: string; text: string } {
   const node = opts.position === null ? '' : `NODE #${String(opts.position).padStart(3, '0')}`;
@@ -80,9 +80,11 @@ export function acceptanceMail(opts: {
     'KEEP IT. YOUR CODE ONLY OPENS ONCE.',
     '',
     'THE ADDRESS DROPS 48 HOURS BEFORE,',
+    // At this link, for everyone. The account is public, so the address is
+    // never posted there: the story only says when it is out.
     ...(opts.noInstagram
       ? ['AT THIS LINK. OPEN IT THEN.']
-      : ['ON THE STORY FIRST.']),
+      : ['AT THIS LINK. OUR STORY SAYS WHEN.']),
   ];
   if (opts.ticketUnpaid) {
     lines.push('', 'YOUR SPOT IS NOT HELD UNTIL THE', 'TICKET IS PAID FOR.');
@@ -98,6 +100,96 @@ export function sendAcceptance(
   opts: Parameters<typeof acceptanceMail>[0]
 ): Promise<boolean> {
   return send({ to, ...acceptanceMail(opts) });
+}
+
+/**
+ * An invitation they sent came back: the guest it was for declined. Sent to
+ * the inviter alone, with their own link, which opens their node with no
+ * code, straight to the board where the freed slot waits as a new code.
+ * The guest who declined also texts them (sendBackMessage in app/cards.ts),
+ * but that text can carry nothing of the inviter's; this can.
+ */
+export function inviteBackMail(opts: {
+  invitedName: string | null;
+  nodeUrl: string;
+}): { subject: string; text: string } {
+  const who = opts.invitedName?.trim().toUpperCase();
+  return {
+    subject: 'HYPERLINK — YOUR INVITE CAME BACK',
+    text: [
+      'YOUR INVITE CAME BACK.',
+      '',
+      who ? `${who} CAN'T MAKE IT.` : 'THEY CAN\'T MAKE IT.',
+      'THE INVITATION IS YOURS AGAIN —',
+      'NAME SOMEONE NEW AND SEND IT.',
+      '',
+      'THIS LINK OPENS YOUR NODE. NO CODE NEEDED:',
+      opts.nodeUrl,
+    ].join('\n'),
+  };
+}
+
+export function sendInviteBack(
+  to: string,
+  opts: Parameters<typeof inviteBackMail>[0]
+): Promise<boolean> {
+  return send({ to, ...inviteBackMail(opts) });
+}
+
+/**
+ * Invitations they sent ran out unopened, so they came back the way a
+ * decline does (expireStaleCodes in lib/invites.ts). Nobody said no, so it
+ * never says anyone can't make it, and it says "in time" rather than a
+ * number of hours: an extension from admin moves a code's own deadline.
+ *
+ * One mail for every invitation of theirs that ran out in the same sweep.
+ * The link opens /back, which takes one returned invitation at a time.
+ */
+export function inviteExpiredMail(opts: {
+  /** Who each was addressed to; null where nobody was named. */
+  invitedNames: (string | null)[];
+  nodeUrl: string;
+}): { subject: string; text: string } {
+  const n = Math.max(1, opts.invitedNames.length);
+  const named = opts.invitedNames
+    .map((w) => w?.trim().toUpperCase() || null)
+    .filter((w): w is string => !!w);
+  const head =
+    n === 1
+      ? named.length
+        ? [`${named[0]} DIDN'T OPEN IT IN TIME,`, "SO IT'S YOURS AGAIN —", 'NAME SOMEONE NEW AND SEND IT.']
+        : ['NOBODY OPENED IT IN TIME,', "SO IT'S YOURS AGAIN —", 'NAME SOMEONE NEW AND SEND IT.']
+      : named.length === n
+        ? [
+            `${named.slice(0, -1).join(', ')} AND ${named[n - 1]}`,
+            "DIDN'T OPEN THEIRS IN TIME,",
+            "SO THEY'RE YOURS AGAIN —",
+            'NAME SOMEONE NEW FOR EACH.',
+          ]
+        : [
+            `${n} OF YOUR INVITES WENT UNOPENED,`,
+            "SO THEY'RE YOURS AGAIN —",
+            'NAME SOMEONE NEW FOR EACH.',
+          ];
+  return {
+    subject: n === 1 ? 'HYPERLINK — YOUR INVITE CAME BACK' : 'HYPERLINK — YOUR INVITES CAME BACK',
+    text: [
+      n === 1 ? 'YOUR INVITE CAME BACK.' : 'YOUR INVITES CAME BACK.',
+      '',
+      ...head,
+      '',
+      ...(n === 1 ? [] : ['OPEN THE LINK ONCE FOR EACH ONE.', '']),
+      'THIS LINK OPENS YOUR NODE. NO CODE NEEDED:',
+      opts.nodeUrl,
+    ].join('\n'),
+  };
+}
+
+export function sendInviteExpired(
+  to: string,
+  opts: Parameters<typeof inviteExpiredMail>[0]
+): Promise<boolean> {
+  return send({ to, ...inviteExpiredMail(opts) });
 }
 
 /** The nudge for a seat that accepted and never paid. The only channel that

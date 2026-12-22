@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 import { setGuestInstagram, setGuestNoInstagram, hasNoInstagram, nodeResume } from '../lib/invites';
 import { looksLikeNoInstagram, normalizeInstagram } from '../lib/instagram';
-import { acceptanceMail } from '../lib/guestmail';
+import { acceptanceMail, inviteBackMail } from '../lib/guestmail';
 import { buildIcs } from '../lib/ical';
 import { POST as emailRoute } from '../app/api/email/route';
 import { POST as codeRoute } from '../app/api/code/route';
@@ -136,7 +136,9 @@ const MAIL = {
 };
 
 test('the acceptance mail points a guest with no Instagram at the link, not the story', () => {
-  assert.match(acceptanceMail(MAIL).text, /ON THE STORY FIRST\./);
+  // At their link for everyone. The account is public, so the story only
+  // says when the address is out, never what it is.
+  assert.match(acceptanceMail(MAIL).text, /AT THIS LINK\. OUR STORY SAYS WHEN\./);
   const theirs = acceptanceMail({ ...MAIL, noInstagram: true }).text;
   assert.doesNotMatch(theirs, /STORY/);
   assert.match(theirs, /AT THIS LINK\. OPEN IT THEN\./);
@@ -160,8 +162,20 @@ test('their calendar event sends them to their link, not to follow', () => {
   assert.doesNotMatch(theirs, /follow/);
   assert.match(theirs, /at your link above/);
   assert.match(theirs, /HYPERLINK tonight — your code: ABC234\. The address is at your link\./);
-  // Everyone else's is as it was.
+  // Everyone else's sends them to their link too (the account is public, so
+  // the address is never on it) and names the story as where they hear when.
   const usual = unfold(String(buildIcs(ICS)));
-  assert.match(usual, /follow @hyperlink\.nyc/);
-  assert.match(usual, /DESCRIPTION:HYPERLINK tonight — your code: ABC234\r\n/);
+  assert.match(usual, /at your link above/);
+  assert.match(usual, /Our Instagram story \(@hyperlink\.nyc\) says when/);
+  assert.doesNotMatch(usual, /private|request it/i);
+  assert.match(usual, /HYPERLINK tonight — your code: ABC234\. The address is at your link\./);
+});
+
+test('an invite that came back is mailed to the inviter with their own link, no code', () => {
+  const m = inviteBackMail({ invitedName: 'jess', nodeUrl: 'https://x.test/n/tok-mia' });
+  assert.match(m.subject, /YOUR INVITE CAME BACK/);
+  assert.match(m.text, /JESS CAN'T MAKE IT\./);
+  assert.match(m.text, /NO CODE NEEDED/);
+  assert.equal(m.text.split('\n').pop(), 'https://x.test/n/tok-mia');
+  assert.match(inviteBackMail({ invitedName: null, nodeUrl: 'u' }).text, /THEY CAN'T MAKE IT\./);
 });

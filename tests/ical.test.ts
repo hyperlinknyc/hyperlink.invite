@@ -48,15 +48,18 @@ test('the alert says the address is out and where to find it', () => {
     alarms(ics({ noInstagram: true }))[1],
     /DESCRIPTION:HYPERLINK — the address is out\. Open your link: https:\/\/hyperlink\.nyc\/\?c=ABC234\r\n/
   );
+  // The account is public, so the address is only ever at their link, for
+  // everyone: never "on our Instagram".
   assert.match(
     alarms(ics())[1],
-    /DESCRIPTION:HYPERLINK — the address is out\. On our Instagram and at your link: https:\/\/hyperlink\.nyc\/\?c=ABC234\r\n/
+    /DESCRIPTION:HYPERLINK — the address is out\. Open your link: https:\/\/hyperlink\.nyc\/\?c=ABC234\r\n/
   );
-  // The plain file has no link to send them to.
+  // The plain file has no link of its own to send them to.
   assert.match(
     alarms(ics({ code: undefined, link: undefined }))[1],
-    /DESCRIPTION:HYPERLINK — the address is out on Instagram: @hyperlink\.nyc\r\n/
+    /DESCRIPTION:HYPERLINK — the address is out\. Check the link in your invite\.\r\n/
   );
+  assert.doesNotMatch(ics(), /out on Instagram|On our Instagram/);
   // Never the address itself.
   assert.doesNotMatch(ics(), /TEST ST/);
 });
@@ -70,10 +73,12 @@ test('no drop alert when there is nothing to wait for', () => {
   assert.equal(alarms(ics({}, new Date('2027-03-05T12:00:00Z'))).length, 1, 'already out');
 });
 
-test('a guest with no Instagram is told the event will alert them, only when it will', () => {
+test('a guest is told the event will alert them, only when it will', () => {
   assert.match(ics({ noInstagram: true }), /at your link above\. This event alerts you when it does\. Open it then/);
   assert.doesNotMatch(ics({ noInstagram: true, addressAt: '' }), /alerts you/);
-  assert.doesNotMatch(ics(), /alerts you/);
+  // The address is at everyone's link now, so everyone is told.
+  assert.match(ics(), /at your link above\. This event alerts you when it does\./);
+  assert.doesNotMatch(ics({ addressAt: '' }), /alerts you/);
 });
 
 test('the calendar route sets the alert from ADDR DROP', async () => {
@@ -84,7 +89,7 @@ test('the calendar route sets the alert from ADDR DROP', async () => {
   assert.ok(
     (await updateSettings({ startsAt: '2027-03-06T22:00', endsAt: '2027-03-07T04:00', addressAt: '2027-03-04T18:00' })).ok
   );
-  assert.match(alarms(await get(g.code))[1], /TRIGGER:-PT52H\r\n[\s\S]*at your link: http:\/\/local\/\?c=/);
+  assert.match(alarms(await get(g.code))[1], /TRIGGER:-PT52H\r\n[\s\S]*Open your link: http:\/\/local\/\?c=/);
   assert.match(alarms(await get())[1], /TRIGGER:-PT52H\r\n/);
   assert.ok((await updateSettings({ addressAt: '' })).ok);
   assert.equal(alarms(await get(g.code)).length, 1);

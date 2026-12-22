@@ -214,6 +214,12 @@ export type Invite = {
   invitedName: string | null;
   /** True when this slot was declined and nothing live has replaced it. */
   reissuable: boolean;
+  /** A code in this slot was declined at some point: the invitation came
+   *  back to the inviter, whether or not it has been replaced since. */
+  returned: boolean;
+  /** The decline shown is the expiry sweep's: nobody opened it in time,
+   *  rather than someone saying no. */
+  expired: boolean;
 };
 
 // ── the issuance gate ────────────────────────────────────────────────
@@ -467,6 +473,11 @@ export type DeclineResult =
         slot: number;
         /** First name the slot had been addressed to, if any. */
         invitedName: string | null;
+        /** Where to tell them, and their own way back in (/n/<token>), so
+         *  the news reaches them privately with a link that needs no code —
+         *  never through the guest who declined. Null when they left none. */
+        email: string | null;
+        urlToken: string | null;
       } | null;
       world: World;
     }
@@ -481,8 +492,16 @@ export type DeclineResult =
  *
  * Conditional on the code still being unused, so a double tap declines once.
  * Returns who to nudge, which the route hands to notifyDecline().
+ *
+ * `backToken` is the token in the link the guest texts back (see
+ * backView()). Kept only when well formed and not already taken; a decline
+ * never fails over it, the link just opens without it.
  */
-export async function declineInvite(code: string): Promise<DeclineResult> {
+export async function declineInvite(
+  code: string,
+  backToken: string | null = null
+): Promise<DeclineResult> {
+  const token = isBackToken(backToken) ? backToken : null;
   const rows = await q(
     `WITH target AS (
        SELECT id FROM codes
@@ -490,16 +509,22 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
        FOR UPDATE
      ),
      declined AS (
-       UPDATE codes c SET status = 'declined', decided_at = now()
+       UPDATE codes c SET status = 'declined', decided_at = now(),
+         back_token = CASE
+           WHEN $2::text IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM codes o WHERE o.back_token = $2::text)
+           THEN $2::text
+         END
        FROM target t WHERE c.id = t.id
        RETURNING c.issuer_id, c.slot, c.invited_name, c.world
      )
      SELECT d.slot, d.invited_name, d.world,
             p.code AS inviter_code, p.guest_name AS inviter_name,
-            p.chain_color AS inviter_chain
+            p.chain_color AS inviter_chain, p.email AS inviter_email,
+            p.url_token AS inviter_token
      FROM declined d
      LEFT JOIN codes p ON p.id = d.issuer_id`,
-    [code]
+    [code, token]
   );
 
   if (rows.length === 0) {
@@ -520,8 +545,67 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
           chainColor: (r.inviter_chain as string) ?? null,
           slot: Number(r.slot),
           invitedName: (r.invited_name as string) ?? null,
+          email: (r.inviter_email as string) || null,
+          urlToken: (r.inviter_token as string) || null,
         }
       : null,
+  };
+}
+
+/** A /back link's token: 32 hex characters, 128 bits from the browser. */
+export function isBackToken(t: unknown): t is string {
+  return typeof t === 'string' && /^[a-f0-9]{32}$/.test(t);
+}
+
+export type BackView = {
+  /** The inviter's own code. Server side only: never sent to the browser,
+   *  since whoever declined holds the link too. */
+  inviterCode: string;
+  /** Their first name, for the welcome. */
+  inviter: string;
+  slot: number;
+  /** Who it was addressed to before it came back. */
+  was: string | null;
+  /** That slot as it stands now. */
+  invite: Invite;
+  /** How many slots the inviter has, for "INVITE 1 OF 2". */
+  total: number;
+  full: boolean;
+  world: World;
+};
+
+/**
+ * What a /back link opens: the one invitation that came back, and nothing
+ * else of the inviter's. Null for an unknown token, or once the inviter's
+ * own seat is gone.
+ */
+export async function backView(token: string): Promise<BackView | null> {
+  if (!isBackToken(token)) return null;
+  const rows = await q(
+    `SELECT d.slot, d.invited_name, p.code AS inviter_code,
+            p.guest_name AS inviter_name, p.world
+     FROM codes d
+     JOIN codes p ON p.id = d.issuer_id
+     WHERE d.back_token = $1 AND p.status = 'accepted' AND d.slot IS NOT NULL`,
+    [token]
+  );
+  if (!rows.length) return null;
+  const r = rows[0];
+  const inviterCode = String(r.inviter_code);
+  const slot = Number(r.slot);
+  const world = Number(r.world) as World;
+  const [slots, state] = await Promise.all([inviteSlots(inviterCode), worldState(world)]);
+  const invite = slots.find((s) => s.slot === slot);
+  if (!invite) return null;
+  return {
+    inviterCode,
+    inviter: String(r.inviter_name ?? '').trim().split(/\s+/)[0] ?? '',
+    slot,
+    was: (r.invited_name as string) ?? null,
+    invite,
+    total: slots.length,
+    full: state.full,
+    world,
   };
 }
 
@@ -540,7 +624,7 @@ export async function declineInvite(code: string): Promise<DeclineResult> {
  */
 export async function inviteSlots(parentCode: string): Promise<Invite[]> {
   const rows = await q(
-    `SELECT c.slot, c.code, c.status, c.invited_name
+    `SELECT c.slot, c.code, c.status, c.invited_name, c.declined_reason
      FROM codes c
      JOIN codes p ON p.id = c.issuer_id
      WHERE p.code = $1 AND p.status = 'accepted' AND c.slot IS NOT NULL
@@ -569,6 +653,8 @@ export async function inviteSlots(parentCode: string): Promise<Invite[]> {
       status: shown.status as CodeStatus,
       invitedName: (shown.invited_name as string) ?? null,
       reissuable: !live && group.some((r) => r.status === 'declined'),
+      returned: group.some((r) => r.status === 'declined'),
+      expired: shown.status === 'declined' && shown.declined_reason === 'expired',
     });
   }
   return out;
@@ -704,6 +790,8 @@ export type FreeSlot = {
   /** Who turned it down, if the inviter had named them. */
   declinedBy: string | null;
   declinedAt: string | null;
+  /** Nobody turned it down: it ran out unopened (expireStaleCodes). */
+  expired: boolean;
 };
 
 /**
@@ -713,7 +801,7 @@ export type FreeSlot = {
 export async function freeSlots(world: World = WORLD_LIVE): Promise<FreeSlot[]> {
   const rows = await q(
     `SELECT p.code AS inviter_code, p.guest_name, p.chain_color, p.position,
-            d.slot, d.invited_name, d.decided_at::text
+            d.slot, d.invited_name, d.decided_at::text, d.declined_reason
      FROM codes d
      JOIN codes p ON p.id = d.issuer_id
      WHERE d.world = $1 AND d.status = 'declined' AND p.status = 'accepted'
@@ -733,6 +821,7 @@ export async function freeSlots(world: World = WORLD_LIVE): Promise<FreeSlot[]> 
     slot: Number(r.slot),
     declinedBy: (r.invited_name as string) ?? null,
     declinedAt: (r.decided_at as string) ?? null,
+    expired: r.declined_reason === 'expired',
   }));
 }
 
@@ -1102,6 +1191,8 @@ export type CodeRow = {
   declined_reason: string | null;
   created_at: string;
   decided_at: string | null;
+  /** When the door scanned them in; null until then. */
+  checked_in_at: string | null;
 };
 
 export async function allCodes(world?: World): Promise<CodeRow[]> {
@@ -1111,7 +1202,7 @@ export async function allCodes(world?: World): Promise<CodeRow[]> {
                       slot, email, instagram, no_instagram, ticket_status,
                       ticket_tier_id, ticket_amount, camera_amount, card_fee, stripe_account,
                       fee_returned, declined_reason,
-                      created_at::text, decided_at::text
+                      created_at::text, decided_at::text, checked_in_at::text
                FROM codes ${world ? 'WHERE world = $1' : ''} ORDER BY id`;
   return (await q(sql, world ? [world] : [])) as unknown as CodeRow[];
 }
@@ -1417,21 +1508,100 @@ export async function markTicketRefunded(
  * Only ever touches unused codes, so nobody who accepted is affected, and a
  * seed is left alone: a seed with no issuer has no slot to free and killing it
  * would strand a chain Ryan minted deliberately.
+ *
+ * Returns each invitation it retired and who it went back to, so the caller
+ * can tell them the way a decline does (see expiryNotices). Conditional on
+ * the code still being unused, so two sweeps at once each get a row at most
+ * once and nobody is told twice.
  */
 export async function expireStaleCodes(
   world: World = WORLD_LIVE
-): Promise<number> {
+): Promise<ExpiredInvite[]> {
   const rows = await q(
-    `UPDATE codes
-        SET status = 'declined', decided_at = now(), declined_reason = 'expired'
-      WHERE world = $1
-        AND status = 'unused'
-        AND issuer_id IS NOT NULL
-        AND COALESCE(code_expires_at, created_at + ($2 || ' hours')::interval) < now()
-      RETURNING id`,
+    `WITH expired AS (
+       UPDATE codes
+          SET status = 'declined', decided_at = now(), declined_reason = 'expired'
+        WHERE world = $1
+          AND status = 'unused'
+          AND issuer_id IS NOT NULL
+          AND COALESCE(code_expires_at, created_at + ($2 || ' hours')::interval) < now()
+        RETURNING issuer_id, slot, invited_name
+     )
+     SELECT e.slot, e.invited_name,
+            p.code AS inviter_code, p.guest_name AS inviter_name,
+            p.chain_color AS inviter_chain, p.email AS inviter_email,
+            p.url_token AS inviter_token, p.status AS inviter_status
+     FROM expired e
+     JOIN codes p ON p.id = e.issuer_id`,
     [world, String(CODE_TTL_HOURS)]
   );
-  return rows.length;
+  return rows.map((r) => ({
+    slot: Number(r.slot),
+    invitedName: (r.invited_name as string) ?? null,
+    inviterCode: String(r.inviter_code),
+    inviterName: (r.inviter_name as string) ?? '(unnamed)',
+    chainColor: (r.inviter_chain as string) ?? null,
+    inviterSeated: r.inviter_status === 'accepted',
+    email: (r.inviter_email as string) || null,
+    urlToken: (r.inviter_token as string) || null,
+  }));
+}
+
+/** One invitation the expiry sweep retired, and who it went back to. */
+export type ExpiredInvite = {
+  slot: number;
+  /** First name the inviter addressed it to, if they named anyone. */
+  invitedName: string | null;
+  inviterCode: string;
+  inviterName: string;
+  chainColor: string | null;
+  /** The inviter still holds their seat. A removed guest has nothing to
+   *  resend, so nobody is told about their invitations. */
+  inviterSeated: boolean;
+  /** Where to tell them, and their own way back in (/n/<token>). */
+  email: string | null;
+  urlToken: string | null;
+};
+
+/** What expiring invitations means for one inviter: one note, however many
+ *  of their invitations ran out in the same sweep. */
+export type ExpiryNotice = {
+  inviterCode: string;
+  inviterName: string;
+  chainColor: string | null;
+  email: string | null;
+  urlToken: string | null;
+  slots: number[];
+  /** Who each was addressed to, in slot order; null where nobody was named. */
+  invitedNames: (string | null)[];
+};
+
+/**
+ * The sweep's rows, one per inviter who should hear about them. Both of a
+ * guest's invitations are minted at the same moment, so when neither is
+ * opened they run out in the same sweep: that is one mail, not two.
+ */
+export function expiryNotices(expired: ExpiredInvite[]): ExpiryNotice[] {
+  const by = new Map<string, ExpiryNotice>();
+  for (const e of [...expired].sort((a, b) => a.slot - b.slot)) {
+    if (!e.inviterSeated) continue;
+    let n = by.get(e.inviterCode);
+    if (!n) {
+      n = {
+        inviterCode: e.inviterCode,
+        inviterName: e.inviterName,
+        chainColor: e.chainColor,
+        email: e.email,
+        urlToken: e.urlToken,
+        slots: [],
+        invitedNames: [],
+      };
+      by.set(e.inviterCode, n);
+    }
+    n.slots.push(e.slot);
+    n.invitedNames.push(e.invitedName);
+  }
+  return [...by.values()];
 }
 
 /**
@@ -1516,6 +1686,9 @@ export async function tokenForCode(code: string): Promise<string | null> {
 }
 
 /** What a node is allowed to know about where the party is. */
+/** What the demo world is told instead of the address. */
+export const DEMO_ADDRESS = 'DEMO WORLD — NOT A REAL ADDRESS';
+
 export type AddressState =
   | { state: 'invalid' }
   | { state: 'sealed' }
@@ -1553,8 +1726,27 @@ export async function addressFor(code: string): Promise<AddressState> {
     ),
     getSettings(),
   ]);
+  return addressGates(rows[0], settings);
+}
 
-  if (!rows.length || rows[0].status !== 'accepted') return { state: 'invalid' };
+/**
+ * The same four gates, for whoever holds a ticket's door token: the address
+ * page a Wallet pass links to (lib/passAddress.ts) has the ticket, not the
+ * code.
+ */
+export async function addressByDoorToken(token: string): Promise<AddressState> {
+  const [rows, settings] = await Promise.all([
+    q(`SELECT status, ticket_status, world FROM codes WHERE door_token = $1`, [token]),
+    getSettings(),
+  ]);
+  return addressGates(rows[0], settings);
+}
+
+function addressGates(
+  row: Record<string, unknown> | undefined,
+  settings: Awaited<ReturnType<typeof getSettings>>
+): AddressState {
+  if (!row || row.status !== 'accepted') return { state: 'invalid' };
   if (!settings.address.trim() || !settings.addressAt.trim()) {
     return { state: 'sealed' };
   }
@@ -1568,8 +1760,8 @@ export async function addressFor(code: string): Promise<AddressState> {
   // so a demo node can owe a ticket the live room does not sell. Asking the
   // live room's question here let an unpaid demo guest straight through.
   if (
-    ticketsOnFor(settings, Number(rows[0].world)) &&
-    rows[0].ticket_status !== 'paid'
+    ticketsOnFor(settings, Number(row.world)) &&
+    row.ticket_status !== 'paid'
   ) {
     return { state: 'unpaid' };
   }
@@ -1577,8 +1769,8 @@ export async function addressFor(code: string): Promise<AddressState> {
   return {
     state: 'open',
     address:
-      Number(rows[0].world) === WORLD_DEMO
-        ? 'DEMO WORLD — NOT A REAL ADDRESS'
+      Number(row.world) === WORLD_DEMO
+        ? DEMO_ADDRESS
         : settings.address,
   };
 }

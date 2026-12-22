@@ -4,6 +4,23 @@ import type { ChainColor } from '@/lib/config';
 // can be links or tappable [ACTIONS]. Kept free of React so the copy can be
 // built and tested outside the browser.
 export type Span = { t: string; href?: string; act?: string; cls?: string };
+
+/**
+ * The guest's ticket, as /api/pass returns it: drawn as a block — the QR the
+ * door scans, and the ways to keep it — rather than as text.
+ */
+export type TicketView = {
+  /** The QR code, as an SVG document. */
+  qr: string;
+  /** Signed reference for the image and wallet links (lib/door ticketRef). */
+  ref: string;
+  /** The chain's colour, for the ring round the code. */
+  hex: string;
+  demo: boolean;
+  wallet: { apple: boolean; google: boolean };
+  /** Already in Apple Wallet on a phone, as Wallet reported it. */
+  appleAdded?: boolean;
+};
 /** `logo: true` renders the mark instead of text — it has no characters, so
  *  it appears at once and takes the paragraph beat that follows a blank. */
 export type Line = {
@@ -22,9 +39,20 @@ export type Line = {
   onSettled?: () => void;
   /** Inline colour for the whole line. Only the chain label uses it. */
   color?: string;
+  /** Not text: the ticket block. Like the logo, it has no characters, so it
+   *  appears at once. */
+  ticket?: TicketView;
   /** Not a line: hold here until this resolves. Tapping does not cut it short
    *  — it is the logo's moment, and the label must not land before it ends. */
   wait?: Promise<void>;
+  /** Set by the reveal, never by the copy: ms after the card lands that this
+   *  line glows in. Lines printed outright (a card already read) have none
+   *  and simply appear. */
+  enter?: number;
+  /** Set by the reveal: a key of its own, so a line that takes the place of
+   *  another (a second error where the first was) mounts fresh and glows in
+   *  too, instead of quietly changing its words. */
+  uid?: number;
 };
 
 export const L = (t: string, cls?: string): Line => ({ spans: [{ t }], cls });
@@ -38,8 +66,9 @@ export type Progress = { step: number; total: number };
 /**
  * The guest's place in their chain, pinned above the step strip on a first
  * visit: the people above them, them, and the people they get to bring.
- * Uncoloured until the chain's colour is revealed on the last cards, so the
- * bar never gives it away early.
+ * Never one steady colour until the chain's colour is revealed on the last
+ * cards, so the bar never gives it away early. How it moves as these change is in
+ * chainMotion.ts.
  */
 export type ChainBar = {
   /** Up to two people above them, nearest last, by first name and seat. */
@@ -60,6 +89,9 @@ export type ChainBar = {
   capacity: number;
   /** Their chain's colour, once revealed. */
   lit: ChainColor | null;
+  /** Their ticket is paid: their own link fills in. Absent where nothing is
+   *  sold, which reads the same as unpaid. */
+  paid?: boolean;
 };
 
 /** The plain text of a line, for tests and measuring. */

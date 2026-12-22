@@ -5,6 +5,7 @@ import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
 import VenuePanel from '@/components/VenuePanel';
 import { dollars, shownPrice, type Tier } from '@/lib/tierMath';
+import type { WalletSummary } from '@/lib/walletUpdates';
 import {
   type ChainIndex,
   cameInOn,
@@ -122,8 +123,14 @@ type State = {
     venueSale?: boolean;
     /** That fee has already been handed back to the venue. */
     feeReturned?: boolean;
+    /** When the door scanner let them in; null until then. */
+    checkedInAt: string | null;
   }[];
   sales?: TierSales;
+  /** Where the door password comes from. Never the password itself. */
+  door: { source: 'admin' | 'env' | 'none'; changedAt: string | null };
+  /** Passes in Apple Wallet, and the address alert. */
+  wallet?: WalletSummary;
   palette: ChainColor[];
   /** Colours on a chain someone is still in, per world. */
   taken: { live: string[]; demo: string[] };
@@ -136,6 +143,8 @@ type State = {
     slot: number;
     declinedBy: string | null;
     declinedAt: string | null;
+    /** Nobody said no: it ran out unopened. */
+    expired?: boolean;
   }[];
 };
 
@@ -270,6 +279,10 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string }[] = [
  * charges a guest a hundred times the door price. The conversion lives at this
  * boundary and nowhere else: everything below the form stays in cents.
  */
+/** "DEC 19, 9:12 PM", in the admin's own time zone. */
+const fmtWhen = (iso: string) =>
+  new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).toUpperCase();
+
 function toForm(s: Settings): Settings {
   const shown = (v: number | string | undefined) => {
     const cents = Number(v ?? 0);
@@ -364,6 +377,14 @@ export default function Admin() {
   const [openRows, setOpenRows] = useState<Set<number>>(new Set());
   // FIND in the live chain: a name, code, pasted link, handle or phone.
   const [find, setFind] = useState('');
+  // A new door password being typed. Cleared once it is set.
+  const [doorPw, setDoorPw] = useState('');
+  // What became of the last set or clear, shown under the field itself: the
+  // page's message line is up top, out of sight from the door list.
+  const [doorMsg, setDoorMsg] = useState<{ text: string; bad: boolean } | null>(null);
+  // What the last WALLET button did, shown under the buttons.
+  const [walletMsg, setWalletMsg] = useState<{ text: string; bad: boolean } | null>(null);
+  const [walletBusy, setWalletBusy] = useState(false);
   const chainRef = useRef<HTMLDivElement>(null);
   const [handoff, setHandoff] = useState<{
     code: string;
@@ -395,6 +416,81 @@ export default function Admin() {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [refresh]);
+
+  /** Set the door password. Door phones on the old one are logged out. */
+  async function saveDoorPw() {
+    if (!doorPw.trim()) return;
+    const r = await fetch('/api/admin/door-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: doorPw }),
+    });
+    const res = await r.json().catch(() => ({}));
+    if (r.ok) {
+      setDoorPw('');
+      setDoorMsg({ text: 'SET. ANY DOOR PHONE ON THE OLD ONE IS LOGGED OUT.', bad: false });
+      refresh();
+    } else if (res.reason === 'admin') {
+      setDoorMsg({ text: "THAT'S THE ADMIN PASSWORD. PICK ANOTHER: THE DOOR SHOULDN'T OPEN ADMIN.", bad: true });
+    } else if (res.reason === 'short') {
+      setDoorMsg({ text: 'AT LEAST 4 CHARACTERS.', bad: true });
+    } else {
+      setDoorMsg({ text: 'NOT SET. TRY AGAIN.', bad: true });
+    }
+  }
+
+  /** The WALLET buttons: the address alert, a test on demo passes, or a refresh. */
+  async function walletAction(action: 'address' | 'demo' | 'reset' | 'update') {
+    const w = state?.wallet;
+    if (!w) return;
+    const ask =
+      action === 'address'
+        ? `Send the address alert to every pass in Wallet (${w.livePasses + w.demoPasses})? Phones that haven't had it get it on their lock screen.`
+        : action === 'update'
+          ? 'Send every pass its latest details? Only what changed shows on lock screens.'
+          : null;
+    if (ask && !window.confirm(ask)) return;
+    setWalletBusy(true);
+    setWalletMsg(null);
+    try {
+      const r = await fetch('/api/admin/wallet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const res = await r.json().catch(() => ({}));
+      if (!r.ok || !res.ok) {
+        setWalletMsg({ text: String(res.error ?? 'DID NOT GO. TRY AGAIN.').toUpperCase(), bad: true });
+      } else if (!res.passes) {
+        setWalletMsg({
+          text:
+            action === 'demo' || action === 'reset'
+              ? 'NO DEMO PASSES IN WALLET YET. ADD ONE FROM A DEMO INVITE LINK, THEN TRY AGAIN.'
+              : 'NO PASSES IN WALLET YET.',
+          bad: true,
+        });
+      } else {
+        const n = (x: number, one: string) => `${x} ${one}${x === 1 ? '' : 'S'}`;
+        setWalletMsg({
+          text:
+            (action === 'reset' ? `DEMO PASSES RESET ON ${n(res.sent, 'PHONE')}, QUIETLY. TEST AGAIN WHEN READY.` : `SENT TO ${n(res.sent, 'PHONE')}.`) +
+            (res.failed ? ` ${n(res.failed, 'PHONE')} DIDN'T TAKE IT: THEY'LL CATCH UP WHEN WALLET NEXT REFRESHES.` : '') +
+            (res.gone ? ` ${n(res.gone, 'PHONE')} NO LONGER HAVE THE PASS.` : ''),
+          bad: !res.sent,
+        });
+      }
+      refresh();
+    } finally {
+      setWalletBusy(false);
+    }
+  }
+
+  async function clearDoorPw() {
+    if (!window.confirm('Clear the door password set here? Door phones using it are logged out.')) return;
+    const r = await fetch('/api/admin/door-password', { method: 'DELETE' });
+    setDoorMsg(r.ok ? { text: 'CLEARED.', bad: false } : { text: 'COULD NOT CLEAR IT. TRY AGAIN.', bad: true });
+    refresh();
+  }
 
   async function login() {
     setErr('');
@@ -530,8 +626,13 @@ export default function Admin() {
   function nudgeText(f: State['freeSlots'][number]): string {
     const first = f.inviterName.split(/\s+/)[0];
     const who = f.declinedBy ? f.declinedBy : 'someone you invited';
+    const what = f.expired
+      ? f.declinedBy
+        ? `${who} never opened their invite in time`
+        : `one of your invites went unopened`
+      : `${who} passed on their invite`;
     return (
-      `hey ${first} — ${who} passed on their invite, ` +
+      `hey ${first} — ${what}, ` +
       `so you've got a spot free. open your invite link again and ` +
       `you can send it to someone else.`
     );
@@ -1291,6 +1392,8 @@ export default function Admin() {
   // Disposable cameras bought with tickets: the number to have at the door.
   // A refunded ticket's camera was refunded with it.
   const cameras = state?.guests.filter((g) => g.camera && g.ticket === 'paid').length ?? 0;
+  // Through the door so far, from the scanner's check-ins.
+  const arrived = state?.guests.filter((g) => g.checkedInAt).length ?? 0;
 
   /** Where one world's minter stands: the colour it will use and that colour's group. */
   const minterView = (w: WorldKey) => {
@@ -1566,6 +1669,88 @@ export default function Admin() {
           )}
         </div>
 
+        {/* Google passes update the same way (lib/googleLive.ts). */}
+        {state?.wallet?.google.on && (
+          <div className="admin-block">
+            <div className="line dim">── GOOGLE WALLET ────────────────────</div>
+            <div className="line">{`${state.wallet.google.passes} SAVE LINK${state.wallet.google.passes === 1 ? '' : 'S'} OPENED`}</div>
+            <div className="line dim">
+              THEY FOLLOW THE SETTINGS, AND GET THE ADDRESS ALERT WITH APPLE&apos;S. THE BUTTONS BELOW COVER BOTH.
+            </div>
+          </div>
+        )}
+
+        {/* ── APPLE WALLET ───────────────────────────────────────── */}
+        {/* Passes follow the settings on their own: edit DATE, TIME or WHERE
+            above, or colour a chain, and their phones update with an alert.
+            The address alert goes out at ADDR DROP, from the first visit
+            after it. These buttons are for testing, and for when that
+            doesn't happen. */}
+        {state?.wallet && (
+          <div className="admin-block">
+            <div className="line dim">── APPLE WALLET ─────────────────────</div>
+            {!state.wallet.apple ? (
+              <div className="line dim">NOT SET UP. SEE RUNBOOK → WALLET PASSES.</div>
+            ) : (
+              <>
+                <div className="line">
+                  {`${state.wallet.livePasses} PASS${state.wallet.livePasses === 1 ? '' : 'ES'} IN WALLET`}
+                  <span className="dim">
+                    {`  · ${state.wallet.demoPasses} DEMO · ON ${state.wallet.phones} PHONE${state.wallet.phones === 1 ? '' : 'S'}`}
+                  </span>
+                </div>
+                <div className="line dim">
+                  {state.wallet.pushedAt
+                    ? `LAST UPDATE SENT ${fmtWhen(state.wallet.pushedAt)} TO ${state.wallet.pushedTo} PHONE${state.wallet.pushedTo === 1 ? '' : 'S'}. `
+                    : 'NO UPDATES SENT YET. '}
+                  DATE, TIME, WHERE AND CHAIN COLOURS UPDATE PASSES ON THEIR OWN, WITH AN ALERT.
+                </div>
+                <div className="line">
+                  <span className="dim">ADDRESS ALERT  </span>
+                  {state.wallet.address === 'sealed'
+                    ? 'WAITING FOR ADDRESS AND ADDR DROP.'
+                    : state.wallet.address === 'due'
+                      ? `GOES OUT AT ${state.settings.addressAt.replace('T', ' ')} (NY), ON THE FIRST VISIT AFTER.`
+                      : state.wallet.alertedForThisDrop && state.wallet.dropAlertedAt
+                        ? `SENT ${fmtWhen(state.wallet.dropAlertedAt)}.`
+                        : 'ADDRESS IS OUT, ALERT NOT SENT YET: IT GOES WITH THE NEXT VISIT, OR SEND IT NOW.'}
+                </div>
+                <div className="line">
+                  <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('address')}>
+                    [SEND ADDRESS ALERT]
+                  </span>
+                  <span className="dim">{'  every pass. only once the address is out'}</span>
+                </div>
+                {/* Wallet only alerts when the words change, so a second test
+                    needs the demo passes put back to "not out yet" first. */}
+                {state.wallet.demoAlertAt ? (
+                  <div className="line">
+                    <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('reset')}>
+                      [RESET DEMO PASSES]
+                    </span>
+                    <span className="dim">{`  tested ${fmtWhen(state.wallet.demoAlertAt)}. puts them back to not out yet, quietly, to test again`}</span>
+                  </div>
+                ) : (
+                  <div className="line">
+                    <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('demo')}>
+                      [TEST ON DEMO PASSES]
+                    </span>
+                    <span className="dim">{'  demo passes only, any time'}</span>
+                  </div>
+                )}
+                <div className="line">
+                  <span className={`act${walletBusy ? ' dim' : ''}`} onClick={() => !walletBusy && walletAction('update')}>
+                    [SEND UPDATE NOW]
+                  </span>
+                  <span className="dim">{'  every pass refetches. only changes alert'}</span>
+                </div>
+                {walletBusy && <div className="line dim">SENDING…</div>}
+                {walletMsg && <div className={`line ${walletMsg.bad ? 'warn' : 'ok'}`}>{walletMsg.text}</div>}
+              </>
+            )}
+          </div>
+        )}
+
         {/* ── TICKET TIERS ───────────────────────────────────────── */}
         {state && (
           <TierEditor
@@ -1631,9 +1816,13 @@ export default function Admin() {
                     <div className="line">
                       {'    '}
                       <span className="dim">
-                        {f.declinedBy
-                          ? `${f.declinedBy.toUpperCase()} PASSED  `
-                          : 'DECLINED  '}
+                        {f.expired
+                          ? f.declinedBy
+                            ? `${f.declinedBy.toUpperCase()} NEVER OPENED IT  `
+                            : 'EXPIRED  '
+                          : f.declinedBy
+                            ? `${f.declinedBy.toUpperCase()} PASSED  `
+                            : 'DECLINED  '}
                       </span>
                       <span className="act" onClick={() => copyNudge(f)}>
                         [COPY DM]
@@ -1750,9 +1939,53 @@ export default function Admin() {
         <div className="admin-block">
           <div className="line dim">
             ── DOOR LIST ({state?.guests.length ?? 0})
+            {arrived ? ` · ${arrived} IN` : ''}
             {cameras ? ` · ${cameras} CAMERA${cameras === 1 ? '' : 'S'} TO HAND OUT` : ''}{' '}
             ───────────
           </div>
+          <div className="line">
+            <a className="act" href="/door" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>
+              [OPEN DOOR SCANNER]
+            </a>
+            <span className="dim">{'  scan tickets at the door'}</span>
+          </div>
+          {/* The password to give the door. Opens /door only, never this page. */}
+          <div className="line field">
+            <span className="field-label">DOOR PASSWORD </span>
+            <input
+              style={inputStyle}
+              type="text"
+              value={doorPw}
+              placeholder={state?.door.source === 'none' ? 'set one for door staff' : 'type a new one to change it'}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={(e) => {
+                setDoorPw(e.target.value);
+                setDoorMsg(null);
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && saveDoorPw()}
+            />
+            {doorPw.trim() && (
+              <span className="act" onClick={saveDoorPw}>
+                [SET]
+              </span>
+            )}
+          </div>
+          <div className="line dim">
+            {state?.door.source === 'admin'
+              ? `SET HERE${state.door.changedAt ? ` ${new Date(state.door.changedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}. CHANGING IT LOGS OUT EVERY DOOR PHONE. `
+              : state?.door.source === 'env'
+                ? 'FROM VERCEL (DOOR_PASSWORD). SETTING ONE HERE REPLACES IT. '
+                : 'NONE SET: ONLY THE ADMIN PASSWORD OPENS THE DOOR. '}
+            {state?.door.source === 'admin' && (
+              <span className="act" onClick={clearDoorPw}>
+                [CLEAR]
+              </span>
+            )}
+          </div>
+          {doorMsg && <div className={`line ${doorMsg.bad ? 'warn' : 'ok'}`}>{doorMsg.text}</div>}
           {state?.guests.length ? (
             state.guests.map((g, i) => (
               <div className="line" key={i}>
@@ -1805,6 +2038,9 @@ export default function Admin() {
                   </>
                 ) : null}
                 {g.camera && g.ticket === 'paid' ? <span>{'  + CAMERA'}</span> : null}
+                {g.checkedInAt ? (
+                  <span className="ok">{`  ✓ IN ${new Date(g.checkedInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}</span>
+                ) : null}
                 <span className="dim">{g.phone ? `  ${g.phone}` : ''}</span>
                 {g.invitedAs &&
                   !g.name.toLowerCase().startsWith(g.invitedAs.toLowerCase()) && (

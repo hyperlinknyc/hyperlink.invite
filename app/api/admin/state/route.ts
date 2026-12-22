@@ -1,17 +1,18 @@
 import { NextResponse } from 'next/server';
-import { isAuthed } from '@/lib/adminAuth';
+import { doorPasswordStatus, isAuthed } from '@/lib/adminAuth';
 import { allCodes, freeSlots, takenChainColors, worldState } from '@/lib/invites';
 import { getSettings } from '@/lib/settings';
 import { WORLD_DEMO, WORLD_LIVE } from '@/lib/defaults';
 import { CHAIN_PALETTE } from '@/lib/config';
 import { tierStats } from '@/lib/tiers';
+import { sweepAddressDrop, walletSummary } from '@/lib/walletUpdates';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   if (!isAuthed(req)) return NextResponse.json({ ok: false }, { status: 401 });
 
-  const [codes, live, demo, settings, liveTaken, demoTaken, open, sales] =
+  const [codes, live, demo, settings, liveTaken, demoTaken, open, sales, door, wallet] =
     await Promise.all([
       allCodes(),
       worldState(WORLD_LIVE),
@@ -23,7 +24,12 @@ export async function GET(req: Request) {
       freeSlots(WORLD_LIVE),
       // What each tier has sold and is holding, and what the door has taken.
       tierStats(WORLD_LIVE),
+      // Where the door password comes from: /admin, Vercel, or neither.
+      doorPasswordStatus(),
+      // Passes in Apple Wallet, and the address alert (lib/walletUpdates.ts).
+      walletSummary(),
     ]);
+  sweepAddressDrop(settings);
   const tierName = new Map(settings.tiers.map((t) => [t.id, t.name]));
 
   const liveCodes = codes.filter((c) => c.world === WORLD_LIVE);
@@ -67,6 +73,8 @@ export async function GET(req: Request) {
       venueSale: !!c.stripe_account,
       // That fee has already been handed back to the venue (REFUND / RETURN FEE).
       feeReturned: c.fee_returned != null,
+      // When the door scanner let them in; null until then.
+      checkedInAt: c.checked_in_at,
     }));
 
   return NextResponse.json({
@@ -83,6 +91,7 @@ export async function GET(req: Request) {
       remaining: demo.remaining,
       ...tally(demoCodes),
     },
+    door,
     settings,
     codes: liveCodes,
     demoCodes,
@@ -93,5 +102,6 @@ export async function GET(req: Request) {
     freeSlots: open,
     taken: { live: liveTaken, demo: demoTaken },
     sales,
+    wallet,
   });
 }

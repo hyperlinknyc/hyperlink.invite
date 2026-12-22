@@ -4,6 +4,7 @@ import { ticketState, markTicketPaid } from '@/lib/invites';
 import { stripe } from '@/lib/stripe';
 import { bonusInvitesOf, hasStripeKeys, splitCharge } from '@/lib/tickets';
 import { clientIp, overLimit } from '@/lib/rateLimit';
+import { inBackground, welcomeOnPaid } from '@/lib/welcome';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +56,11 @@ export async function POST(req: Request) {
     if (!changed && node.status === 'refunded') {
       return NextResponse.json({ result: 'pending', status: 'refunded' });
     }
+    // This request settled it: the address from the card form gets its
+    // acceptance mail now (lib/welcome.ts) — after the answer, so the guest
+    // is not kept waiting on Resend, and kept alive until it is sent.
+    const origin = new URL(req.url).origin;
+    if (changed) inBackground(() => welcomeOnPaid(code, origin));
     return NextResponse.json({ result: 'paid', camera: paid.camera });
   }
   return NextResponse.json({ result: 'pending', status: intent?.status ?? null });

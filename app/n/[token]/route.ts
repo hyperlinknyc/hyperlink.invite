@@ -17,13 +17,17 @@ export const dynamic = 'force-dynamic';
  * would be a second thing to keep correct.
  */
 export async function GET(
-  _req: Request,
+  req: Request,
   ctx: { params: Promise<{ token: string }> }
 ) {
   const { token } = await ctx.params;
   const code = await codeByToken(token);
+  // ?back is the mail sent when an invitation came back: it opens on /back,
+  // which takes them straight to resending that one.
+  const back = new URL(req.url).searchParams.has('back');
   // An unknown token is told nothing. Landing on the code prompt is what a
   // stranger should see; confirming that a token is wrong would make this an
   // oracle for guessing them.
-  redirect(code ? `/?c=${encodeURIComponent(code)}` : '/');
+  if (!code) redirect(back ? '/back' : '/');
+  redirect(`${back ? '/back' : '/'}?c=${encodeURIComponent(code)}`);
 }

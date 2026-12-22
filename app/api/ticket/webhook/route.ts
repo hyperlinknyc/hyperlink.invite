@@ -4,6 +4,7 @@ import { markTicketPaid, markTicketRefunded, ticketState } from '@/lib/invites';
 import { refreshIfVenue, storedVenue } from '@/lib/connect';
 import { stripe } from '@/lib/stripe';
 import { bonusInvitesOf, splitCharge } from '@/lib/tickets';
+import { welcomeOnPaid } from '@/lib/welcome';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,11 +52,11 @@ export async function POST(req: Request) {
   if (event.type === 'payment_intent.succeeded') {
     const intent = event.data.object;
     const code = intent.metadata?.code;
+    // The camera, if one was bought on this charge, is split out of the
+    // amount so the ticket total stays the ticket's.
+    const paid = splitCharge(intent.amount, intent.metadata);
     if (code && (await fromKnownAccount(code, account))) {
-      // The camera, if one was bought on this charge, is split out of the
-      // amount so the ticket total stays the ticket's.
-      const paid = splitCharge(intent.amount, intent.metadata);
-      await markTicketPaid(
+      const first = await markTicketPaid(
         code,
         intent.id,
         paid.ticket,
@@ -65,6 +66,9 @@ export async function POST(req: Request) {
         account,
         paid.cardFee
       );
+      // Awaited here, unlike the browser's path: a serverless function can
+      // be stopped once it has answered, and Stripe does not mind the wait.
+      if (first) await welcomeOnPaid(code, new URL(req.url).origin);
     }
   }
 

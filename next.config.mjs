@@ -17,6 +17,17 @@ const nextConfig = {
   // the shell waiting on generateMetadata, which is one settings read we
   // already do.
   htmlLimitedBots: /.*/,
+
+  // The opening film: kept by the phone, so coming back never downloads it
+  // again. A new cut gets a new file name (see components/Opening.tsx).
+  async headers() {
+    return [
+      {
+        source: '/opening/:file*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

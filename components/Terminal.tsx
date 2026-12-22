@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Logo } from './Logo';
+import { ChainBarView } from './ChainBar';
 
 import {
   BLANK,
@@ -12,93 +13,11 @@ import {
   type Line,
   type Progress,
   type Span,
+  type TicketView,
 } from './lines';
-import { chainBarLabel, countdown } from '@/app/cards';
 
 export { BLANK, GLITCH_LOGO, L, LOGO };
-export type { ChainBar, Line, Progress, Span };
-
-/** Seconds until `deadline`, ticking once a second while there is one. */
-function useSecondsLeft(deadline: number | null): number | null {
-  const left = () => (deadline === null ? null : Math.max(0, (deadline - Date.now()) / 1000));
-  const [secs, setSecs] = useState(left);
-  useEffect(() => {
-    setSecs(left());
-    if (deadline === null) return;
-    const id = window.setInterval(() => {
-      const now = left();
-      setSecs(now);
-      if (now === 0) window.clearInterval(id);
-    }, 1000);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deadline]);
-  return secs;
-}
-
-/**
- * The chain, just above the card: the people above the guest by first name,
- * the guest, and the people they get to bring — who fill in as they are
- * named. The guest's own link carries the time their code has left
- * until they accept, and their number after.
- *
- * Off-white and grey until the chain's colour is revealed on the last cards,
- * then every link turns that colour at once: the bar never gives it away.
- */
-function ChainBarView({ bar }: { bar: ChainBar }) {
-  const secs = useSecondsLeft(bar.you === null ? bar.deadline : null);
-  const lit = bar.lit?.hex;
-  type Node = { key: string; name: string; sub: string; kind: 'up' | 'you' | 'pick' | 'more' };
-  const nodes: Node[] = [
-    ...(bar.more ? [{ key: 'more', name: '', sub: '', kind: 'more' as const }] : []),
-    ...bar.above.map((a, i) => ({
-      key: `up${i}`,
-      name: a.name,
-      sub: `#${a.position}`,
-      kind: 'up' as const,
-    })),
-    { key: 'you', name: 'YOU', sub: bar.you ? `#${bar.you}` : '', kind: 'you' as const },
-    ...bar.picks.map((p, i) => ({
-      key: `pick${i}`,
-      name: p ? p.toUpperCase() : '?',
-      sub: p ? 'INVITED' : 'YOUR PICK',
-      kind: 'pick' as const,
-    })),
-  ];
-  return (
-    <div
-      className={`chainbar${lit ? ' lit' : ''}${secs !== null ? ' timed' : ''}`}
-      style={lit ? ({ '--chain': lit } as React.CSSProperties) : undefined}
-      role="img"
-      aria-label={chainBarLabel(bar, secs)}
-    >
-      <div className="cb-meta" aria-hidden="true">
-        <span>YOUR CHAIN</span>
-        {bar.open !== null && <span>{`${bar.open} OF ${bar.capacity} SPOTS LEFT`}</span>}
-      </div>
-      <div className="cb-row" aria-hidden="true">
-        {nodes.map((n) => (
-          <div
-            key={n.key}
-            className={`cb-node ${n.kind}${n.kind === 'pick' && n.name !== '?' ? ' named' : ''}`}
-          >
-            <span className="cb-top">
-              {n.kind === 'you' && secs !== null && (
-                <>
-                  <span className="cb-clock" />
-                  {countdown(secs)}
-                </>
-              )}
-            </span>
-            {n.kind === 'more' ? <span className="cb-dots">···</span> : <span className="cb-link" />}
-            <span className="cb-name">{n.name}</span>
-            <span className="cb-sub">{n.sub || '\u00a0'}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+export type { ChainBar, Line, Progress, Span, TicketView };
 
 /** Rough seconds left, by how many steps remain (this one included). */
 const SECS_LEFT = [0, 10, 25, 40, 50];
@@ -132,99 +51,183 @@ function ProgressStrip({ step, total }: Progress) {
   );
 }
 
+/**
+ * How a card's lines reach the screen. There is no typing any more: the card
+ * pops up empty first, and then its words fade in, paragraph by paragraph, a
+ * beat apart.
+ * Character-by-character typing turned fifteen cards into a lot of waiting,
+ * and a whole card at once with nothing to soften it read as a slide deck.
+ * A soft glow, no movement, is the middle: it still feels lit from behind,
+ * like the screen it is, and it is never fast or swimmy.
+ */
+/** The card comes up on its own first; its words start fading in this long
+ *  after, once it has landed (the pop in globals.css takes this long). */
+const CARD_LEAD_MS = 280;
+/** Between one paragraph's glow and the next. */
+const PARA_STEP_MS = 90;
+/** Paragraphs after this many come in with the last one, so a long card is
+ *  never still arriving while the guest is reading it. */
+const PARA_STEPS_MAX = 5;
+/** How long after the last paragraph starts the card counts as up: the
+ *  CONTINUE button and the input line wait this long, so they arrive with
+ *  the copy rather than ahead of it. */
+const SETTLE_MS = 260;
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 export function useTypewriter() {
   const [done, setDoneState] = useState<Line[]>([]);
-  const [current, setCurrent] = useState<{ line: Line; n: number } | null>(null);
+  /** Lines pinned to the foot of the card, under its input line: they stay
+   *  below whatever the card adds as the guest answers. */
+  const [foot, setFoot] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   /** Bumped by clear(). The Screen keys the card on it, so a new card is a
-   *  fresh mount — its fade-in plays, and nothing (a logo mid-animation
+   *  fresh mount — its glow plays, and nothing (a logo mid-animation
    *  included) carries over from the card before. */
   const [cardId, setCardId] = useState(0);
   const skipRef = useRef(false);
-  /** Which card a typing loop belongs to. A loop whose card has been cleared
-   *  stops where it is rather than typing onto the next one. */
+  /** Which card a reveal belongs to. One whose card has been cleared stops
+   *  where it is rather than landing on the next one. */
   const genRef = useRef(0);
   /** `done` as of the last update, readable outside a render. */
   const doneRef = useRef<Line[]>([]);
+  /** Keys for revealed lines; see Line.uid. */
+  const uidRef = useRef(0);
+  /** Set by clear(): the next lines are the card's first, so they wait for
+   *  the card to land. Anything added after (an answer, a read-back) is
+   *  added to a card that is already up, and comes straight in. */
+  const freshRef = useRef(false);
 
   const setDone = useCallback((next: (d: Line[]) => Line[]) => {
     doneRef.current = next(doneRef.current);
     setDoneState(doneRef.current);
   }, []);
 
-  const sleep = (ms: number) =>
-    new Promise<void>((r) => setTimeout(r, ms));
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
   /**
-   * Pacing. Characters land quickly — the reveal should feel like a machine
-   * printing, not like waiting on someone to type. The rhythm comes instead
-   * from a real beat at each blank line, which gives the eye somewhere to
-   * rest and lets a paragraph be read before the next one starts.
+   * Bring lines onto the card. Everything up to a `wait` lands at once, each
+   * paragraph a beat after the one before; a `wait` (the mark settling on the
+   * chain's colour) holds the rest back until it resolves, and they glow in
+   * after it. Resolves once the lines have settled, or as soon as the card
+   * has been cleared. A tap (skip) ends the settle early, never a wait.
+   *
+   * Still called typeLines: every step in the flow says what to show through
+   * it, and none of them cares how it arrives.
+   *
+   * `foot` lines are added to the card's foot, under its input line, and
+   * glow in after these.
    */
-  const CHAR_MS = 5; // base per character
-  const CHAR_JITTER_MS = 7; // keeps it from sounding mechanical
-  const LINE_PAUSE_MS = 22; // between lines inside a paragraph
-  const PARA_PAUSE_MS = 480; // at a blank line: one paragraph, one breath
-
-  /** Append lines with a typewriter reveal. Resolves when finished, or as
-   *  soon as the card it was typing onto has been cleared. */
-  const typeLines = useCallback(async (lines: Line[]) => {
+  const typeLines = useCallback(async (lines: Line[], o: { foot?: Line[] } = {}) => {
     const gen = genRef.current;
     const stale = () => genRef.current !== gen;
     setBusy(true);
     skipRef.current = false;
+    let batch: Line[] = [];
+    let para = 0;
+    let last = 0;
+    let lead = freshRef.current ? CARD_LEAD_MS : 0;
+    freshRef.current = false;
+    const flush = () => {
+      if (!batch.length) return;
+      const out = batch;
+      batch = [];
+      setDone((d) => [...d, ...out]);
+    };
+    const tag = (line: Line): Line => {
+      const blank = !line.logo && !line.ticket && line.spans.every((sp) => sp.t === '');
+      // The mark and the ticket bring their own entrance; text glows in.
+      const enter =
+        line.logo || line.ticket ? undefined : lead + Math.min(para, PARA_STEPS_MAX) * PARA_STEP_MS;
+      if (enter !== undefined) last = Math.max(last, enter);
+      if (blank) para++;
+      return { ...line, enter, uid: ++uidRef.current };
+    };
     for (const line of lines) {
       if (stale()) return;
       if (line.wait) {
+        flush();
         await line.wait;
+        if (stale()) return;
+        // What follows the wait is its own moment: it starts from the top,
+        // on a card that is long since up.
+        para = 0;
+        lead = 0;
         continue;
       }
-      const total = line.spans.reduce((a, s) => a + s.t.length, 0);
-      if (total > 0 && !skipRef.current) {
-        for (let n = 1; n <= total; n++) {
-          if (skipRef.current || stale()) break;
-          setCurrent({ line, n });
-          await sleep(CHAR_MS + Math.random() * CHAR_JITTER_MS);
-        }
-      }
-      if (stale()) return;
-      setCurrent(null);
-      setDone((d) => [...d, line]);
-      if (!skipRef.current) {
-        // A blank line is a paragraph break; hold there, not on every line.
-        await sleep(total === 0 ? PARA_PAUSE_MS : LINE_PAUSE_MS);
-      }
+      batch.push(tag(line));
+    }
+    flush();
+    if (o.foot?.length && !stale()) {
+      const pinned = o.foot.filter((l) => !l.wait).map(tag);
+      setFoot((f) => [...f, ...pinned]);
+    }
+    if (!skipRef.current && !prefersReducedMotion()) {
+      const until = Date.now() + last + SETTLE_MS;
+      while (Date.now() < until && !skipRef.current && !stale()) await sleep(30);
     }
     if (!stale()) setBusy(false);
   }, [setDone]);
 
-  /** Append lines instantly (no animation). */
+  /** Append lines instantly (no animation); `foot` as in typeLines. */
   const print = useCallback(
-    (lines: Line[]) => setDone((d) => [...d, ...lines]),
+    (lines: Line[], o: { foot?: Line[] } = {}) => {
+      const still = (l: Line) => ({ ...l, enter: undefined, uid: ++uidRef.current });
+      setDone((d) => [...d, ...lines.map(still)]);
+      if (o.foot?.length) setFoot((f) => [...f, ...o.foot!.map(still)]);
+    },
     [setDone]
   );
-  /** Fast-forward the current batch (tap-to-skip). */
+  /**
+   * Put new lines in the card's foot. A line that is already there, word for
+   * word and link for link, stays as it is; one that changed (a link coming
+   * alive) mounts fresh and glows in where it stands.
+   */
+  const refoot = useCallback((next: Line[]) => {
+    const same = (a: Line, b: Line) =>
+      a.cls === b.cls &&
+      a.spans.length === b.spans.length &&
+      a.spans.every(
+        (sp, i) =>
+          sp.t === b.spans[i].t &&
+          sp.href === b.spans[i].href &&
+          sp.act === b.spans[i].act &&
+          sp.cls === b.spans[i].cls
+      );
+    setFoot((cur) => {
+      const left = [...cur];
+      return next.map((line) => {
+        const at = left.findIndex((was) => same(was, line));
+        if (at >= 0) return left.splice(at, 1)[0];
+        return { ...line, enter: 0, uid: ++uidRef.current };
+      });
+    });
+  }, []);
+  /** Cut the settle short (tap-to-skip). */
   const skip = useCallback(() => {
     skipRef.current = true;
   }, []);
-  /** Empty the screen for the next card, stopping anything still typing. */
+  /** Empty the screen for the next card, stopping anything still arriving. */
   const clear = useCallback(() => {
     genRef.current++;
     skipRef.current = false;
+    freshRef.current = true;
     setDone(() => []);
-    setCurrent(null);
+    setFoot([]);
     setBusy(false);
     setCardId((c) => c + 1);
   }, [setDone]);
-  /** Drop everything after the first n lines of this card. */
+  /** Drop everything after the first n lines of this card (its foot stays). */
   const truncate = useCallback(
     (n: number) => setDone((d) => (d.length > n ? d.slice(0, n) : d)),
     [setDone]
   );
-  /** How many lines the card holds right now. */
+  /** How many lines the card holds right now, not counting its foot. */
   const count = useCallback(() => doneRef.current.length, []);
 
-  return { done, current, busy, cardId, typeLines, print, skip, clear, truncate, count };
+  return { done, foot, busy, cardId, typeLines, print, refoot, skip, clear, truncate, count };
 }
 
 function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
@@ -263,30 +266,187 @@ function SpanView({ s, onAct }: { s: Span; onAct?: (act: string) => void }) {
 
 function LineView({
   line,
-  upto,
   cursor,
   onAct,
 }: {
   line: Line;
-  upto?: number;
   cursor?: boolean;
   onAct?: (act: string) => void;
 }) {
-  const spans: React.ReactNode[] = [];
-  let left = upto ?? Infinity;
-  for (let i = 0; i < line.spans.length && left > 0; i++) {
-    const s = line.spans[i];
-    const t = s.t.slice(0, left);
-    left -= t.length;
-    spans.push(<SpanView key={i} s={{ ...s, t }} onAct={onAct} />);
-  }
+  // Revealed lines glow in, a paragraph at a time (see useTypewriter); the
+  // delay rides in a custom property so the CSS keeps the whole animation.
+  const glow = line.enter !== undefined;
+  const style: React.CSSProperties & { '--enter'?: string } = {};
+  if (line.color) style.color = line.color;
+  if (glow) style['--enter'] = `${line.enter}ms`;
   return (
     <div
-      className={`line ${line.cls ?? ''}`}
-      style={line.color ? { color: line.color } : undefined}
+      className={`line ${line.cls ?? ''}${glow ? ' in' : ''}`}
+      style={line.color || glow ? style : undefined}
     >
-      {spans}
+      {line.spans.map((s, i) => (
+        <SpanView key={i} s={s} onAct={onAct} />
+      ))}
       {cursor && <span className="cursor" />}
+    </div>
+  );
+}
+
+/** Which wallet this phone has. Both on a desktop, where either may be used. */
+function walletOf(): 'apple' | 'google' | 'both' {
+  const ua = navigator.userAgent;
+  if (/android/i.test(ua)) return 'google';
+  // iPadOS reports itself as a Mac; a touch screen gives it away.
+  if (/iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) {
+    return 'apple';
+  }
+  return 'both';
+}
+
+/**
+ * In-app browsers (Instagram, Facebook, TikTok, Snapchat, LINE) are where a
+ * guest who came from a story or a DM lands. Some of them cannot hand a pass
+ * to the wallet, so under the wallet button they are pointed at the QR.
+ */
+function inAppBrowser(): boolean {
+  return /Instagram|FBAN|FBAV|FB_IAB|musical_ly|TikTok|Snapchat|\bLine\//i.test(navigator.userAgent);
+}
+
+/**
+ * The guest's ticket, and the ways to keep it.
+ *
+ * Where a wallet is set up for this phone, the wallet is the ticket: its
+ * button leads, and the QR sits under it, smaller, as the backup (the same
+ * code the pass carries, so either one scans). With no wallet, the QR is the
+ * ticket, at full size, ringed in their chain's colour.
+ *
+ * Saving the QR goes through the share sheet, whose "Save Image" puts it in
+ * Photos; iOS only opens that straight from a tap, so the image is fetched as
+ * soon as the block is up and handed over on the tap. Where there is no share
+ * sheet, or the image is not in yet, the link opens the image itself, to be
+ * long-pressed and saved.
+ */
+/** After ADD TO APPLE WALLET: how often, and for how long, to ask whether it landed. */
+const WALLET_POLL_MS = 2_500;
+const WALLET_POLL_FOR_MS = 3 * 60_000;
+
+function TicketBlock({ t }: { t: TicketView }) {
+  const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(t.qr)}`;
+  const ref = encodeURIComponent(t.ref);
+  const imageUrl = `/api/pass/image?t=${ref}`;
+  const fileRef = useRef<File | null>(null);
+  const [wallet, setWallet] = useState<'apple' | 'google' | 'both' | null>(null);
+  const [inApp, setInApp] = useState(false);
+  // In Apple Wallet: known when the card opens, or reported by the phone
+  // seconds after the guest taps Add (lib/walletService.ts). Safari's add
+  // sheet closes without a word to the page, so this is the confirmation.
+  const [added, setAdded] = useState(!!t.appleAdded);
+  const [justAdded, setJustAdded] = useState(false);
+  const pollUntil = useRef(0);
+
+  useEffect(() => {
+    if (added || !t.wallet.apple) return;
+    let gone = false;
+    const check = async () => {
+      if (gone || Date.now() > pollUntil.current || document.visibilityState !== 'visible') return;
+      try {
+        const r = await fetch(`/api/pass/status?t=${ref}`, { cache: 'no-store' });
+        const j = await r.json();
+        if (!gone && j?.apple) {
+          setAdded(true);
+          setJustAdded(true);
+        }
+      } catch {
+        // No signal: the next tick asks again.
+      }
+    };
+    const id = window.setInterval(() => void check(), WALLET_POLL_MS);
+    const back = () => void check();
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      gone = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
+  }, [added, ref, t.wallet.apple]);
+
+  useEffect(() => {
+    setWallet(walletOf());
+    setInApp(inAppBrowser());
+    if (typeof navigator.canShare !== 'function') return;
+    let gone = false;
+    fetch(imageUrl)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => {
+        if (!gone && b) fileRef.current = new File([b], 'hyperlink-ticket.png', { type: 'image/png' });
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [imageUrl]);
+
+  const save = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const file = fileRef.current;
+    // A touch screen only: on a computer the image opening in a tab is the
+    // better save, and some desktop share sheets cannot save at all.
+    const touch = window.matchMedia?.('(pointer: coarse)').matches;
+    if (!file || !touch || !navigator.canShare?.({ files: [file] })) return; // the link opens it
+    e.preventDefault();
+    navigator.share({ files: [file] }).catch((err: unknown) => {
+      if ((err as { name?: string })?.name !== 'AbortError') window.open(imageUrl, '_blank');
+    });
+  };
+
+  const apple = t.wallet.apple && wallet !== 'google';
+  const google = t.wallet.google && wallet !== 'apple';
+  const walletFirst = apple || google;
+  return (
+    <div
+      className={`ticket${walletFirst ? ' wallet-first' : ''}`}
+      style={{ '--chain': t.hex } as React.CSSProperties}
+    >
+      {walletFirst && (
+        <div className="ticket-wallets" aria-live="polite" onClick={(e) => e.stopPropagation()}>
+          {/* Opened in place: Safari lays "Add to Apple Wallet" over the page
+              and the guest is back here after. Still a link once added: it
+              opens the pass again. */}
+          {apple && (
+            <a
+              className={`ticket-btn wallet${added ? ' added' : ''}${justAdded ? ' just' : ''}`}
+              href={`/api/pass/apple?t=${ref}`}
+              onClick={() => {
+                if (!added) pollUntil.current = Date.now() + WALLET_POLL_FOR_MS;
+              }}
+            >
+              {added ? '✓ ADDED TO APPLE WALLET' : 'ADD TO APPLE WALLET'}
+            </a>
+          )}
+          {google && (
+            <a className="ticket-btn wallet" href={`/api/pass/google?t=${ref}`} target="_blank" rel="noopener">
+              ADD TO GOOGLE WALLET
+            </a>
+          )}
+          {inApp && !added && (
+            <div className="line dim ticket-note">{"IF YOUR WALLET DOESN'T OPEN, SAVE THE QR BELOW"}</div>
+          )}
+        </div>
+      )}
+      <div className="ticket-qr">
+        <img src={src} alt="Your ticket's QR code. Show it at the door." />
+      </div>
+      {!walletFirst && <div className="line ticket-note">SHOW THIS AT THE DOOR</div>}
+      {t.demo && <div className="line warn ticket-note">DEMO TICKET · NOT VALID ON THE NIGHT</div>}
+      <div className="ticket-actions" onClick={(e) => e.stopPropagation()}>
+        <a className="ticket-btn" href={imageUrl} target="_blank" rel="noopener" onClick={save}>
+          {walletFirst ? 'SAVE QR TO PHOTOS' : 'SAVE TO PHOTOS'}
+        </a>
+      </div>
+      {/* Last, so the wallet reads as the first choice and the QR as the spare. */}
+      {walletFirst && <div className="line ticket-note ticket-backup">BACKUP QR · SAME TICKET</div>}
     </div>
   );
 }
@@ -330,12 +490,13 @@ function NavButton({
 
 export function Screen({
   done,
-  current,
+  foot,
   cardId,
   inputLine,
   hint,
   progress,
   chain,
+  lit = null,
   onAct,
   onTap,
   onSubmit,
@@ -352,7 +513,8 @@ export function Screen({
   banner,
 }: {
   done: Line[];
-  current: { line: Line; n: number } | null;
+  /** Pinned to the foot of the card, under the input line and the children. */
+  foot?: Line[];
   /** Changes once per card. Keys the card, so each one mounts fresh. */
   cardId: number;
   /** When non-null, render an input line: prompt + typed value + cursor. */
@@ -363,6 +525,9 @@ export function Screen({
   progress?: Progress | null;
   /** The guest's chain, pinned above the steps. Shown only with them. */
   chain?: ChainBar | null;
+  /** The chain's colour once the reveal has landed it, whether or not the
+   *  chain bar is on screen: every accent takes it from then on. */
+  lit?: string | null;
   onAct?: (act: string) => void;
   /** A tap on the card itself. While it is still typing, that shows the
    *  whole card; moving on is the CONTINUE button's job. */
@@ -406,10 +571,24 @@ export function Screen({
   freezeRef.current = freeze;
   const inputRef = useRef(inputLine);
   inputRef.current = inputLine;
+  const footRef = useRef(0);
+  footRef.current = foot?.length ?? 0;
 
   const showInput = () => {
     const el = logRef.current;
     if (!el || freezeRef.current || !inputRef.current) return;
+    // With lines pinned under the input, the bottom of the card is not where
+    // the typing is: bring the input line itself into view, and the row
+    // under it (the hint, or SKIP), and no further.
+    const live = footRef.current ? el.querySelector<HTMLElement>('.line.live') : null;
+    if (live) {
+      const box = el.getBoundingClientRect();
+      const r = live.getBoundingClientRect();
+      const below = r.bottom + r.height;
+      if (below > box.bottom) el.scrollTop += below - box.bottom;
+      else if (r.top < box.top) el.scrollTop -= box.top - r.top;
+      return;
+    }
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
     el.scrollTop = el.scrollHeight;
   };
@@ -418,7 +597,7 @@ export function Screen({
     if (logRef.current) logRef.current.scrollTop = 0;
   }, [cardId]);
 
-  useEffect(showInput, [inputLine !== null, inputLine?.value, done.length, hint]);
+  useEffect(showInput, [inputLine !== null, inputLine?.value, done.length, foot?.length, hint]);
 
   // Track the visual viewport so the terminal shrinks above the on-screen
   // keyboard instead of hiding the prompt behind it.
@@ -498,9 +677,12 @@ export function Screen({
   const exitCls =
     leaving === 'left' ? ' out-left' : leaving === 'right' ? ' out-right' : leaving === 'fade' ? ' out' : '';
 
+  // The revealed chain colour, for everything on screen to settle on.
+  const litHex = lit ?? chain?.lit?.hex ?? null;
   return (
     <div
-      className={`crt${demo ? ' demo' : ''}`}
+      className={`crt${demo ? ' demo' : ''}${litHex ? ' lit' : ''}`}
+      style={litHex ? ({ '--chain-lit': litHex } as React.CSSProperties) : undefined}
       onPointerDown={startPress}
       onPointerUp={endPress}
       onPointerCancel={cancelPress}
@@ -520,7 +702,10 @@ export function Screen({
           ))}
         </div>
       )}
-      <div className="log" ref={logRef}>
+      <div
+        className="log"
+        ref={logRef}
+      >
         {/* Just above the card and centred with it, so the two read as one. */}
         {progress && chain && <ChainBarView bar={chain} />}
         {/* Nothing until the first card: an empty card is a bare outlined
@@ -528,10 +713,13 @@ export function Screen({
         {cardId > 0 && (
           <div className="deck">
             <div key={cardId} className={`card arrive-${arrive}${exitCls}`}>
-              {done.map((line, i) =>
-                line.logo ? (
+              {done.map((line, i) => {
+                const key = line.uid ?? `i${i}`;
+                return line.ticket ? (
+                  <TicketBlock key={key} t={line.ticket} />
+                ) : line.logo ? (
                   <Logo
-                    key={i}
+                    key={key}
                     chain={line.chain}
                     animate={line.animate}
                     hold={line.hold}
@@ -539,14 +727,9 @@ export function Screen({
                     onSettled={line.onSettled}
                   />
                 ) : (
-                  <LineView key={i} line={line} onAct={onAct} />
-                )
-              )}
-              {/* Its buttons answer too: one that is half typed already looks
-                  tappable, and the page holds the tap until its step is up. */}
-              {current && (
-                <LineView line={current.line} upto={current.n} cursor onAct={onAct} />
-              )}
+                  <LineView key={key} line={line} onAct={onAct} />
+                );
+              })}
               {inputLine && (
                 <div className="line live">
                   <span>{inputLine.prompt}</span>
@@ -578,6 +761,9 @@ export function Screen({
               )}
               {inputLine && hint && <div className="line live-hint">{hint}</div>}
               {children}
+              {foot?.map((line, i) => (
+                <LineView key={line.uid ?? `f${i}`} line={line} onAct={onAct} />
+              ))}
               {/* The way on, and the way back where there is one, as real
                   buttons at the foot of the card. BACK shows as soon as the
                   card does; CONTINUE once it has finished typing. */}
