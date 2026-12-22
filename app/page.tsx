@@ -14,7 +14,7 @@ import {
   type ExitDir,
   type TicketView,
 } from '@/components/Terminal';
-import { INTRO_MS, Logo } from '@/components/Logo';
+import { Opening } from '@/components/Opening';
 import {
   FALLBACK,
   reducedMotion,
@@ -211,7 +211,10 @@ export default function Home() {
   // Opened at /back: the inviter, coming back for an invite that came back.
   // The ring at the door says so instead of announcing an invitation.
   const [cameBack, setCameBack] = useState(false);
-  const [intro, setIntro] = useState(false);
+  // 'ready' until it plays (the film is loading), 'on' while it does, 'over'
+  // once it has, which takes it off the page.
+  const [intro, setIntro] = useState<'ready' | 'on' | 'over'>('ready');
+  const introDoneRef = useRef<() => void>(() => {});
   // True once a prompt has waited a moment with no keyboard on screen, on a
   // touch device: the guest may not know the screen itself is the way in.
   const [hintReady, setHintReady] = useState(false);
@@ -624,13 +627,18 @@ export default function Home() {
         }
       }
 
-      // The mark powers on first, alone and centred on the screen — flash,
-      // tear, lock in — so the page reads as a real, branded thing before
-      // anything is asked of the guest or any code starts to print.
-      if (!reducedMotion()) {
-        setIntro(true);
-        await new Promise<void>((r) => setTimeout(r, INTRO_MS));
-        setIntro(false);
+      // The mark comes first, alone and centred on the screen — it flickers
+      // up, steel chains slam onto it, it runs through every colour — so the page reads as
+      // a real, branded thing before anything is asked of the guest or any
+      // code starts to print. A second or so for someone who has seen it.
+      if (reducedMotion()) {
+        setIntro('over');
+      } else {
+        await new Promise<void>((r) => {
+          introDoneRef.current = r;
+          setIntro('on');
+        });
+        setIntro('over');
         await new Promise<void>((r) => setTimeout(r, 350)); // a beat of black
       }
 
@@ -2587,9 +2595,9 @@ export default function Home() {
 
   return (
     <>
-    {/* Opening glitch: the mark alone, dead centre, before any text. */}
+    {/* The opening: the mark alone, dead centre, before any text. */}
     <div
-      className={`intro${gate || intro ? ' on' : ''}`}
+      className={`intro${gate || intro === 'on' ? ' on' : ''}`}
       aria-hidden={!gate}
       onClick={
         gate
@@ -2608,7 +2616,9 @@ export default function Home() {
           <div className="line gate-cta">{cameBack ? '[ TAP TO OPEN ]' : '[ TAP TO ANSWER ]'}</div>
         </div>
       )}
-      {intro && <Logo glitch />}
+      {intro !== 'over' && (
+        <Opening run={intro === 'on'} onDone={() => introDoneRef.current()} />
+      )}
     </div>
     <Screen
       done={done}

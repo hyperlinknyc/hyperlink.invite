@@ -953,7 +953,7 @@ a.cta:active {
   50% { opacity: 0.82; }
 }
 
-/* Full-screen stage for the opening glitch: logo alone, centred both ways. */
+/* Full-screen stage for the opening: the mark alone, centred both ways. */
 .intro {
   position: fixed;
   top: 0;
@@ -974,6 +974,29 @@ a.cta:active {
   opacity: 1;
   pointer-events: auto;
   transition: none;
+}
+
+/* The steel opening (Opening.tsx). Its black is keyed out by `screen` and its
+   top and bottom fade, so no edge shows against the page. */
+.opening {
+  position: absolute;
+  width: 100%;
+  max-width: 560px;
+  visibility: hidden;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+}
+.opening.on {
+  visibility: visible;
+}
+/* Wider than the film: the chains fade out at the sides instead of being cut. */
+@media (min-width: 561px) {
+  .opening {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  }
 }
 
 /* The gate shown before anything runs: the line is ringing, tap to pick up. */
