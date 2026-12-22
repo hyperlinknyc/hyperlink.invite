@@ -8,7 +8,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  whole every time: the slam is the point. True black behind, so it sits on
  *  the page's own. Cached for a year (next.config.mjs): a new cut needs a new
  *  file name. */
-const SRC = '/opening/steel-2.mp4';
+const SRC = '/opening/steel-3.mp4';
 
 /** How long the film gets to start before the drawn mark plays instead. */
 const START_WAIT_MS = 800;
@@ -57,7 +57,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
       state = 'film';
       clearTimeout(timer);
       setShow('film');
-      const left = (v.duration || 3.1) - v.currentTime;
+      const left = (v.duration || 3.7) - v.currentTime;
       timer = setTimeout(finish, left * 1000 + STALL_MS);
     };
 
