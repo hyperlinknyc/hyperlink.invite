@@ -1480,12 +1480,13 @@ export function paidLines(paid: {
   const fee = paid.cardFee && paid.cardFee > 0 ? paid.cardFee : 0;
   const extra = paid.extraInvites && paid.extraInvites > 0 ? paid.extraInvites : 0;
   return [
-    L('> PAYMENT CONFIRMED', 'dim'),
+    // A free ticket (the guest list) with nothing added was not a payment.
+    L(paid.tier && !paid.tier.price && !camera ? '> TICKET CONFIRMED' : '> PAYMENT CONFIRMED', 'dim'),
     BLANK,
     ...(paid.position
       ? [L(`  NODE #${String(paid.position).padStart(3, '0')} · CONFIRMED`)]
       : []),
-    ...(paid.tier ? [L(`  ${paid.tier.name} · ${dollars(paid.tier.price)}`, 'dim')] : []),
+    ...(paid.tier ? [L(`  ${paid.tier.name} · ${paid.tier.price ? dollars(paid.tier.price) : 'FREE'}`, 'dim')] : []),
     ...(camera ? [L(`  + DISPOSABLE CAMERA · ${dollars(camera)}`, 'dim')] : []),
     ...(fee ? [L(`  + CARD PROCESSING FEE · ${dollars(fee)}`, 'dim')] : []),
     ...(extra ? [L(`  + ${countWord(extra)} MORE INVITE${extra === 1 ? '' : 'S'}`, 'dim')] : []),
