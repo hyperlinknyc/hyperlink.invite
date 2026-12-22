@@ -13,7 +13,9 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { q } from './db';
+import type { DoorGuest } from './door';
 import { isDoorToken } from './doorToken';
+import type { PassAddress } from './wallet';
 import { addressByDoorToken, DEMO_ADDRESS, type AddressState } from './invites';
 
 function sig(token: string): string {
@@ -64,4 +66,19 @@ export async function ticketAddress(token: string, demo: boolean): Promise<Ticke
   if (state.state !== 'open') return { state, alertAt: null };
   const latest = demo && t.demoAlertAt && (!t.dropAlertedAt || t.demoAlertAt > t.dropAlertedAt) ? t.demoAlertAt : t.dropAlertedAt;
   return { state, alertAt: latest };
+}
+
+/** What this guest's pass says about the address right now. */
+export async function passAddressFor(guest: DoorGuest, origin: string): Promise<PassAddress> {
+  const { state } = await ticketAddress(guest.token, guest.demo);
+  switch (state.state) {
+    case 'open':
+      return { state: 'open', address: state.address, link: addressLink(origin, guest.token) };
+    case 'early':
+      return { state: 'early', at: state.at };
+    case 'unpaid':
+      return { state: 'unpaid' };
+    default:
+      return { state: 'sealed' };
+  }
 }

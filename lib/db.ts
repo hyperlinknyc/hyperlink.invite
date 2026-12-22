@@ -330,6 +330,15 @@ const SCHEMA: Stmt[] = [
   // "what changed since…" after a push, and gets the passes newer than that
   // (lib/walletUpdates.ts).
   `ALTER TABLE wallet_passes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
+  // A ticket's Google Wallet pass, recorded when the save link is handed out,
+  // so it can be updated afterwards (lib/googleLive.ts).
+  `CREATE TABLE IF NOT EXISTS google_passes (
+    door_token TEXT PRIMARY KEY REFERENCES codes (door_token) ON DELETE CASCADE ON UPDATE CASCADE,
+    object_id TEXT NOT NULL,
+    class_id TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
   // One row: the address alert and the last push, for the admin and so the
   // drop alert goes out once. drop_alerted holds the ADDR DROP time it went
   // out for, so moving the drop arms it again.

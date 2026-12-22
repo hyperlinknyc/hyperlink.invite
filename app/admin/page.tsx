@@ -1578,6 +1578,17 @@ export default function Admin() {
           </div>
         </div>
 
+        {/* Google passes update the same way (lib/googleLive.ts). */}
+        {state?.wallet?.google.on && (
+          <div className="admin-block">
+            <div className="line dim">── GOOGLE WALLET ────────────────────</div>
+            <div className="line">{`${state.wallet.google.passes} SAVE LINK${state.wallet.google.passes === 1 ? '' : 'S'} OPENED`}</div>
+            <div className="line dim">
+              THEY FOLLOW THE SETTINGS, AND GET THE ADDRESS ALERT WITH APPLE&apos;S. THE BUTTONS BELOW COVER BOTH.
+            </div>
+          </div>
+        )}
+
         {/* ── APPLE WALLET ───────────────────────────────────────── */}
         {/* Passes follow the settings on their own: edit DATE, TIME or WHERE
             above, or colour a chain, and their phones update with an alert.
