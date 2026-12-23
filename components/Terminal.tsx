@@ -502,6 +502,7 @@ export function Screen({
   onSubmit,
   children,
   ghost,
+  field,
   freeze = false,
   more = false,
   onContinue,
@@ -541,6 +542,8 @@ export function Screen({
    *  keyed and animated, and the input must never be remounted or hidden, or
    *  iOS takes the keyboard away. */
   ghost?: React.ReactNode;
+  /** A visible input, shown in place of the typed line. */
+  field?: React.ReactNode;
   /** Stop scrolling the view for the guest. Set while a form is on screen. */
   freeze?: boolean;
   /** The card has finished and is waiting: the CONTINUE button shows. */
@@ -733,8 +736,12 @@ export function Screen({
               {inputLine && (
                 <div className="line live">
                   <span>{inputLine.prompt}</span>
-                  <span>{inputLine.value}</span>
-                  <span className="cursor" />
+                  {field ?? (
+                    <>
+                      <span>{inputLine.value}</span>
+                      <span className="cursor" />
+                    </>
+                  )}
                   {onSubmit && (
                     <span
                       className="act enter-btn"

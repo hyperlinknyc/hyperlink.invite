@@ -2603,3 +2603,37 @@ a.ticket-btn:active {
     padding-top: 28px;
   }
 }
+
+/* A name or an email, typed into a field the phone can fill (app/page.tsx).
+   16px at least, or iOS zooms in on focus. */
+.contact-form {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+/* The prompt on its own line; the box and ENTER share the next. */
+.line.live:has(.contact-form) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.line.live:has(.contact-form) > span:first-child {
+  flex: 1 1 100%;
+}
+.contact-field {
+  width: 100%;
+  font: inherit;
+  font-size: max(16px, 1em);
+  color: inherit;
+  background: transparent;
+  /* A line to write on, not a box. */
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  border-radius: 0;
+  padding: 0.3em 0;
+  outline: none;
+}
+/* iOS and Chrome paint a filled field pale: keep it the screen's own. */
+.contact-field:-webkit-autofill {
+  -webkit-text-fill-color: #e6e6e1;
+  transition: background-color 100000s 0s;
+}
