@@ -55,7 +55,9 @@ export async function POST(req: Request) {
 
     // The name never goes into the message body — it is the challenge that
     // opens the invite. It comes back only so the UI can say who it is for.
-    const message = buildInviteMessage({ code, origin, fromHost, hood });
+    // Only a name already on it can be followed up.
+    const followUp = body.followUp === true && claim.alreadyNamed;
+    const message = buildInviteMessage({ code, origin, fromHost, hood, followUp });
     return NextResponse.json({
       result: 'named',
       alreadyNamed: claim.alreadyNamed,

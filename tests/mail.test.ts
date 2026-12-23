@@ -19,6 +19,7 @@ import { mailableGuests, sendToGuest } from '../lib/manualMail';
 import { sendDueBackMails } from '../lib/backMail';
 import { POST as decline } from '../app/api/decline/route';
 import { POST as texted } from '../app/api/decline/texted/route';
+import { buildInviteMessage } from '../lib/sms';
 import { reset, guest } from './helpers';
 
 let sent: { to: string; subject: string; text: string; html?: string }[] = [];
@@ -161,4 +162,11 @@ test('the came-back mail goes only when no text did', async () => {
   assert.equal(await sendDueBackMails('https://x.test'), 1);
   assert.equal(sent.length, 1);
   assert.equal(await sendDueBackMails('https://x.test'), 0);
+});
+
+test('the follow-up text: its own words, live neighbourhood, link last', () => {
+  const text = buildInviteMessage({ code: 'ABC123', origin: 'https://x.test', hood: 'RIDGEWOOD', followUp: true });
+  assert.match(text, /^did you see my invite\?/);
+  assert.match(text, /one room in ridgewood\./);
+  assert.equal(text.split('\n').pop(), 'https://x.test/?c=ABC123');
 });

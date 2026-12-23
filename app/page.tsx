@@ -1690,7 +1690,12 @@ export default function Home() {
     // that gives the text back.
     const sending = step.status === 'unused' && !!step.invitedName;
     if (sending && !messagesRef.current.get(step.slot)) {
-      const again = await api('/api/invite', { code: step.code, name: step.invitedName });
+      const again = await api('/api/invite', {
+        code: step.code,
+        name: step.invitedName,
+        // From the "still unopened" mail: a follow-up, not the same text.
+        ...(nudgeRef.current ? { followUp: true } : {}),
+      });
       if (again?.result === 'named' && again.message) {
         messagesRef.current.set(step.slot, String(again.message));
       }
