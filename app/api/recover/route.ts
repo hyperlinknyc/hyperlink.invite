@@ -46,6 +46,8 @@ export async function POST(req: Request) {
           eventDate: settings.eventDate,
           eventTime: settings.eventTime,
           hood: settings.hood,
+          igHandle: settings.igHandle,
+          igUrl: settings.igUrl,
           ticketUnpaid:
             ticketsOnFor(settings) && r.ticket_status !== 'paid',
         });

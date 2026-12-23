@@ -9,6 +9,8 @@ import { setGuestEmail } from '../lib/invites';
 import { setMailTransport } from '../lib/mailer';
 import { sendNudges } from '../lib/nudge';
 import { sendAddressMails } from '../lib/addressMail';
+import { acceptanceMail } from '../lib/guestmail';
+import { mailHtml } from '../lib/mailHtml';
 import { reset, guest } from './helpers';
 
 let sent: { to: string; subject: string; text: string }[] = [];
@@ -72,4 +74,23 @@ test('the address goes once to confirmed guests without Apple Wallet', async () 
   assert.equal(sent[0].to, 'mia@x.test');
   assert.match(sent[0].text, /1 TEST ST/);
   assert.deepEqual(await sendAddressMails('https://x.test'), { ok: true, sent: 0, failed: 0, waiting: 0 });
+});
+
+test('the acceptance mail asks them to follow, and is branded from its own link', () => {
+  const m = acceptanceMail({
+    position: 1,
+    nodeUrl: 'https://x.test/n/tok',
+    eventDate: 'SAT',
+    eventTime: '22:00',
+    hood: 'BUSHWICK',
+    ticketUnpaid: false,
+    igHandle: '@hyperlink_nyc',
+    igUrl: 'https://instagram.com/hyperlink_nyc',
+  });
+  assert.match(m.text, /FOLLOW @HYPERLINK_NYC ON INSTAGRAM,\nIF YOU DON'T ALREADY:/);
+  assert.doesNotMatch(m.text, /ONLY OPENS ONCE/);
+  const html = mailHtml(m.text);
+  assert.match(html, /src="https:\/\/x\.test\/api\/pass\/mark\?tone=plain&amp;size=192"/);
+  assert.match(html, /href="https:\/\/x\.test\/n\/tok"/);
+  assert.doesNotMatch(mailHtml('<b>'), /<b>/);
 });

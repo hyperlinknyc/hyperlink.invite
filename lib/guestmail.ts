@@ -14,6 +14,7 @@
 // original invitation text still carries the code.
 
 import { gmailConfigured, sendGmail } from './mailer';
+import { mailHtml } from './mailHtml';
 
 const TIMEOUT_MS = 4000;
 
@@ -33,7 +34,8 @@ type Mail = { to: string; subject: string; text: string };
  */
 async function send(mail: Mail): Promise<boolean> {
   if (!guestMailConfigured()) return false;
-  if (gmailConfigured()) return sendGmail(mail);
+  const html = mailHtml(mail.text);
+  if (gmailConfigured()) return sendGmail({ ...mail, html });
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
@@ -48,6 +50,7 @@ async function send(mail: Mail): Promise<boolean> {
         to: [mail.to],
         subject: mail.subject,
         text: mail.text,
+        html,
       }),
       signal: ctl.signal,
     });
@@ -59,8 +62,8 @@ async function send(mail: Mail): Promise<boolean> {
   }
 }
 
-/** Plain text, not HTML. It matches the terminal, it cannot render wrong in
- *  anyone's client, and it is the format least likely to be filtered. */
+/** The words of the mail. send() adds the branded version (lib/mailHtml.ts);
+ *  the plain text goes along for clients that show no HTML. */
 export function acceptanceMail(opts: {
   position: number | null;
   nodeUrl: string;
@@ -71,6 +74,9 @@ export function acceptanceMail(opts: {
   /** They have no Instagram, so there is no story to tell them the address
    *  is out: they are told to open the link then. */
   noInstagram?: boolean;
+  /** The party's account, from /admin: they are asked to follow it. */
+  igHandle?: string;
+  igUrl?: string;
 }): { subject: string; text: string } {
   const node = opts.position === null ? '' : `NODE #${String(opts.position).padStart(3, '0')}`;
   const lines = [
@@ -83,7 +89,7 @@ export function acceptanceMail(opts: {
     'THIS LINK IS HOW YOU GET BACK IN:',
     opts.nodeUrl,
     '',
-    'KEEP IT. YOUR CODE ONLY OPENS ONCE.',
+    'KEEP IT.',
     '',
     'THE ADDRESS DROPS 48 HOURS BEFORE,',
     // At this link, for everyone. The account is public, so the address is
@@ -92,6 +98,10 @@ export function acceptanceMail(opts: {
       ? ['AT THIS LINK. OPEN IT THEN.']
       : ['AT THIS LINK. OUR STORY SAYS WHEN.']),
   ];
+  // Nobody can tell from here who already follows, so it says "if".
+  if (!opts.noInstagram && opts.igHandle && opts.igUrl) {
+    lines.push('', `FOLLOW ${opts.igHandle.toUpperCase()} ON INSTAGRAM,`, "IF YOU DON'T ALREADY:", opts.igUrl);
+  }
   if (opts.ticketUnpaid) {
     lines.push('', 'YOUR SPOT IS NOT HELD UNTIL THE', 'TICKET IS PAID FOR.');
   }

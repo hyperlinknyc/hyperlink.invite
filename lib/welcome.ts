@@ -47,6 +47,8 @@ export async function sendWelcome(
       eventDate: settings.eventDate,
       eventTime: settings.eventTime,
       hood: settings.hood,
+      igHandle: settings.igHandle,
+      igUrl: settings.igUrl,
       ticketUnpaid:
         !!node && ticketsOnFor(settings, node.world) && node.status !== 'paid',
       noInstagram: o.noInstagram,

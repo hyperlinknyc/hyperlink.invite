@@ -40,13 +40,19 @@ function gmail(): Transporter {
 }
 
 /** Send one plain-text mail through Gmail. False if Gmail did not take it. */
-export async function sendGmail(mail: { to: string; subject: string; text: string }): Promise<boolean> {
+export async function sendGmail(mail: {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+}): Promise<boolean> {
   try {
     await gmail().sendMail({
       from: { name: 'HYPERLINK', address: process.env.GMAIL_USER! },
       to: mail.to,
       subject: mail.subject,
       text: mail.text,
+      html: mail.html,
     });
     return true;
   } catch (e) {
