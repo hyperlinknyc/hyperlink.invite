@@ -589,6 +589,18 @@ export function ticketLines(s: Settings): Line[] {
   ];
 }
 
+/** The ticket card once a guest list code is on the seat: nothing about
+ *  paying, which no longer applies. The free ticket is offered under it. */
+export function guestTicketLines(): Line[] {
+  return [
+    BLANK,
+    L('ONE THING LEFT.'),
+    BLANK,
+    L('THE ADDRESS IS FOR TICKETHOLDERS.'),
+    BLANK,
+  ];
+}
+
 /** The ticket card for a guest who came back with their own code unpaid. */
 export function unpaidTicketLines(s: Settings): Line[] {
   // ticketLines opens on BLANK, ONE THING LEFT., BLANK — said differently here.

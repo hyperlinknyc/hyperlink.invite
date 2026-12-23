@@ -109,6 +109,9 @@ type Props = {
   tiered?: boolean;
   onPaid: (paid?: Paid) => void;
   onMessage: (text: string) => void;
+  /** A guest list code is on the seat: the card above should stop asking for
+   *  money. */
+  onGuestList?: () => void;
 };
 
 /**
@@ -516,10 +519,18 @@ const listedOf = (r: { cameraPrice?: unknown; passCardFee?: unknown }): Listed =
   passFee: r.passCardFee === true,
 });
 
-type DeskProps = Props & { onGuestList: (l: Listed) => void };
+type DeskProps = Omit<Props, 'onGuestList'> & { onGuestList: (l: Listed) => void };
 
 export default function TicketForm(props: Props) {
   const [listed, setListed] = useState<Listed | null>(null);
+  // Told once, however the code arrived: typed now, or already on the seat.
+  const told = useRef(false);
+  const { onGuestList } = props;
+  useEffect(() => {
+    if (!listed || told.current) return;
+    told.current = true;
+    onGuestList?.();
+  }, [listed, onGuestList]);
   if (listed) return <GuestDesk {...props} listed={listed} />;
   return (
     <>

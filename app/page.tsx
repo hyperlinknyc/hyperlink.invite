@@ -43,6 +43,7 @@ import {
   nodeRevealLines,
   spotsLeftShown,
   ticketLines,
+  guestTicketLines,
   addressLines,
   invitationLines,
   pitchLines,
@@ -2718,6 +2719,12 @@ export default function Home() {
             mailBack={!!cfgNow().guestMail}
             tiered={!!cfgNow().ticketTiers}
             onPaid={onTicketPaid}
+            // The lines only, in place: a new card (clear) would remount this form.
+            onGuestList={() => {
+              truncate(0);
+              print(trimBlank(guestTicketLines()));
+              baseRef.current = count();
+            }}
             onMessage={(t) => print([L(t, 'warn')])}
           />
         </div>
