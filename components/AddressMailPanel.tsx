@@ -8,7 +8,7 @@ const KINDS = [
   ['acceptance', 'YOU ARE IN'],
   ['nudge', 'INVITE RUNNING OUT'],
   ['declined', 'INVITE DECLINED'],
-  ['expired', 'INVITE UNOPENED'],
+  ['expired', 'INVITE EXPIRED'],
   ['reminder', 'UNPAID REMINDER'],
   ['address', 'THE ADDRESS'],
 ];
