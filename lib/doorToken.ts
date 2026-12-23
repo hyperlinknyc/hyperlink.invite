@@ -49,6 +49,9 @@ export type DoorGuest = {
   demo: boolean;
   ticket: DoorTicket;
   tier: string | null;
+  /** In free on a guest list code: the note typed on the code in /admin (may
+   *  be ''). Null for everyone else. */
+  guestList: string | null;
   /** A disposable camera to hand over with the wristband. */
   camera: boolean;
   instagram: string | null;
@@ -79,18 +82,28 @@ export function resolveLocal(
   return { result: guest.checkedInAt ? 'already' : 'in', guest };
 }
 
+/** "GUEST LIST · DJ ALEX", or null for a guest who is not on it. */
+export function guestListLabel(g: DoorGuest): string | null {
+  // != null: a list saved on the phone before this field has none.
+  if (g.guestList == null) return null;
+  return g.guestList ? `GUEST LIST · ${g.guestList.toUpperCase()}` : 'GUEST LIST';
+}
+
 /**
- * Find a guest with nothing to scan: by any part of their name or handle,
- * case and an @ ignored. Whole list on the phone, so it works offline. People
- * still on the list come before removed ones; at most `limit`.
+ * Find a guest with nothing to scan: by any part of their name or handle, or
+ * of the note on their guest list code, case and an @ ignored. Whole list on
+ * the phone, so it works offline. People still on the list come before removed
+ * ones; at most `limit`, except that "guest list" lists all of them.
  */
 export function searchGuests(list: readonly DoorGuest[], query: string, limit = 8): DoorGuest[] {
   const q = query.trim().replace(/^@/, '').replace(/\s+/g, ' ').toLowerCase();
   if (q.length < 2) return [];
-  return list
-    .filter((g) => g.name.toLowerCase().includes(q) || (g.instagram ?? '').toLowerCase().includes(q))
-    .sort((a, b) => Number(a.removed) - Number(b.removed) || a.name.localeCompare(b.name))
-    .slice(0, limit);
+  const all = q.length >= 5 && ('guest list'.startsWith(q) || q === 'guestlist');
+  const hit = (s: string | null | undefined) => (s ?? '').toLowerCase().includes(q);
+  const found = list
+    .filter((g) => hit(g.name) || hit(g.instagram) || hit(g.guestList) || (all && g.guestList != null))
+    .sort((a, b) => Number(a.removed) - Number(b.removed) || a.name.localeCompare(b.name));
+  return all ? found : found.slice(0, limit);
 }
 
 /** Who is in, of everyone with a real ticket: live, still on the list. */

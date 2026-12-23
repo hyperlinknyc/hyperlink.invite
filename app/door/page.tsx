@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   doorCounts,
+  guestListLabel,
   resolveLocal,
   searchGuests,
   tokenFromScan,
@@ -464,7 +465,7 @@ export default function Door() {
       <div className="door-find">
         <input
           className="door-input"
-          placeholder="NO TICKET? FIND BY NAME OR @HANDLE"
+          placeholder="FIND BY NAME, @HANDLE OR GUEST LIST"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoCapitalize="characters"
@@ -481,7 +482,10 @@ export default function Door() {
             }}
           >
             <span className="dot" style={{ background: g.chain?.hex ?? '#82827e' }} />
-            <span className="who">{g.name}</span>
+            <span className="who">
+              {g.name}
+              {guestListLabel(g) && <span className="tag">{guestListLabel(g)}</span>}
+            </span>
             <span className="dim">
               {g.removed ? 'REMOVED' : g.checkedInAt ? `IN ${clock(g.checkedInAt)}` : g.instagram ? `@${g.instagram}` : ''}
               {g.camera && !g.removed ? ' · +CAMERA' : ''}
@@ -579,7 +583,7 @@ function Result({
         <div className="door-extra">
           {result === 'already' && g.chain && <div>{`WRISTBAND · ${g.chain.name}`}</div>}
           {result === 'already' && g.camera && <div>CAMERA · GIVEN AT THEIR FIRST SCAN</div>}
-          {g.ticket === 'paid' && <div>{`PAID${g.tier ? ` · ${g.tier}` : ''}`}</div>}
+          {g.ticket === 'paid' && <div>{guestListLabel(g) ?? `PAID${g.tier ? ` · ${g.tier}` : ''}`}</div>}
           {g.ticket === 'elsewhere' && <div>TICKET SOLD ELSEWHERE · CHECK THEIR RECEIPT</div>}
           <div>{[node(g.position) && `NODE ${node(g.position)}`, g.instagram && `@${g.instagram}`].filter(Boolean).join(' · ')}</div>
         </div>

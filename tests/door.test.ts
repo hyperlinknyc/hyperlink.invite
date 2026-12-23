@@ -14,7 +14,8 @@ import {
   tokenFromScan,
   undoCheckIn,
 } from '../lib/door';
-import { resolveLocal, searchGuests, doorCounts } from '../lib/doorToken';
+import { claimPass, createPass, settleGuestList } from '../lib/guestPass';
+import { resolveLocal, searchGuests, doorCounts, guestListLabel } from '../lib/doorToken';
 import { POST as doorPwPost, DELETE as doorPwDelete } from '../app/api/admin/door-password/route';
 import {
   checkDoorPassword,
@@ -389,4 +390,22 @@ test('a camera bought with the ticket is on the scan and counted at the door, an
   assert.deepEqual(doorCounts(live).cameras, { given: 1, total: 1 });
   await undoCheckIn(await tokenOf(cam.code));
   assert.deepEqual(doorCounts((await doorList()).filter((g) => !g.demo)).cameras, { given: 0, total: 1 });
+});
+
+test('a guest list ticket is marked at the door and found by "guest list" or the note', async () => {
+  await reset(40);
+  const free = await guest('SAM REED');
+  await guest('ALEX STONE');
+  const pass = await createPass(1, 'DJ Nova');
+  assert.ok(await claimPass(free.code, 1, pass));
+  const token = await tokenOf(free.code);
+  assert.equal((await doorLookup(token))?.guestList, null, 'not until it is settled');
+  assert.equal(await settleGuestList(free.code), 'paid');
+
+  const list = await doorList();
+  assert.equal(guestListLabel(list.find((g) => g.token === token)!), 'GUEST LIST · DJ NOVA');
+  for (const query of ['guest list', 'GUESTLIST', 'guest', 'nova', 'sam']) {
+    assert.deepEqual(searchGuests(list, query).map((g) => g.name), ['SAM REED'], query);
+  }
+  assert.equal(searchGuests(list, 'guest list', 0).length, 1, 'never cut short');
 });

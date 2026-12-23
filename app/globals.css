@@ -2396,6 +2396,12 @@ a.ticket-btn:active {
   flex: 1;
   font-weight: 700;
 }
+.door-row .tag {
+  display: block;
+  font-size: 0.75em;
+  font-weight: 400;
+  opacity: 0.7;
+}
 .door-result {
   position: fixed;
   inset: 0;

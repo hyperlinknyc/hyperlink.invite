@@ -30,6 +30,7 @@ import { nyLocalWithOffset } from '../lib/ical';
 process.env.SESSION_SECRET ??= 'test-secret';
 
 const GUEST: DoorGuest = {
+  guestList: null,
   token: '0123456789abcdef',
   name: 'RYAN PARK',
   position: 12,

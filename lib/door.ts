@@ -24,7 +24,9 @@ export type { DoorGuest, DoorTicket } from './doorToken';
 
 const COLUMNS = `door_token, guest_name, position, chain_color, world, status,
                  ticket_status, ticket_tier_id, camera_amount, instagram,
-                 checked_in_at`;
+                 checked_in_at,
+                 (SELECT p.note FROM guest_passes p WHERE p.pass = codes.guest_pass) AS guest_note,
+                 guest_pass`;
 
 /** Accepted guests, and guests removed after accepting (so a scan of a
  *  removed guest says so instead of "not a ticket"). */
@@ -52,13 +54,16 @@ function toGuest(r: Record<string, unknown>, ctx: Context): DoorGuest {
   const c = chainColor(r.chain_color as string | null);
   const mode = ticketModeFor(ctx.settings, world);
   const at = r.checked_in_at;
+  const ticket = ticketStanding(mode, String(r.ticket_status ?? ''));
   return {
     token: String(r.door_token),
     name: String(r.guest_name ?? '').trim().replace(/\s+/g, ' ').toUpperCase() || '(UNNAMED)',
     position: r.position == null ? null : Number(r.position),
     chain: c ? { name: c.name, hex: c.hex } : r.chain_color ? { name: String(r.chain_color), hex: '#e6e6e3' } : null,
     demo: world === WORLD_DEMO,
-    ticket: ticketStanding(mode, String(r.ticket_status ?? '')),
+    ticket,
+    // Only once settled: a code entered but not finished with is still unpaid.
+    guestList: r.guest_pass && ticket === 'paid' ? String(r.guest_note ?? '').trim() : null,
     tier: r.ticket_tier_id != null ? ctx.tiers.get(Number(r.ticket_tier_id)) ?? null : null,
     camera: r.camera_amount != null && Number(r.camera_amount) > 0,
     instagram: (r.instagram as string | null) ?? null,
