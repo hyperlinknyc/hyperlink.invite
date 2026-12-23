@@ -47,9 +47,23 @@ export function buildInviteMessage(opts: {
   fromHost?: boolean;
   /** Live settings if you have them; falls back to the seed values. */
   hood?: string;
+  /** Sent again after the "still unopened" mail (/n/<token>?nudge). */
+  followUp?: boolean;
 }): string {
   const link = `${opts.origin}/?c=${opts.code}`;
   const hood = (opts.hood ?? DEFAULTS.hood).toLowerCase();
+
+  // Stands alone, as the first may never have arrived. Promises no seat: an
+  // unopened invitation does not hold one. The link stays last (see below).
+  if (opts.followUp) {
+    return [
+      `did you see my invite? it runs out soon.`,
+      ``,
+      `it's a party — one room in ${hood}. i'd like you there.`,
+      ``,
+      link,
+    ].join('\n');
+  }
 
   /*
    * The bareness here used to be the whole point — no date, no neighbourhood,
