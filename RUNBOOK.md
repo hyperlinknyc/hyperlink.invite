@@ -257,8 +257,8 @@ next guest can scan straight away. Warnings (amber, red) close with no
 check mark. If another phone already let the same guest in, the amber
 `ALREADY IN` replaces the check mark.
 
-- **No ticket on them?** Type their name or Instagram handle in the box
-  under the camera and tap them; it checks them in the same way.
+- **No ticket on them?** Type their name, Instagram handle or `guest list`
+  in the box under the camera and tap them; it checks them in the same way.
 - **Two door phones?** Fine. A ticket scanned on both gets one IN and one
   ALREADY IN.
 - **No signal?** The top line goes `○ NO SIGNAL` and scans keep working off
@@ -673,7 +673,10 @@ They still need an invite link. At the ticket step they tap `HAVE A GUEST
 LIST CODE?`, enter it and their email, and get the same wristband colour, QR
 and address as everyone else. A disposable camera is still paid. They show as
 `GUEST LIST` on the door list and in the CSV, and they don't open more cheap
-places.
+places. At `/door` their scan says `GUEST LIST` and the name you typed on the
+code, which door staff can see. Typing `guest list` there lists all of them,
+and typing a DJ's name lists that DJ's. A code nobody has used puts no one on
+the door.
 
 `[DELETE]` kills a code nobody has finished with. To take back a claimed one,
 remove the guest. `[DELETE ALL UNUSED]` clears every code nobody has claimed
