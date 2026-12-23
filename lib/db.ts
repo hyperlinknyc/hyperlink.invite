@@ -400,6 +400,14 @@ const SCHEMA: Stmt[] = [
   // Same pressure applied to the seat itself: the spot is not held until it is
   // paid for. Set when a node accepts, cleared when the ticket lands.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS node_expires_at TIMESTAMPTZ`,
+  // When the inviter was asked to nudge whoever this invitation is for
+  // (lib/nudge.ts), and the address last mailed to this seat
+  // (lib/addressMail.ts), so neither goes out twice.
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`,
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS address_mailed TEXT`,
+  // When this guest saw their chain colour on the site. Their mail carries
+  // it only after that (lib/mailPersonal.ts).
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS revealed_at TIMESTAMPTZ`,
   `CREATE INDEX IF NOT EXISTS codes_expiry_sweep
      ON codes (status, ticket_status, code_expires_at, node_expires_at)`,
 

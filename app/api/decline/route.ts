@@ -4,6 +4,7 @@ import { declineInvite } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 import { notifyDecline } from '@/lib/notify';
 import { sendInviteBack } from '@/lib/guestmail';
+import { inBackground } from '@/lib/welcome';
 import { WORLD_LIVE } from '@/lib/defaults';
 
 export const dynamic = 'force-dynamic';
@@ -28,21 +29,23 @@ export async function POST(req: Request) {
   // the guest who declined is not kept waiting on a push.
   if (res.inviter && res.world === WORLD_LIVE) {
     const origin = new URL(req.url).origin;
-    void notifyDecline({
-      inviterName: res.inviter.name,
-      chainColor: res.inviter.chainColor,
-      slot: res.inviter.slot,
-      declinedBy: res.inviter.invitedName,
+    const inviter = res.inviter;
+    inBackground(() => notifyDecline({
+      inviterName: inviter.name,
+      chainColor: inviter.chainColor,
+      slot: inviter.slot,
+      declinedBy: inviter.invitedName,
       adminUrl: `${origin}/admin`,
-    }).catch(() => {});
+    }));
     // And the inviter, privately, with their own way back in to everything.
     // The text the guest sends them opens only the returned invitation (see
     // /api/back), since the guest holds that link too.
     if (res.inviter.email && res.inviter.urlToken) {
-      void sendInviteBack(res.inviter.email, {
-        invitedName: res.inviter.invitedName,
-        nodeUrl: `${origin}/n/${res.inviter.urlToken}?back`,
-      }).catch(() => {});
+      const email = res.inviter.email;
+      inBackground(() => sendInviteBack(email, {
+        invitedName: inviter.invitedName,
+        nodeUrl: `${origin}/n/${inviter.urlToken}?back`,
+      }));
     }
   }
 

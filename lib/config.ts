@@ -41,6 +41,11 @@ export const MAX_BONUS_INVITES = 2;
 export const CODE_TTL_HOURS = 48;
 export const NODE_TTL_HOURS = 72;
 
+// With this long or less left on an unopened invitation, its inviter is
+// mailed once to nudge who it is for. A whole day, so the once-a-day cron
+// (vercel.json) still catches every code when nobody visits the site.
+export const NUDGE_BEFORE_HOURS = 24;
+
 // How long picking a limited ticket tier holds a place in it before paying.
 // Long enough to find a card; short enough that someone who picks the last
 // cheap ticket and walks away hands it back the same evening.

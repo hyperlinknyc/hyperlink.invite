@@ -5,29 +5,50 @@
 // work, and the moment the same file writes to guests both of those stop being
 // true. This file is the one that writes to guests.
 //
-// Needs RESEND_API_KEY and GUEST_MAIL_FROM. There is no fallback sender on
+// Needs GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and
+// GUEST_MAIL_FROM (lib/mailer.ts). There is no fallback Resend sender on
 // purpose — notify.ts can get away with resend.dev because it mails one person
 // who is expecting it, but mail to guests from an unverified domain lands in
 // spam, and this address is the only way back in for someone who has lost
 // their code. Unset, guest mail is simply off and the flow still works: the
 // original invitation text still carries the code.
 
+import { gmailConfigured, sendGmail } from './mailer';
+import { mailHtml, type MailLook } from './mailHtml';
+import { personalFor } from './mailPersonal';
+
 const TIMEOUT_MS = 4000;
 
 export function guestMailConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY && process.env.GUEST_MAIL_FROM);
+  return (
+    gmailConfigured() || Boolean(process.env.RESEND_API_KEY && process.env.GUEST_MAIL_FROM)
+  );
 }
 
-type Mail = { to: string; subject: string; text: string };
+type Mail = { to: string; subject: string; text: string; offerWallet?: boolean } & MailLook;
+
+/** No mail can stop being forwarded, so each one asks. */
+export const NO_FORWARD = "DON'T FORWARD THIS. THE LINK IS YOURS ALONE.";
 
 /**
  * Never throws. A guest has already taken their seat by the time anything here
  * runs, and losing a confirmation mail must not read to them as losing the
- * seat. Failures are the organiser's problem to see in Resend, not the
- * guest's to meet as an error.
+ * seat. Failures are the organiser's problem to see in the logs or in
+ * Resend, not the guest's to meet as an error.
  */
 async function send(mail: Mail): Promise<boolean> {
   if (!guestMailConfigured()) return false;
+  const me = await personalFor(mail.text);
+  const offered = mail.offerWallet ? me.wallet : [];
+  const text = [mail.text, ...(offered.length ? ['', ...offered.map(([url]) => url)] : []), '', NO_FORWARD].join('\n');
+  const html = mailHtml(text, {
+    big: mail.big,
+    chain: me.chain,
+    buttons: { ...mail.buttons, ...Object.fromEntries(offered) },
+  });
+  if (gmailConfigured()) {
+    return sendGmail({ to: mail.to, subject: mail.subject, text, html });
+  }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
@@ -41,7 +62,8 @@ async function send(mail: Mail): Promise<boolean> {
         from: process.env.GUEST_MAIL_FROM,
         to: [mail.to],
         subject: mail.subject,
-        text: mail.text,
+        text,
+        html,
       }),
       signal: ctl.signal,
     });
@@ -53,8 +75,8 @@ async function send(mail: Mail): Promise<boolean> {
   }
 }
 
-/** Plain text, not HTML. It matches the terminal, it cannot render wrong in
- *  anyone's client, and it is the format least likely to be filtered. */
+/** The words of the mail. send() adds the branded version (lib/mailHtml.ts);
+ *  the plain text goes along for clients that show no HTML. */
 export function acceptanceMail(opts: {
   position: number | null;
   nodeUrl: string;
@@ -65,7 +87,10 @@ export function acceptanceMail(opts: {
   /** They have no Instagram, so there is no story to tell them the address
    *  is out: they are told to open the link then. */
   noInstagram?: boolean;
-}): { subject: string; text: string } {
+  /** The party's account, from /admin: they are asked to follow it. */
+  igHandle?: string;
+  igUrl?: string;
+}): { subject: string; text: string } & MailLook {
   const node = opts.position === null ? '' : `NODE #${String(opts.position).padStart(3, '0')}`;
   const lines = [
     'YOU ARE IN.',
@@ -74,10 +99,8 @@ export function acceptanceMail(opts: {
     [opts.eventDate, opts.eventTime].filter(Boolean).join(' · '),
     opts.hood,
     '',
-    'THIS LINK IS HOW YOU GET BACK IN:',
+    'KEEP THIS. IT IS HOW YOU GET BACK IN:',
     opts.nodeUrl,
-    '',
-    'KEEP IT. YOUR CODE ONLY OPENS ONCE.',
     '',
     'THE ADDRESS DROPS 48 HOURS BEFORE,',
     // At this link, for everyone. The account is public, so the address is
@@ -86,11 +109,19 @@ export function acceptanceMail(opts: {
       ? ['AT THIS LINK. OPEN IT THEN.']
       : ['AT THIS LINK. OUR STORY SAYS WHEN.']),
   ];
+  // Nobody can tell from here who already follows, so it says "if".
+  if (!opts.noInstagram && opts.igHandle && opts.igUrl) {
+    lines.push('', 'NOT FOLLOWING YET?', opts.igUrl);
+  }
   if (opts.ticketUnpaid) {
     lines.push('', 'YOUR SPOT IS NOT HELD UNTIL THE', 'TICKET IS PAID FOR.');
   }
   return {
-    subject: node ? `HYPERLINK — ${node}` : 'HYPERLINK',
+    subject: node ? `YOU ARE IN — ${node}` : 'YOU ARE IN',
+    buttons: {
+      [opts.nodeUrl]: 'OPEN MY NODE',
+      ...(opts.igUrl ? { [opts.igUrl]: `FOLLOW ${(opts.igHandle ?? '').toUpperCase()}` } : {}),
+    },
     text: lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n'),
   };
 }
@@ -99,7 +130,7 @@ export function sendAcceptance(
   to: string,
   opts: Parameters<typeof acceptanceMail>[0]
 ): Promise<boolean> {
-  return send({ to, ...acceptanceMail(opts) });
+  return send({ to, ...acceptanceMail(opts), offerWallet: true });
 }
 
 /**
@@ -112,10 +143,11 @@ export function sendAcceptance(
 export function inviteBackMail(opts: {
   invitedName: string | null;
   nodeUrl: string;
-}): { subject: string; text: string } {
+}): { subject: string; text: string } & MailLook {
   const who = opts.invitedName?.trim().toUpperCase();
   return {
     subject: 'HYPERLINK — YOUR INVITE CAME BACK',
+    buttons: { [opts.nodeUrl]: 'NAME SOMEONE NEW' },
     text: [
       'YOUR INVITE CAME BACK.',
       '',
@@ -149,7 +181,7 @@ export function inviteExpiredMail(opts: {
   /** Who each was addressed to; null where nobody was named. */
   invitedNames: (string | null)[];
   nodeUrl: string;
-}): { subject: string; text: string } {
+}): { subject: string; text: string } & MailLook {
   const n = Math.max(1, opts.invitedNames.length);
   const named = opts.invitedNames
     .map((w) => w?.trim().toUpperCase() || null)
@@ -173,6 +205,7 @@ export function inviteExpiredMail(opts: {
           ];
   return {
     subject: n === 1 ? 'HYPERLINK — YOUR INVITE CAME BACK' : 'HYPERLINK — YOUR INVITES CAME BACK',
+    buttons: { [opts.nodeUrl]: 'NAME SOMEONE NEW' },
     text: [
       n === 1 ? 'YOUR INVITE CAME BACK.' : 'YOUR INVITES CAME BACK.',
       '',
@@ -204,6 +237,7 @@ export function sendTicketReminder(
   return send({
     to,
     subject: `HYPERLINK — ${node} IS UNPAID`,
+    buttons: { [opts.nodeUrl]: 'PAY FOR MY TICKET' },
     text: [
       `${node} IS STILL UNPAID.`,
       '',
@@ -215,4 +249,69 @@ export function sendTicketReminder(
       opts.nodeUrl,
     ].join('\n'),
   });
+}
+
+/** An invitation of theirs is still unopened and will soon run out: asked
+ *  once, so they can nudge who it is for (lib/nudge.ts). Never carries the
+ *  invitation's code. */
+export function nudgeMail(opts: {
+  /** Who each was addressed to; null where nobody was named. */
+  invitedNames: (string | null)[];
+  /** Hours left on the one that runs out first. */
+  hoursLeft: number;
+  nodeUrl: string;
+}): { subject: string; text: string } & MailLook {
+  const n = opts.invitedNames.length;
+  const names = opts.invitedNames.map((x) => x?.trim().toUpperCase()).filter(Boolean) as string[];
+  const h = Math.max(1, opts.hoursLeft);
+  const left = `${h} ${h === 1 ? 'HOUR' : 'HOURS'}`;
+  // Named only when every one of them is, or the headline leaves one out.
+  const who = names.length === n ? names.join(' AND ') : '';
+  const headline = who
+    ? `${who} ${n === 1 ? "HASN'T" : "HAVEN'T"} OPENED IT.`
+    : n === 1
+      ? 'YOUR INVITE IS STILL UNOPENED.'
+      : `${n} OF YOUR INVITES ARE UNOPENED.`;
+  return {
+    subject: `HYPERLINK — ${left} LEFT ON YOUR ${n === 1 ? 'INVITE' : 'INVITES'}`,
+    buttons: { [opts.nodeUrl]: 'SEND IT AGAIN' },
+    text: [
+      headline,
+      '',
+      n === 1 ? `IT EXPIRES IN ABOUT ${left}.` : `THE FIRST EXPIRES IN ABOUT ${left}.`,
+      'SEND IT AGAIN, OR TEXT THEM.',
+      '',
+      opts.nodeUrl,
+    ].join('\n'),
+  };
+}
+
+export function sendNudge(to: string, opts: Parameters<typeof nudgeMail>[0]): Promise<boolean> {
+  return send({ to, ...nudgeMail(opts) });
+}
+
+export function addressMail(opts: { address: string; nodeUrl: string; eventDate: string; eventTime: string }): {
+  subject: string;
+  text: string;
+} & MailLook {
+  const address = opts.address.trim().replace(/\s*\n\s*/g, ', ');
+  const maps = `https://maps.google.com/?q=${encodeURIComponent(address)}`;
+  return {
+    subject: 'HYPERLINK — THE ADDRESS',
+    big: address,
+    buttons: { [opts.nodeUrl]: 'OPEN MY TICKET', [maps]: 'OPEN IN MAPS' },
+    text: [
+      'THE ADDRESS IS OUT.',
+      '',
+      address,
+      [opts.eventDate, opts.eventTime].filter(Boolean).join(' · '),
+      '',
+      opts.nodeUrl,
+      maps,
+    ].join('\n'),
+  };
+}
+
+export function sendAddress(to: string, opts: Parameters<typeof addressMail>[0]): Promise<boolean> {
+  return send({ to, ...addressMail(opts), offerWallet: true });
 }

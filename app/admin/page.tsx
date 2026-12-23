@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
 import VenuePanel from '@/components/VenuePanel';
+import AddressMailPanel from '@/components/AddressMailPanel';
 import { dollars, shownPrice, type Tier } from '@/lib/tierMath';
 import type { WalletSummary } from '@/lib/walletUpdates';
 import {
@@ -1957,6 +1958,8 @@ export default function Admin() {
             )}
           </div>
         )}
+
+        <AddressMailPanel />
 
         {/* ── TICKET TIERS ───────────────────────────────────────── */}
         {state && (
