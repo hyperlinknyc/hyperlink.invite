@@ -2719,9 +2719,9 @@ export default function Home() {
             mailBack={!!cfgNow().guestMail}
             tiered={!!cfgNow().ticketTiers}
             onPaid={onTicketPaid}
-            // The lines only, in place: a new card would remount this form.
+            // The lines only, in place: a new card (clear) would remount this form.
             onGuestList={() => {
-              clear();
+              truncate(0);
               print(trimBlank(guestTicketLines()));
               baseRef.current = count();
             }}
