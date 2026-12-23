@@ -224,6 +224,7 @@ export default function Home() {
   const [keyboardUp, setKeyboardUp] = useState(false);
   const answerRef = useRef<() => void>(() => {});
   const inputRef = useRef<HTMLInputElement>(null);
+  const contactRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef('');
   const sessionRef = useRef<Session | null>(null);
   // Set once the ticket is settled, so a returning guest is not asked twice.
@@ -2549,6 +2550,20 @@ export default function Home() {
     phase === 'claimname' ||
     numeric;
   const inputType = numeric ? 'tel' : 'text';
+  const contact: 'name' | 'email' | null = !awaiting
+    ? null
+    : phase === 'name' || phase === 'claimname'
+      ? 'name'
+      : phase === 'email' || phase === 'recover'
+        ? 'email'
+        : null;
+  /** Send what is in the visible field. Still inside the tap, so the hidden
+   *  field can take the keyboard over for whatever is asked next. */
+  const submitContact = () => {
+    if (!input.trim()) return;
+    inputRef.current?.focus({ preventScroll: true });
+    submit(input);
+  };
 
   // Raise the keyboard whenever the terminal is waiting for input, after a
   // short pause so the prompt text can be read first. The input already holds
@@ -2556,9 +2571,17 @@ export default function Home() {
   // what brings the keyboard up. The focus() covers a lost focus.
   useEffect(() => {
     if (!awaiting) return;
-    const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), KEYBOARD_DELAY_MS);
+    // A name or an email is typed into a real, visible field, so the phone
+    // offers to fill it. It does that only when the guest's own tap focuses a
+    // field, so on a phone the hidden one lets go and waits for that tap.
+    if (contact && window.matchMedia('(pointer: coarse)').matches) {
+      inputRef.current?.blur();
+      return;
+    }
+    const field = contact ? contactRef : inputRef;
+    const t = setTimeout(() => field.current?.focus({ preventScroll: true }), KEYBOARD_DELAY_MS);
     return () => clearTimeout(t);
-  }, [awaiting, phase]);
+  }, [awaiting, phase, contact]);
 
   /**
    * Put the keyboard away before a step the guest answers by tapping.
@@ -2596,7 +2619,7 @@ export default function Home() {
 
   // Not on the accept/decline step: its own line already says tap or type.
   const typing = phase !== 'decision' && phase !== 'confirmDecline';
-  const hint = awaiting && typing && hintReady && !keyboardUp ? 'TAP ANYWHERE TO TYPE' : null;
+  const hint = awaiting && typing && !contact && hintReady && !keyboardUp ? 'TAP ANYWHERE TO TYPE' : null;
 
   return (
     <>
@@ -2635,7 +2658,38 @@ export default function Home() {
       lit={litHex}
       onAct={onAct}
       freeze={phase === 'ticket'}
-      onSubmit={awaiting ? () => submit(input) : undefined}
+      onSubmit={awaiting ? (contact ? submitContact : () => submit(input)) : undefined}
+      field={
+        contact ? (
+          <form
+            className="contact-form"
+            action="#"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitContact();
+            }}
+          >
+            <input
+              ref={contactRef}
+              key={contact}
+              className="contact-field"
+              name={contact}
+              id={contact}
+              type={contact === 'email' ? 'email' : 'text'}
+              autoComplete={contact}
+              autoCapitalize={contact === 'name' ? 'words' : 'none'}
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              aria-label={contact === 'name' ? 'full name' : 'email'}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              // Not the screen's tap, which would take the caret back.
+              onClick={(e) => e.stopPropagation()}
+            />
+          </form>
+        ) : undefined
+      }
       cardId={cardId}
       more={more}
       onContinue={() => advanceBy('left')}
@@ -2693,13 +2747,7 @@ export default function Home() {
                 ? 'none'
                 : 'characters'
           }
-          autoComplete={
-            phase === 'name' || phase === 'claimname'
-              ? 'name'
-              : phase === 'email' || phase === 'recover'
-                ? 'email'
-                : 'off'
-          }
+          autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="go"
