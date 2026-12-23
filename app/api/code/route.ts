@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     // than only to the address. So is the screen of someone opening /back,
     // paid or not: an invitation came back to them to send again. The code
     // is the credential either way, as it is for /api/invites.
-    const resume = unpaid || body.back === true ? await nodeResume(code) : null;
+    const resume = unpaid || body.back === true || body.nudge === true ? await nodeResume(code) : null;
     return NextResponse.json({
       result: 'yours',
       address,

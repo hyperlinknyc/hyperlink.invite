@@ -229,6 +229,8 @@ export default function Home() {
   const paidRef = useRef(false);
   // Opened at /back: the link a guest who declined sends their inviter.
   const onBackRef = useRef(false);
+  // Opened from the mail about an unopened invitation (/n/<token>?nudge).
+  const nudgeRef = useRef(false);
   // On /back, the one slot that came back. Everything that picks the next
   // invitation is held to it, so the inviter resends that one alone; any
   // other invitation still unsent waits for an ordinary visit.
@@ -665,6 +667,7 @@ export default function Home() {
 
       // Share links arrive as /?c=CODE.
       const c = new URLSearchParams(window.location.search).get('c');
+      nudgeRef.current = new URLSearchParams(window.location.search).has('nudge');
       const t = new URLSearchParams(window.location.search).get('t');
       backTokenRef.current = onBack && t && /^[a-f0-9]{32}$/.test(t) ? t : null;
       const linkCode = c ? c.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
@@ -776,6 +779,14 @@ export default function Home() {
         if (back !== null) {
           if (!(await showCard(welcomeBackLines(saved.name ?? ''), { advance: 'tap' }))) return;
           backSlotRef.current = back;
+          await askEmailOrResume(saved);
+          return;
+        }
+
+        // Asked to nudge: whatever is still unopened is put back in front of
+        // them to send, though it went out once already.
+        if (nudgeRef.current && saved.invites.some((i) => i.status === 'unused')) {
+          saved.invites = saved.invites.map((i) => (i.status === 'unused' ? { ...i, shared: false } : i));
           await askEmailOrResume(saved);
           return;
         }
@@ -907,7 +918,7 @@ export default function Home() {
     // flow picks up as a restore would: their board, any invitation still
     // to send, the ticket, then the closing cards with their chain's colour
     // and the Instagram link.
-    if ((res.unpaid || onBackRef.current) && res.resume && code) {
+    if ((res.unpaid || onBackRef.current || nudgeRef.current) && res.resume && code) {
       const r = res.resume;
       demoRef.current = !!res.demo;
       setDemoWorld(!!res.demo);
@@ -935,7 +946,8 @@ export default function Home() {
         // is asked for even once they have paid. Welcomed by name, then
         // that one invitation. Nothing came back: on as before.
         const back = onBackRef.current ? returnedSlot(sess.invites, sess.full ?? false) : null;
-        if (back !== null || res.unpaid) {
+        const nudged = nudgeRef.current && sess.invites.some((i) => i.status === 'unused');
+        if (back !== null || res.unpaid || nudged) {
           sessionRef.current = sess;
           restoredRef.current = true;
           codeRef.current = code;
@@ -975,6 +987,7 @@ export default function Home() {
       // A seat holder's own code on /back also brings their board, so the
       // invitation that came back can be resent from any device.
       ...(onBackRef.current ? { back: true } : {}),
+      ...(nudgeRef.current ? { nudge: true } : {}),
     });
     if (res?.result === 'needname') {
       codeRef.current = normalize(value);
@@ -2386,6 +2399,7 @@ export default function Home() {
         settled?.();
         setChainBar((c) => c && { ...c, lit: chain });
         setLitHex(chain.hex);
+        void api('/api/revealed', { code });
       };
     }
     // The button only appears once the label has typed, and the label
@@ -2473,6 +2487,7 @@ export default function Home() {
       ticket ? { advance: 'tap', label: 'SHOW MY TICKET' } : {}
     );
     if (ok && ticket) {
+      void api('/api/revealed', { code });
       await showCard(ticketCardLines(ticket.view, { name: ticket.name, chain: ticket.chain }, 'alone'));
     }
     setPhase('end');

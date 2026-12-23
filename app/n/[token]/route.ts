@@ -24,10 +24,13 @@ export async function GET(
   const code = await codeByToken(token);
   // ?back is the mail sent when an invitation came back: it opens on /back,
   // which takes them straight to resending that one.
-  const back = new URL(req.url).searchParams.has('back');
+  const params = new URL(req.url).searchParams;
+  const back = params.has('back');
+  // ?nudge is the mail about an unopened invitation: send it again.
+  const nudge = !back && params.has('nudge') ? '&nudge' : '';
   // An unknown token is told nothing. Landing on the code prompt is what a
   // stranger should see; confirming that a token is wrong would make this an
   // oracle for guessing them.
   if (!code) redirect(back ? '/back' : '/');
-  redirect(`${back ? '/back' : '/'}?c=${encodeURIComponent(code)}`);
+  redirect(`${back ? '/back' : '/'}?c=${encodeURIComponent(code)}${nudge}`);
 }

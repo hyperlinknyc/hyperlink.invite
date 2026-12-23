@@ -15,6 +15,7 @@
 
 import { gmailConfigured, sendGmail } from './mailer';
 import { mailHtml, type MailLook } from './mailHtml';
+import { personalFor } from './mailPersonal';
 
 const TIMEOUT_MS = 4000;
 
@@ -24,7 +25,10 @@ export function guestMailConfigured(): boolean {
   );
 }
 
-type Mail = { to: string; subject: string; text: string } & MailLook;
+type Mail = { to: string; subject: string; text: string; offerWallet?: boolean } & MailLook;
+
+/** No mail can stop being forwarded, so each one asks. */
+export const NO_FORWARD = "DON'T FORWARD THIS. THE LINK IS YOURS ALONE.";
 
 /**
  * Never throws. A guest has already taken their seat by the time anything here
@@ -34,9 +38,16 @@ type Mail = { to: string; subject: string; text: string } & MailLook;
  */
 async function send(mail: Mail): Promise<boolean> {
   if (!guestMailConfigured()) return false;
-  const html = mailHtml(mail.text, mail);
+  const me = await personalFor(mail.text);
+  const offered = mail.offerWallet ? me.wallet : [];
+  const text = [mail.text, ...(offered.length ? ['', ...offered.map(([url]) => url)] : []), '', NO_FORWARD].join('\n');
+  const html = mailHtml(text, {
+    big: mail.big,
+    chain: me.chain,
+    buttons: { ...mail.buttons, ...Object.fromEntries(offered) },
+  });
   if (gmailConfigured()) {
-    return sendGmail({ to: mail.to, subject: mail.subject, text: mail.text, html });
+    return sendGmail({ to: mail.to, subject: mail.subject, text, html });
   }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
@@ -51,7 +62,7 @@ async function send(mail: Mail): Promise<boolean> {
         from: process.env.GUEST_MAIL_FROM,
         to: [mail.to],
         subject: mail.subject,
-        text: mail.text,
+        text,
         html,
       }),
       signal: ctl.signal,
@@ -119,7 +130,7 @@ export function sendAcceptance(
   to: string,
   opts: Parameters<typeof acceptanceMail>[0]
 ): Promise<boolean> {
-  return send({ to, ...acceptanceMail(opts) });
+  return send({ to, ...acceptanceMail(opts), offerWallet: true });
 }
 
 /**
@@ -263,12 +274,12 @@ export function nudgeMail(opts: {
       : `${n} OF YOUR INVITES ARE UNOPENED.`;
   return {
     subject: `HYPERLINK — ${left} LEFT ON YOUR ${n === 1 ? 'INVITE' : 'INVITES'}`,
-    buttons: { [opts.nodeUrl]: 'OPEN MY NODE' },
+    buttons: { [opts.nodeUrl]: 'SEND IT AGAIN' },
     text: [
       headline,
       '',
       n === 1 ? `IT EXPIRES IN ABOUT ${left}.` : `THE FIRST EXPIRES IN ABOUT ${left}.`,
-      'SEND IT, OR GIVE THEM A NUDGE.',
+      'SEND IT AGAIN, OR TEXT THEM.',
       '',
       opts.nodeUrl,
     ].join('\n'),
@@ -302,5 +313,5 @@ export function addressMail(opts: { address: string; nodeUrl: string; eventDate:
 }
 
 export function sendAddress(to: string, opts: Parameters<typeof addressMail>[0]): Promise<boolean> {
-  return send({ to, ...addressMail(opts) });
+  return send({ to, ...addressMail(opts), offerWallet: true });
 }

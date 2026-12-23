@@ -11,14 +11,18 @@ import { sendNudges } from '../lib/nudge';
 import { sendAddressMails } from '../lib/addressMail';
 import { acceptanceMail } from '../lib/guestmail';
 import { mailHtml } from '../lib/mailHtml';
+import { sendNudge, NO_FORWARD } from '../lib/guestmail';
+import { chainColor } from '../lib/config';
+import { POST as revealed } from '../app/api/revealed/route';
 import { reset, guest } from './helpers';
 
-let sent: { to: string; subject: string; text: string }[] = [];
+let sent: { to: string; subject: string; text: string; html?: string }[] = [];
 let refuse = false;
 
 beforeEach(() => {
   sent = [];
   refuse = false;
+  process.env.SESSION_SECRET ??= 'test-secret';
   process.env.GMAIL_USER = 'party@x.test';
   process.env.GMAIL_APP_PASSWORD = 'abcd efgh';
   setMailTransport({
@@ -73,6 +77,7 @@ test('the address goes once to confirmed guests without Apple Wallet', async () 
   assert.deepEqual(await sendAddressMails('https://x.test'), { ok: true, sent: 1, failed: 0, waiting: 0 });
   assert.equal(sent[0].to, 'mia@x.test');
   assert.match(sent[0].text, /1 TEST ST/);
+  assert.ok(sent[0].text.endsWith(NO_FORWARD));
   assert.deepEqual(await sendAddressMails('https://x.test'), { ok: true, sent: 0, failed: 0, waiting: 0 });
 });
 
@@ -96,4 +101,19 @@ test('the acceptance mail asks them to follow, and is branded from its own link'
   assert.match(html, /src="https:\/\/x\.test\/api\/pass\/mark\?tone=plain&amp;size=192"/);
   assert.match(html, /href="https:\/\/x\.test\/n\/tok"/);
   assert.doesNotMatch(mailHtml('<b>'), /<b>/);
+});
+
+test('the chain colour is in no mail until they have seen it', async () => {
+  await reset(40);
+  const { code } = await guest('MIA LANE');
+  await setGuestEmail(code, 'mia@x.test');
+  const [row] = await q(`SELECT url_token, chain_color FROM codes WHERE code = $1`, [code]);
+  const hex = chainColor(String(row.chain_color))!.hex;
+  const mail = () => sendNudge('mia@x.test', { invitedNames: [null], hoursLeft: 5, nodeUrl: `https://x.test/n/${row.url_token}?nudge` });
+
+  await mail();
+  assert.doesNotMatch(sent[0].html!, new RegExp(`${row.chain_color}|color:${hex}`));
+  await revealed(new Request('https://x.test/api/revealed', { method: 'POST', body: JSON.stringify({ code }) }));
+  await mail();
+  assert.match(sent[1].html!, new RegExp(`mark\\?color=${row.chain_color}`));
 });

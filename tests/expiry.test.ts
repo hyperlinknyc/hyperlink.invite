@@ -197,7 +197,7 @@ test('the inviter is mailed their own link to /back, and the organiser told once
   assert.equal(m.length, 1, 'one mail for both invitations');
   assert.deepEqual(m[0].to, ['mia@x.test']);
   assert.equal(m[0].subject, 'HYPERLINK — YOUR INVITES CAME BACK');
-  assert.equal(m[0].text.split('\n').pop(), `https://x.test/n/${url_token}?back`);
+  assert.equal(m[0].text.split('\n').at(-3), `https://x.test/n/${url_token}?back`);
   // Never the inviter's code, which whoever reads over a shoulder could use.
   assert.doesNotMatch(m[0].text, new RegExp(code));
 
@@ -232,7 +232,7 @@ test('a visit to the site runs the sweep and mails the inviter', async () => {
     await new Promise((r) => setTimeout(r, 10));
   }
   assert.equal(mails().length, 1);
-  assert.match(mails()[0].text.split('\n').pop()!, /^https:\/\/x\.test\/n\/.+\?back$/);
+  assert.match(mails()[0].text.split('\n').at(-3)!, /^https:\/\/x\.test\/n\/.+\?back$/);
 });
 
 test('nothing is mailed once the room has sealed', async () => {

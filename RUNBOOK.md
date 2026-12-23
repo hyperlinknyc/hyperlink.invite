@@ -185,7 +185,12 @@ account sends per day, and every mail below counts.
 - Guests get: the acceptance mail, invite came back, invite expired, the
   unpaid reminder, and **invite running out**: once per invitation, when it is
   unopened with 24 hours or less left. It is checked on every visit and by a
-  daily cron (`vercel.json`), and never says whether they have sent it.
+  daily cron (`vercel.json`). Its button puts the unopened invitation back on
+  screen to send again, on any device.
+- Once a guest has seen their chain colour on the site, their mail takes it,
+  and the acceptance (when re-sent) and address mails offer Add to Wallet.
+- Every guest mail ends by asking them not to forward it. Email cannot
+  actually be locked against forwarding.
 - `/admin` → ADDRESS EMAIL → `[SEND ADDRESS EMAILS]`, once the address is out,
   mails each confirmed guest (paid, when tickets are sold) who has no pass in
   Apple Wallet. It remembers who got it, so press again for anyone missed.

@@ -405,6 +405,9 @@ const SCHEMA: Stmt[] = [
   // (lib/addressMail.ts), so neither goes out twice.
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`,
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS address_mailed TEXT`,
+  // When this guest saw their chain colour on the site. Their mail carries
+  // it only after that (lib/mailPersonal.ts).
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS revealed_at TIMESTAMPTZ`,
   `CREATE INDEX IF NOT EXISTS codes_expiry_sweep
      ON codes (status, ticket_status, code_expires_at, node_expires_at)`,
 

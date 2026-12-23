@@ -37,7 +37,8 @@ export async function sendNudges(origin: string): Promise<number> {
       sendNudge(String(mine[0].email), {
         invitedNames: mine.map((r) => (r.invited_name as string) ?? null),
         hoursLeft: Math.round(Math.min(...mine.map((r) => Number(r.left_s))) / 3600),
-        nodeUrl: `${origin}/n/${token}`,
+        // ?nudge opens on the unopened invitations, ready to send again.
+        nodeUrl: `${origin}/n/${token}?nudge`,
       })
     )
   );
