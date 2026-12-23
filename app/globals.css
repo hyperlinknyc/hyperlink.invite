@@ -2594,3 +2594,12 @@ a.ticket-btn:active {
 .admin .admin-sec.danger > summary {
   color: var(--amber);
 }
+/* On a computer, a centred column: padding rather than a max-width, so the
+   wheel still scrolls from anywhere on the page. */
+@media (min-width: 900px) {
+  .log.admin {
+    padding-left: calc((100% - 820px) / 2);
+    padding-right: calc((100% - 820px) / 2);
+    padding-top: 28px;
+  }
+}
