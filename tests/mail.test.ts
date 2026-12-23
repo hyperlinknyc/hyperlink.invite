@@ -49,7 +49,7 @@ test('an inviter is nudged once, only when an invite is nearly out', async () =>
   await age(invites[0].code, CODE_TTL_HOURS - 5);
   assert.equal(await sendNudges('https://x.test'), 1);
   assert.equal(sent[0].to, 'mia@x.test');
-  assert.match(sent[0].text, /NUDGE JESS\.\nIT EXPIRES IN ABOUT 5 HOURS\./);
+  assert.match(sent[0].text, /^JESS HASN'T OPENED IT\.\n\nIT EXPIRES IN ABOUT 5 HOURS\./);
   assert.doesNotMatch(sent[0].text, new RegExp(`${invites[0].code}|${code}`));
   assert.equal(await sendNudges('https://x.test'), 0);
 });
@@ -87,9 +87,12 @@ test('the acceptance mail asks them to follow, and is branded from its own link'
     igHandle: '@hyperlink_nyc',
     igUrl: 'https://instagram.com/hyperlink_nyc',
   });
-  assert.match(m.text, /FOLLOW @HYPERLINK_NYC ON INSTAGRAM,\nIF YOU DON'T ALREADY:/);
+  assert.match(m.text, /NOT FOLLOWING YET\?\nhttps:\/\/instagram/);
   assert.doesNotMatch(m.text, /ONLY OPENS ONCE/);
-  const html = mailHtml(m.text);
+  const html = mailHtml(m.text, m);
+  assert.match(html, />OPEN MY NODE<\/a>/);
+  assert.match(html, />FOLLOW @HYPERLINK_NYC<\/a>/);
+  assert.doesNotMatch(html, /#3ee63e/);
   assert.match(html, /src="https:\/\/x\.test\/api\/pass\/mark\?tone=plain&amp;size=192"/);
   assert.match(html, /href="https:\/\/x\.test\/n\/tok"/);
   assert.doesNotMatch(mailHtml('<b>'), /<b>/);

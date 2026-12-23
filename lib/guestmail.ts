@@ -14,7 +14,7 @@
 // original invitation text still carries the code.
 
 import { gmailConfigured, sendGmail } from './mailer';
-import { mailHtml } from './mailHtml';
+import { mailHtml, type MailLook } from './mailHtml';
 
 const TIMEOUT_MS = 4000;
 
@@ -24,7 +24,7 @@ export function guestMailConfigured(): boolean {
   );
 }
 
-type Mail = { to: string; subject: string; text: string };
+type Mail = { to: string; subject: string; text: string } & MailLook;
 
 /**
  * Never throws. A guest has already taken their seat by the time anything here
@@ -34,8 +34,10 @@ type Mail = { to: string; subject: string; text: string };
  */
 async function send(mail: Mail): Promise<boolean> {
   if (!guestMailConfigured()) return false;
-  const html = mailHtml(mail.text);
-  if (gmailConfigured()) return sendGmail({ ...mail, html });
+  const html = mailHtml(mail.text, mail);
+  if (gmailConfigured()) {
+    return sendGmail({ to: mail.to, subject: mail.subject, text: mail.text, html });
+  }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
@@ -77,7 +79,7 @@ export function acceptanceMail(opts: {
   /** The party's account, from /admin: they are asked to follow it. */
   igHandle?: string;
   igUrl?: string;
-}): { subject: string; text: string } {
+}): { subject: string; text: string } & MailLook {
   const node = opts.position === null ? '' : `NODE #${String(opts.position).padStart(3, '0')}`;
   const lines = [
     'YOU ARE IN.',
@@ -86,10 +88,8 @@ export function acceptanceMail(opts: {
     [opts.eventDate, opts.eventTime].filter(Boolean).join(' · '),
     opts.hood,
     '',
-    'THIS LINK IS HOW YOU GET BACK IN:',
+    'KEEP THIS. IT IS HOW YOU GET BACK IN:',
     opts.nodeUrl,
-    '',
-    'KEEP IT.',
     '',
     'THE ADDRESS DROPS 48 HOURS BEFORE,',
     // At this link, for everyone. The account is public, so the address is
@@ -100,13 +100,17 @@ export function acceptanceMail(opts: {
   ];
   // Nobody can tell from here who already follows, so it says "if".
   if (!opts.noInstagram && opts.igHandle && opts.igUrl) {
-    lines.push('', `FOLLOW ${opts.igHandle.toUpperCase()} ON INSTAGRAM,`, "IF YOU DON'T ALREADY:", opts.igUrl);
+    lines.push('', 'NOT FOLLOWING YET?', opts.igUrl);
   }
   if (opts.ticketUnpaid) {
     lines.push('', 'YOUR SPOT IS NOT HELD UNTIL THE', 'TICKET IS PAID FOR.');
   }
   return {
-    subject: node ? `HYPERLINK — ${node}` : 'HYPERLINK',
+    subject: node ? `YOU ARE IN — ${node}` : 'YOU ARE IN',
+    buttons: {
+      [opts.nodeUrl]: 'OPEN MY NODE',
+      ...(opts.igUrl ? { [opts.igUrl]: `FOLLOW ${(opts.igHandle ?? '').toUpperCase()}` } : {}),
+    },
     text: lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n'),
   };
 }
@@ -128,10 +132,11 @@ export function sendAcceptance(
 export function inviteBackMail(opts: {
   invitedName: string | null;
   nodeUrl: string;
-}): { subject: string; text: string } {
+}): { subject: string; text: string } & MailLook {
   const who = opts.invitedName?.trim().toUpperCase();
   return {
     subject: 'HYPERLINK — YOUR INVITE CAME BACK',
+    buttons: { [opts.nodeUrl]: 'NAME SOMEONE NEW' },
     text: [
       'YOUR INVITE CAME BACK.',
       '',
@@ -165,7 +170,7 @@ export function inviteExpiredMail(opts: {
   /** Who each was addressed to; null where nobody was named. */
   invitedNames: (string | null)[];
   nodeUrl: string;
-}): { subject: string; text: string } {
+}): { subject: string; text: string } & MailLook {
   const n = Math.max(1, opts.invitedNames.length);
   const named = opts.invitedNames
     .map((w) => w?.trim().toUpperCase() || null)
@@ -189,6 +194,7 @@ export function inviteExpiredMail(opts: {
           ];
   return {
     subject: n === 1 ? 'HYPERLINK — YOUR INVITE CAME BACK' : 'HYPERLINK — YOUR INVITES CAME BACK',
+    buttons: { [opts.nodeUrl]: 'NAME SOMEONE NEW' },
     text: [
       n === 1 ? 'YOUR INVITE CAME BACK.' : 'YOUR INVITES CAME BACK.',
       '',
@@ -220,6 +226,7 @@ export function sendTicketReminder(
   return send({
     to,
     subject: `HYPERLINK — ${node} IS UNPAID`,
+    buttons: { [opts.nodeUrl]: 'PAY FOR MY TICKET' },
     text: [
       `${node} IS STILL UNPAID.`,
       '',
@@ -242,21 +249,27 @@ export function nudgeMail(opts: {
   /** Hours left on the one that runs out first. */
   hoursLeft: number;
   nodeUrl: string;
-}): { subject: string; text: string } {
+}): { subject: string; text: string } & MailLook {
   const n = opts.invitedNames.length;
   const names = opts.invitedNames.map((x) => x?.trim().toUpperCase()).filter(Boolean) as string[];
   const h = Math.max(1, opts.hoursLeft);
   const left = `${h} ${h === 1 ? 'HOUR' : 'HOURS'}`;
+  // Named only when every one of them is, or the headline leaves one out.
+  const who = names.length === n ? names.join(' AND ') : '';
+  const headline = who
+    ? `${who} ${n === 1 ? "HASN'T" : "HAVEN'T"} OPENED IT.`
+    : n === 1
+      ? 'YOUR INVITE IS STILL UNOPENED.'
+      : `${n} OF YOUR INVITES ARE UNOPENED.`;
   return {
-    subject: n === 1 ? 'HYPERLINK — YOUR INVITE IS RUNNING OUT' : 'HYPERLINK — YOUR INVITES ARE RUNNING OUT',
+    subject: `HYPERLINK — ${left} LEFT ON YOUR ${n === 1 ? 'INVITE' : 'INVITES'}`,
+    buttons: { [opts.nodeUrl]: 'OPEN MY NODE' },
     text: [
-      n === 1 ? 'YOUR INVITE IS STILL UNOPENED.' : `${n} OF YOUR INVITES ARE STILL UNOPENED.`,
+      headline,
       '',
-      names.length ? `NUDGE ${names.join(' AND ')}.` : n === 1 ? 'NUDGE WHOEVER IT IS FOR.' : 'NUDGE WHOEVER THEY ARE FOR.',
       n === 1 ? `IT EXPIRES IN ABOUT ${left}.` : `THE FIRST EXPIRES IN ABOUT ${left}.`,
-      'NOT SENT YET? SEND IT NOW.',
+      'SEND IT, OR GIVE THEM A NUDGE.',
       '',
-      'THIS LINK OPENS YOUR NODE. NO CODE NEEDED:',
       opts.nodeUrl,
     ].join('\n'),
   };
@@ -269,18 +282,21 @@ export function sendNudge(to: string, opts: Parameters<typeof nudgeMail>[0]): Pr
 export function addressMail(opts: { address: string; nodeUrl: string; eventDate: string; eventTime: string }): {
   subject: string;
   text: string;
-} {
+} & MailLook {
+  const address = opts.address.trim().replace(/\s*\n\s*/g, ', ');
+  const maps = `https://maps.google.com/?q=${encodeURIComponent(address)}`;
   return {
     subject: 'HYPERLINK — THE ADDRESS',
+    big: address,
+    buttons: { [opts.nodeUrl]: 'OPEN MY TICKET', [maps]: 'OPEN IN MAPS' },
     text: [
-      'THE ADDRESS HAS BEEN RELEASED.',
+      'THE ADDRESS IS OUT.',
       '',
-      opts.address.trim(),
-      '',
+      address,
       [opts.eventDate, opts.eventTime].filter(Boolean).join(' · '),
       '',
-      'YOUR TICKET:',
       opts.nodeUrl,
+      maps,
     ].join('\n'),
   };
 }
