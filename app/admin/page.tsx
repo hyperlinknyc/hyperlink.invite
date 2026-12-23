@@ -2024,20 +2024,31 @@ export default function Admin() {
 
         <AddressMailPanel />
 
-        {/* ── APPLE WALLET ───────────────────────────────────────── */}
+        {/* ── WALLET PASSES ──────────────────────────────────────── */}
         {/* Passes follow the settings on their own: edit DATE, TIME or WHERE
             above, or colour a chain, and their phones update with an alert.
             The address alert goes out at ADDR DROP, from the first visit
             after it. These buttons are for testing, and for when that
             doesn't happen. */}
         {state?.wallet && (
-          <AdminSection title={'APPLE WALLET'}>
+          <AdminSection title={'WALLET PASSES'}>
+            {/* Google passes update the same way (lib/googleLive.ts). */}
+            {state.wallet.google.on && (
+              <div className="line">
+                {`GOOGLE: ${state.wallet.google.passes} SAVE LINK${state.wallet.google.passes === 1 ? '' : 'S'} OPENED`}
+                <span className="dim">
+                  {state.wallet.apple
+                    ? '  · same updates and address alert. the buttons here cover both'
+                    : '  · they follow the event settings'}
+                </span>
+              </div>
+            )}
             {!state.wallet.apple ? (
-              <div className="line dim">NOT SET UP. SEE RUNBOOK → WALLET PASSES.</div>
+              <div className="line dim">APPLE: NOT SET UP. SEE RUNBOOK → WALLET PASSES.</div>
             ) : (
               <>
                 <div className="line">
-                  {`${state.wallet.livePasses} PASS${state.wallet.livePasses === 1 ? '' : 'ES'} IN WALLET`}
+                  {`APPLE: ${state.wallet.livePasses} PASS${state.wallet.livePasses === 1 ? '' : 'ES'} IN WALLET`}
                   <span className="dim">
                     {`  · ${state.wallet.demoPasses} DEMO · ON ${state.wallet.phones} PHONE${state.wallet.phones === 1 ? '' : 'S'}`}
                   </span>
@@ -2091,16 +2102,6 @@ export default function Admin() {
                 {walletMsg && <div className={`line ${walletMsg.bad ? 'warn' : 'ok'}`}>{walletMsg.text}</div>}
               </>
             )}
-          </AdminSection>
-        )}
-
-        {/* Google passes update the same way (lib/googleLive.ts). */}
-        {state?.wallet?.google.on && (
-          <AdminSection title={'GOOGLE WALLET'}>
-            <div className="line">{`${state.wallet.google.passes} SAVE LINK${state.wallet.google.passes === 1 ? '' : 'S'} OPENED`}</div>
-            <div className="line dim">
-              THEY FOLLOW THE SETTINGS, AND GET THE ADDRESS ALERT WITH APPLE&apos;S. THE BUTTONS BELOW COVER BOTH.
-            </div>
           </AdminSection>
         )}
 

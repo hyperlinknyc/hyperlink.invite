@@ -172,7 +172,7 @@ and that the story says when. Day-of:
    file"). The email is the one you know arrives.
 4. Nothing to do for Apple Wallet: passes say the address is out on their
    own at ADDR DROP, address included (see "Wallet passes"). Check `/admin` →
-   APPLE WALLET shows it sent.
+   WALLET PASSES shows it sent.
 
 ## Email
 
