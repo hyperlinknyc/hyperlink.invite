@@ -131,9 +131,15 @@ may not know about. Set either of these and the server pushes you a note
 | Var | Meaning |
 |---|---|
 | `NTFY_TOPIC` | Push to your phone via ntfy.sh. No account. The topic name is the only secret, so make it long and random. |
-| `RESEND_API_KEY` + `NOTIFY_EMAIL` | Email instead, for a paper trail. |
+| `NOTIFY_EMAIL` | Email instead, for a paper trail (needs Gmail or Resend below). |
 
 With neither set, nothing is sent and `/admin` → FREE SLOTS is the worklist.
+
+### Optional: emailing guests
+
+Set `GMAIL_USER` and `GMAIL_APP_PASSWORD` (a Google app password), or
+`RESEND_API_KEY` and `GUEST_MAIL_FROM`. Gmail wins when both are set. See
+RUNBOOK → Email.
 
 ## Seeding codes
 

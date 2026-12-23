@@ -10,13 +10,16 @@
 //                                  No account, no key. The topic name is the
 //                                  only secret, so make it long and random —
 //                                  anyone who guesses it can read the pushes.
-//   RESEND_API_KEY + NOTIFY_EMAIL  email, for a paper trail instead.
+//   NOTIFY_EMAIL                   email, for a paper trail instead. Sent
+//                                  through Gmail or Resend (lib/mailer.ts).
 //
 // With neither set this is a no-op, which is the state the repo ships in.
 //
 // Nothing here is allowed to affect a guest. Every call is fire-and-forget
 // behind a short timeout, and failures are swallowed: a guest declining an
 // invitation must not see a slow page or an error because a push failed.
+
+import { gmailConfigured, sendGmail } from './mailer';
 
 const TIMEOUT_MS = 2500;
 
@@ -41,7 +44,7 @@ async function post(url: string, init: RequestInit): Promise<void> {
 export function notifyConfigured(): boolean {
   return Boolean(
     process.env.NTFY_TOPIC ||
-      (process.env.RESEND_API_KEY && process.env.NOTIFY_EMAIL)
+      (process.env.NOTIFY_EMAIL && (gmailConfigured() || process.env.RESEND_API_KEY))
   );
 }
 
@@ -69,7 +72,15 @@ export async function notifyOrganiser(note: OrganiserNote): Promise<void> {
 
   const key = process.env.RESEND_API_KEY;
   const to = process.env.NOTIFY_EMAIL;
-  if (key && to) {
+  if (to && gmailConfigured()) {
+    jobs.push(
+      sendGmail({
+        to,
+        subject: note.title,
+        text: note.url ? `${note.body}\n\n${note.url}` : note.body,
+      }).then(() => {})
+    );
+  } else if (key && to) {
     jobs.push(
       post('https://api.resend.com/emails', {
         method: 'POST',

@@ -7,6 +7,7 @@ import { ticketsOnFor } from '@/lib/tickets';
 import { guestMailConfigured, sendTicketReminder } from '@/lib/guestmail';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 /**
  * Nudge every seat that accepted and never paid.
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   if (!guestMailConfigured()) {
     return NextResponse.json({
       ok: false,
-      error: 'guest mail is not configured — set RESEND_API_KEY and GUEST_MAIL_FROM',
+      error: 'guest mail is not configured — set GMAIL_USER and GMAIL_APP_PASSWORD',
     });
   }
 

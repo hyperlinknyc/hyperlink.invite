@@ -174,6 +174,24 @@ and that the story says when. Day-of:
    own at ADDR DROP, address included (see "Wallet passes"). Check `/admin` →
    APPLE WALLET shows it sent.
 
+## Email
+
+Gmail: turn on 2-Step Verification for the account, make an app password at
+<https://myaccount.google.com/apppasswords>, add `GMAIL_USER` and
+`GMAIL_APP_PASSWORD` in Vercel (Production), and redeploy. All mail then goes
+out from that address and replies land there. Gmail limits how much a personal
+account sends per day, and every mail below counts.
+
+- Guests get: the acceptance mail, invite came back, invite expired, the
+  unpaid reminder, and **invite running out**: once per invitation, when it is
+  unopened with 24 hours or less left. It is checked on every visit and by a
+  daily cron (`vercel.json`), and never says whether they have sent it.
+- `/admin` → ADDRESS EMAIL → `[SEND ADDRESS EMAILS]`, once the address is out,
+  mails each confirmed guest (paid, when tickets are sold) who has no pass in
+  Apple Wallet. It remembers who got it, so press again for anyone missed.
+  Changing ADDRESS makes everyone due again. It replaces step 3 above for
+  those guests.
+
 ## Door list
 
 `[EXPORT CSV]` gives you every accepted guest with email, Instagram handle,

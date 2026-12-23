@@ -4,6 +4,7 @@ import { WORLD_LIVE } from '@/lib/defaults';
 import { getSettings } from '@/lib/settings';
 import { ticketsOnFor } from '@/lib/tickets';
 import { sendAcceptance } from '@/lib/guestmail';
+import { inBackground } from '@/lib/welcome';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
     .toLowerCase();
 
   if (email && email.length <= 254) {
-    void (async () => {
+    inBackground(async () => {
       const rows = await q(
         `SELECT position, url_token, ticket_status FROM codes
          WHERE world = $1 AND status = 'accepted' AND email = $2`,
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
             ticketsOnFor(settings) && r.ticket_status !== 'paid',
         });
       }
-    })().catch(() => {});
+    });
   }
 
   // Deliberately unconditional.

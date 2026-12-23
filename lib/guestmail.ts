@@ -5,17 +5,22 @@
 // work, and the moment the same file writes to guests both of those stop being
 // true. This file is the one that writes to guests.
 //
-// Needs RESEND_API_KEY and GUEST_MAIL_FROM. There is no fallback sender on
+// Needs GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and
+// GUEST_MAIL_FROM (lib/mailer.ts). There is no fallback Resend sender on
 // purpose — notify.ts can get away with resend.dev because it mails one person
 // who is expecting it, but mail to guests from an unverified domain lands in
 // spam, and this address is the only way back in for someone who has lost
 // their code. Unset, guest mail is simply off and the flow still works: the
 // original invitation text still carries the code.
 
+import { gmailConfigured, sendGmail } from './mailer';
+
 const TIMEOUT_MS = 4000;
 
 export function guestMailConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY && process.env.GUEST_MAIL_FROM);
+  return (
+    gmailConfigured() || Boolean(process.env.RESEND_API_KEY && process.env.GUEST_MAIL_FROM)
+  );
 }
 
 type Mail = { to: string; subject: string; text: string };
@@ -23,11 +28,12 @@ type Mail = { to: string; subject: string; text: string };
 /**
  * Never throws. A guest has already taken their seat by the time anything here
  * runs, and losing a confirmation mail must not read to them as losing the
- * seat. Failures are the organiser's problem to see in Resend, not the
- * guest's to meet as an error.
+ * seat. Failures are the organiser's problem to see in the logs or in
+ * Resend, not the guest's to meet as an error.
  */
 async function send(mail: Mail): Promise<boolean> {
   if (!guestMailConfigured()) return false;
+  if (gmailConfigured()) return sendGmail(mail);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
@@ -215,4 +221,60 @@ export function sendTicketReminder(
       opts.nodeUrl,
     ].join('\n'),
   });
+}
+
+/** An invitation of theirs is still unopened and will soon run out: asked
+ *  once, so they can nudge who it is for (lib/nudge.ts). Never carries the
+ *  invitation's code. */
+export function nudgeMail(opts: {
+  /** Who each was addressed to; null where nobody was named. */
+  invitedNames: (string | null)[];
+  /** Hours left on the one that runs out first. */
+  hoursLeft: number;
+  nodeUrl: string;
+}): { subject: string; text: string } {
+  const n = opts.invitedNames.length;
+  const names = opts.invitedNames.map((x) => x?.trim().toUpperCase()).filter(Boolean) as string[];
+  const h = Math.max(1, opts.hoursLeft);
+  const left = `${h} ${h === 1 ? 'HOUR' : 'HOURS'}`;
+  return {
+    subject: n === 1 ? 'HYPERLINK — YOUR INVITE IS RUNNING OUT' : 'HYPERLINK — YOUR INVITES ARE RUNNING OUT',
+    text: [
+      n === 1 ? 'YOUR INVITE IS STILL UNOPENED.' : `${n} OF YOUR INVITES ARE STILL UNOPENED.`,
+      '',
+      names.length ? `NUDGE ${names.join(' AND ')}.` : n === 1 ? 'NUDGE WHOEVER IT IS FOR.' : 'NUDGE WHOEVER THEY ARE FOR.',
+      n === 1 ? `IT EXPIRES IN ABOUT ${left}.` : `THE FIRST EXPIRES IN ABOUT ${left}.`,
+      'NOT SENT YET? SEND IT NOW.',
+      '',
+      'THIS LINK OPENS YOUR NODE. NO CODE NEEDED:',
+      opts.nodeUrl,
+    ].join('\n'),
+  };
+}
+
+export function sendNudge(to: string, opts: Parameters<typeof nudgeMail>[0]): Promise<boolean> {
+  return send({ to, ...nudgeMail(opts) });
+}
+
+export function addressMail(opts: { address: string; nodeUrl: string; eventDate: string; eventTime: string }): {
+  subject: string;
+  text: string;
+} {
+  return {
+    subject: 'HYPERLINK — THE ADDRESS',
+    text: [
+      'THE ADDRESS HAS BEEN RELEASED.',
+      '',
+      opts.address.trim(),
+      '',
+      [opts.eventDate, opts.eventTime].filter(Boolean).join(' · '),
+      '',
+      'YOUR TICKET:',
+      opts.nodeUrl,
+    ].join('\n'),
+  };
+}
+
+export function sendAddress(to: string, opts: Parameters<typeof addressMail>[0]): Promise<boolean> {
+  return send({ to, ...addressMail(opts) });
 }

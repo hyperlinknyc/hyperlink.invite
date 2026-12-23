@@ -10,6 +10,8 @@ import { ticketModeFor, ticketsOnFor } from '@/lib/tickets';
 import { WORLD_DEMO } from '@/lib/defaults';
 import { guestMailConfigured } from '@/lib/guestmail';
 import { tellExpired } from '@/lib/expiry';
+import { sendNudges } from '@/lib/nudge';
+import { inBackground } from '@/lib/welcome';
 import { releaseStaleHolds } from '@/lib/tiers';
 import { sweepAddressDrop } from '@/lib/walletUpdates';
 
@@ -34,6 +36,11 @@ export async function GET(req: Request) {
   // The address drop's Wallet alert goes out from the first request after
   // ADDR DROP, after the response (lib/walletUpdates.ts).
   sweepAddressDrop(settings);
+  // Inviters of soon-to-run-out invitations are asked to nudge (lib/nudge.ts).
+  if (!state.full && guestMailConfigured()) {
+    const origin = new URL(req.url).origin;
+    inBackground(() => sendNudges(origin));
+  }
   // An invitation that ran out came back to its inviter, as a decline does:
   // tell them (lib/expiry.ts), after the response so the visitor whose
   // request ran the sweep waits on nobody. Not once the room has sealed:
