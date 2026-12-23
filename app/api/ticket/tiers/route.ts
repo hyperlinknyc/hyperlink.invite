@@ -27,6 +27,15 @@ export async function POST(req: Request) {
   if (!node) return NextResponse.json({ result: 'invalid' });
   if (node.status === 'paid') return NextResponse.json({ result: 'paid' });
 
+  if (node.guestPass) {
+    const s = await getSettings();
+    return NextResponse.json({
+      result: 'guestlist',
+      cameraPrice: Math.max(0, s.cameraPrice),
+      passCardFee: s.passCardFee,
+    });
+  }
+
   const [offers, full, settings] = await Promise.all([
     tierOffers(code, node.world),
     isFull(node.world),

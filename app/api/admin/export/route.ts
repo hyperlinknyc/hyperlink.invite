@@ -4,6 +4,8 @@ import { WORLD_LIVE } from '@/lib/defaults';
 import { tierNames } from '@/lib/tiers';
 import { indexChain, inviterOf } from '@/lib/chainView';
 
+import { GUEST_LIST } from '@/lib/guestPass';
+
 export const dynamic = 'force-dynamic';
 
 function csvField(v: unknown): string {
@@ -45,7 +47,7 @@ export async function GET(req: Request) {
       // NONE for a guest who chose to go without; blank means never asked.
       c.instagram ? `@${c.instagram}` : c.no_instagram ? 'NONE' : '',
       c.ticket_status,
-      c.ticket_tier_id != null ? tiers.get(c.ticket_tier_id) ?? '' : '',
+      c.guest_pass ? GUEST_LIST : c.ticket_tier_id != null ? tiers.get(c.ticket_tier_id) ?? '' : '',
       c.ticket_amount != null ? (c.ticket_amount / 100).toFixed(2) : '',
       // What they paid for a disposable camera; blank for none. Kept apart
       // from ticket_amount so the ticket column still sums to the door take.
