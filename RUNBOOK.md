@@ -189,6 +189,8 @@ account sends per day, and every mail below counts.
   screen to send again, on any device.
 - Once a guest has seen their chain colour on the site, their mail takes it,
   and the acceptance (when re-sent) and address mails offer Add to Wallet.
+- `[SEND ME TEST EMAILS]`, in the same block, sends one of each guest mail with
+  made-up details to the address you type.
 - Every guest mail ends by asking them not to forward it. Email cannot
   actually be locked against forwarding.
 - `/admin` → ADDRESS EMAIL → `[SEND ADDRESS EMAILS]`, once the address is out,

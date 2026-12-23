@@ -14,6 +14,7 @@ import { mailHtml } from '../lib/mailHtml';
 import { sendNudge, NO_FORWARD } from '../lib/guestmail';
 import { chainColor } from '../lib/config';
 import { POST as revealed } from '../app/api/revealed/route';
+import { sendTestMails } from '../lib/testMail';
 import { reset, guest } from './helpers';
 
 let sent: { to: string; subject: string; text: string; html?: string }[] = [];
@@ -116,4 +117,11 @@ test('the chain colour is in no mail until they have seen it', async () => {
   await revealed(new Request('https://x.test/api/revealed', { method: 'POST', body: JSON.stringify({ code }) }));
   await mail();
   assert.match(sent[1].html!, new RegExp(`mark\\?color=${row.chain_color}`));
+});
+
+test('the test button sends one of each mail and never the real address', async () => {
+  await q(`UPDATE settings SET address = '1 REAL ST' WHERE id = 1`);
+  assert.deepEqual(await sendTestMails('me@x.test', 'https://x.test'), { ok: true, sent: 6 });
+  assert.equal(sent.length, 6);
+  assert.ok(sent.every((m) => m.to === 'me@x.test' && !m.text.includes('REAL ST')));
 });

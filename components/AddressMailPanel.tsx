@@ -22,6 +22,29 @@ export default function AddressMailPanel() {
     return () => clearInterval(t);
   }, [load]);
 
+  const [to, setTo] = useState('');
+  const [testMsg, setTestMsg] = useState<{ text: string; bad: boolean } | null>(null);
+
+  async function sendTest() {
+    setBusy(true);
+    setTestMsg(null);
+    try {
+      const r = await fetch('/api/admin/test-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: to }),
+      });
+      const res = await r.json().catch(() => ({}));
+      setTestMsg(
+        res.ok
+          ? { text: `SENT ${res.sent}. CHECK SPAM TOO.`, bad: false }
+          : { text: String(res.error ?? 'DID NOT GO. TRY AGAIN.').toUpperCase(), bad: true }
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function send() {
     if (!summary || !window.confirm(`Email the address to ${summary.waiting} guests?`)) return;
     setBusy(true);
@@ -63,6 +86,17 @@ export default function AddressMailPanel() {
           </div>
           {busy && <div className="line dim">SENDING…</div>}
           {msg && <div className={`line ${msg.bad ? 'warn' : 'ok'}`}>{msg.text}</div>}
+          <div className="line field">
+            <span className="field-label">TEST TO    </span>
+            <input type="email" value={to} placeholder="you@example.com" onChange={(e) => setTo(e.target.value)} />
+          </div>
+          <div className="line">
+            <span className={`act${busy || !to.trim() ? ' dim' : ''}`} onClick={() => !busy && to.trim() && sendTest()}>
+              [SEND ME TEST EMAILS]
+            </span>
+            <span className="dim">{'  one of each, made-up details. no guest is touched'}</span>
+          </div>
+          {testMsg && <div className={`line ${testMsg.bad ? 'warn' : 'ok'}`}>{testMsg.text}</div>}
         </>
       )}
     </div>
