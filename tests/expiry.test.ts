@@ -157,7 +157,7 @@ test('nobody is told about the invitations of a guest no longer seated', () => {
 
 test('the mail for one invitation that ran out never says anyone said no', () => {
   const m = inviteExpiredMail({ invitedNames: ['jess'], nodeUrl: 'https://x.test/n/tok?back' });
-  assert.equal(m.subject, 'HYPERLINK — YOUR INVITE CAME BACK');
+  assert.equal(m.subject, 'HYPERLINK — YOUR INVITE WENT UNOPENED');
   assert.match(m.text, /^YOUR INVITE CAME BACK\./);
   assert.match(m.text, /JESS DIDN'T OPEN IT IN TIME,/);
   assert.match(m.text, /NAME SOMEONE NEW AND SEND IT\./);
@@ -173,7 +173,7 @@ test('the mail for one invitation that ran out never says anyone said no', () =>
 
 test('the mail for several that ran out says so, by name where it can', () => {
   const both = inviteExpiredMail({ invitedNames: ['jess', 'sam'], nodeUrl: 'u' });
-  assert.equal(both.subject, 'HYPERLINK — YOUR INVITES CAME BACK');
+  assert.equal(both.subject, 'HYPERLINK — YOUR INVITES WENT UNOPENED');
   assert.match(both.text, /JESS AND SAM\nDIDN'T OPEN THEIRS IN TIME,/);
   assert.match(both.text, /OPEN THE LINK ONCE FOR EACH ONE\./);
 
@@ -196,7 +196,7 @@ test('the inviter is mailed their own link to /back, and the organiser told once
   const m = mails();
   assert.equal(m.length, 1, 'one mail for both invitations');
   assert.deepEqual(m[0].to, ['mia@x.test']);
-  assert.equal(m[0].subject, 'HYPERLINK — YOUR INVITES CAME BACK');
+  assert.equal(m[0].subject, 'HYPERLINK — YOUR INVITES WENT UNOPENED');
   assert.equal(m[0].text.split('\n').at(-3), `https://x.test/n/${url_token}?back`);
   // Never the inviter's code, which whoever reads over a shoulder could use.
   assert.doesNotMatch(m[0].text, new RegExp(code));

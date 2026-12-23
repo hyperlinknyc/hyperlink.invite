@@ -408,6 +408,9 @@ const SCHEMA: Stmt[] = [
   // When this guest saw their chain colour on the site. Their mail carries
   // it only after that (lib/mailPersonal.ts).
   `ALTER TABLE codes ADD COLUMN IF NOT EXISTS revealed_at TIMESTAMPTZ`,
+  // When to mail the inviter that this declined invitation came back, if no
+  // text has told them by then (lib/backMail.ts).
+  `ALTER TABLE codes ADD COLUMN IF NOT EXISTS mail_back_due TIMESTAMPTZ`,
   `CREATE INDEX IF NOT EXISTS codes_expiry_sweep
      ON codes (status, ticket_status, code_expires_at, node_expires_at)`,
 

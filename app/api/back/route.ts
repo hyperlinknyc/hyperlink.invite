@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { normalizeCode } from '@/lib/codes';
 import { backView, reissueInvite, type BackView } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
+import { dropBackMail } from '@/lib/backMail';
 import { WORLD_DEMO } from '@/lib/defaults';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,8 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   let view = await backView(String(body.t ?? ''));
   if (!view) return NextResponse.json({ result: 'gone' });
+  // The text arrived: it is being read, so no mail need say it again.
+  await dropBackMail(String(body.t));
   const mine =
     typeof body.code === 'string' && normalizeCode(body.code) === view.inviterCode;
 

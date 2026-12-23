@@ -5,6 +5,8 @@
 // from the text, so the two cannot say different things. Tables and inline
 // styles because mail clients drop most else, and a PNG because they drop SVG.
 
+import { randomUUID } from 'node:crypto';
+
 const escape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -51,8 +53,9 @@ export function mailHtml(text: string, look: MailLook = {}): string {
 <body style="margin:0;padding:0;background:#08090b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08090b"><tr><td align="center" style="padding:24px 20px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:400px">
-<tr><td style="padding-bottom:20px;border-bottom:1px solid ${look.chain ? accent : '#3a3a38'};font-family:${FONT};color:#e6e6e3;font-size:13px;letter-spacing:5px">
-${logo ? `<img src="${escape(logo)}" width="44" height="44" alt="" style="vertical-align:middle;margin-right:10px;border:0">` : ''}<span style="vertical-align:middle">HYPERLINK</span></td></tr>
+<tr><td style="padding-bottom:20px;border-bottom:1px solid ${look.chain ? accent : '#3a3a38'};font-family:${FONT};color:#e6e6e3;font-size:19px;font-weight:700;letter-spacing:6px">
+${logo ? `<img src="${escape(logo)}" width="64" height="64" alt="" style="vertical-align:middle;margin-right:10px;border:0">` : ''}<span style="vertical-align:middle">HYPERLINK</span></td></tr>
 <tr><td style="font-family:${FONT};color:#e6e6e3;font-size:14px;line-height:1.6;padding-top:28px">${body}</td></tr>
-</table></td></tr></table></body></html>`;
+</table></td></tr></table>
+<div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#08090b">${randomUUID()}</div></body></html>`;
 }

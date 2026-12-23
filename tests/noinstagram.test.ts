@@ -173,7 +173,7 @@ test('their calendar event sends them to their link, not to follow', () => {
 
 test('an invite that came back is mailed to the inviter with their own link, no code', () => {
   const m = inviteBackMail({ invitedName: 'jess', nodeUrl: 'https://x.test/n/tok-mia' });
-  assert.match(m.subject, /YOUR INVITE CAME BACK/);
+  assert.match(m.subject, /JESS CAN'T MAKE IT/);
   assert.match(m.text, /JESS CAN'T MAKE IT\./);
   assert.match(m.text, /NO CODE NEEDED/);
   assert.equal(m.text.split('\n').pop(), 'https://x.test/n/tok-mia');

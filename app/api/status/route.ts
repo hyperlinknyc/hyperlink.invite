@@ -11,6 +11,7 @@ import { WORLD_DEMO } from '@/lib/defaults';
 import { guestMailConfigured } from '@/lib/guestmail';
 import { tellExpired } from '@/lib/expiry';
 import { sendNudges } from '@/lib/nudge';
+import { sendDueBackMails } from '@/lib/backMail';
 import { inBackground } from '@/lib/welcome';
 import { releaseStaleHolds } from '@/lib/tiers';
 import { sweepAddressDrop } from '@/lib/walletUpdates';
@@ -40,6 +41,7 @@ export async function GET(req: Request) {
   if (!state.full && guestMailConfigured()) {
     const origin = new URL(req.url).origin;
     inBackground(() => sendNudges(origin));
+    inBackground(() => sendDueBackMails(origin));
   }
   // An invitation that ran out came back to its inviter, as a decline does:
   // tell them (lib/expiry.ts), after the response so the visitor whose

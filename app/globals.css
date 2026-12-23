@@ -2537,3 +2537,69 @@ a.ticket-btn:active {
 @media (prefers-reduced-motion: reduce) {
   .door-done, .door-done-tick { animation: none; }
 }
+
+/* The mail pickers and test address in /admin: bright, boxed, and large
+   enough that a phone does not zoom in on focus. */
+.admin .mail-box {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.55em 0.6em;
+  font: inherit;
+  font-size: max(16px, 1em);
+  color: var(--text);
+  background: #16171b;
+  border: 1px solid #8a8a86;
+  border-radius: 4px;
+}
+.admin .mail-box::placeholder {
+  color: #a8a8a3;
+}
+
+/* ── admin, readable ────────────────────────────────────────────────
+   Bigger, brighter text, and each part folded under its own heading. */
+.log.admin {
+  --dim: #b4b4ae;
+  font-size: 15px;
+  line-height: 1.6;
+  justify-content: flex-start;
+}
+.admin .admin-sec {
+  flex: 0 0 auto;
+  margin: 0.5em 0;
+  border: 1px solid #44464d;
+  border-radius: 6px;
+  padding: 0 0.7em;
+}
+.admin .admin-sec > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.8em 0;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.admin .admin-sec > summary::-webkit-details-marker {
+  display: none;
+}
+.admin .admin-sec > summary::before {
+  content: '+ ';
+}
+.admin .admin-sec[open] > summary::before {
+  content: '− ';
+}
+.admin .admin-sec[open] {
+  padding-bottom: 0.8em;
+  border-color: #8a8a86;
+}
+.admin .admin-sec.danger > summary {
+  color: var(--amber);
+}
+/* On a computer, a centred column: padding rather than a max-width, so the
+   wheel still scrolls from anywhere on the page. */
+@media (min-width: 900px) {
+  .log.admin {
+    padding-left: calc((100% - 820px) / 2);
+    padding-right: calc((100% - 820px) / 2);
+    padding-top: 28px;
+  }
+}

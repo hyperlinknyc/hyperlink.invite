@@ -3,6 +3,7 @@
 // Who is written to, and what, is decided by the callers (lib/guestmail.ts,
 // lib/notify.ts).
 
+import { randomUUID } from 'node:crypto';
 import nodemailer, { type Transporter } from 'nodemailer';
 
 const SMTP_TIMEOUT_MS = 10_000;
@@ -53,6 +54,9 @@ export async function sendGmail(mail: {
       subject: mail.subject,
       text: mail.text,
       html: mail.html,
+      // Gmail folds what repeats down a conversation behind "…". This, with
+      // the unseen marker in mailHtml, keeps each mail shown whole.
+      headers: { 'X-Entity-Ref-ID': randomUUID() },
     });
     return true;
   } catch (e) {

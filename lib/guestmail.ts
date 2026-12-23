@@ -146,7 +146,8 @@ export function inviteBackMail(opts: {
 }): { subject: string; text: string } & MailLook {
   const who = opts.invitedName?.trim().toUpperCase();
   return {
-    subject: 'HYPERLINK — YOUR INVITE CAME BACK',
+    // Named, so two that came back do not stack into one conversation.
+    subject: who ? `HYPERLINK — ${who} CAN'T MAKE IT` : 'HYPERLINK — YOUR INVITE CAME BACK',
     buttons: { [opts.nodeUrl]: 'NAME SOMEONE NEW' },
     text: [
       'YOUR INVITE CAME BACK.',
@@ -204,7 +205,7 @@ export function inviteExpiredMail(opts: {
             'NAME SOMEONE NEW FOR EACH.',
           ];
   return {
-    subject: n === 1 ? 'HYPERLINK — YOUR INVITE CAME BACK' : 'HYPERLINK — YOUR INVITES CAME BACK',
+    subject: n === 1 ? 'HYPERLINK — YOUR INVITE WENT UNOPENED' : 'HYPERLINK — YOUR INVITES WENT UNOPENED',
     buttons: { [opts.nodeUrl]: 'NAME SOMEONE NEW' },
     text: [
       n === 1 ? 'YOUR INVITE CAME BACK.' : 'YOUR INVITES CAME BACK.',

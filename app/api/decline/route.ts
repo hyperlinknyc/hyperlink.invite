@@ -3,7 +3,7 @@ import { normalizeCode, isPlausibleCode } from '@/lib/codes';
 import { declineInvite } from '@/lib/invites';
 import { clientIp, overLimit } from '@/lib/rateLimit';
 import { notifyDecline } from '@/lib/notify';
-import { sendInviteBack } from '@/lib/guestmail';
+import { holdBackMail } from '@/lib/backMail';
 import { inBackground } from '@/lib/welcome';
 import { WORLD_LIVE } from '@/lib/defaults';
 
@@ -37,16 +37,9 @@ export async function POST(req: Request) {
       declinedBy: inviter.invitedName,
       adminUrl: `${origin}/admin`,
     }));
-    // And the inviter, privately, with their own way back in to everything.
-    // The text the guest sends them opens only the returned invitation (see
-    // /api/back), since the guest holds that link too.
-    if (res.inviter.email && res.inviter.urlToken) {
-      const email = res.inviter.email;
-      inBackground(() => sendInviteBack(email, {
-        invitedName: inviter.invitedName,
-        nodeUrl: `${origin}/n/${inviter.urlToken}?back`,
-      }));
-    }
+    // And the inviter, privately, by mail, but only if no text from the
+    // guest reaches them first (lib/backMail.ts).
+    await holdBackMail(code).catch(() => {});
   }
 
   return NextResponse.json({ result: 'declined' });

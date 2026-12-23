@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAuthed } from '@/lib/adminAuth';
 import { isEmailAddress, normalizeEmail } from '@/lib/email';
 import { sendTestMails } from '@/lib/testMail';
+import { isMailKind } from '@/lib/manualMail';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,10 @@ export async function POST(req: Request) {
   if (!isEmailAddress(email)) {
     return NextResponse.json({ ok: false, error: 'That is not an email address.' }, { status: 400 });
   }
-  const res = await sendTestMails(email, new URL(req.url).origin);
+  const res = await sendTestMails(
+    email,
+    new URL(req.url).origin,
+    isMailKind(body.kind) ? body.kind : undefined
+  );
   return NextResponse.json(res, { status: res.ok ? 200 : 400 });
 }

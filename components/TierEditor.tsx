@@ -1,5 +1,6 @@
 'use client';
 
+import AdminSection from '@/components/AdminSection';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SPLIT_PCT,
@@ -383,8 +384,7 @@ export default function TierEditor({
   const grossShare = yourShare(floor.gross, venueCents, splitNum);
 
   return (
-    <div className="admin-block">
-      <div className="line dim">── TICKET TIERS ─────────────────────</div>
+    <AdminSection title={'TICKET TIERS'}>
       <div className="line dim">
         A sliding scale: each guest picks one. While any are saved they replace TICKET $.
         Sold through the card form, so they need Stripe keys — with only a TICKET URL the
@@ -680,6 +680,6 @@ export default function TierEditor({
       {sales && sales.paid > 0 && (
         <div className="line">{`PAID SO FAR: ${sales.paid} TICKETS · ${dollars(sales.revenue)}`}</div>
       )}
-    </div>
+    </AdminSection>
   );
 }
