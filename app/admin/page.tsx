@@ -397,9 +397,9 @@ function GuestListPanel({
   /** The kit just made, as the message to send the DJ. */
   const [kit, setKit] = useState('');
 
-  async function makeKit() {
+  async function makeKit(world: 'live' | 'demo') {
     if (!dj.trim()) return say('TYPE THE DJ’S NAME FIRST.');
-    const res = await post('/api/admin/dj-kit', { name: dj, color: djColor });
+    const res = await post('/api/admin/dj-kit', { name: dj, color: djColor, world });
     if (!res.ok) return say('NO KIT MADE. PICK A COLOR AND TRY AGAIN.');
     const [own, ...friends] = res.passes ?? [];
     setKit(
@@ -410,8 +410,26 @@ function GuestListPanel({
         'Send them their invites from your link, with one code each.',
       ].join('\n')
     );
-    say(`${res.color} DJ KIT MADE FOR ${dj.trim().toUpperCase()}.`);
+    say(`${res.color} ${world === 'demo' ? 'TEST ' : ''}DJ KIT MADE FOR ${dj.trim().toUpperCase()}.`);
     setDj('');
+    refresh();
+  }
+
+  async function removeUnused() {
+    if (
+      !window.confirm(
+        'Delete every guest list code nobody has claimed a ticket with, test codes included? ' +
+          'Codes you have already sent will stop working.'
+      )
+    )
+      return;
+    const r = await fetch('/api/admin/guest-pass', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unused: true }),
+    }).then((x) => x.json());
+    say(r.ok ? `${r.removed} UNUSED CODES DELETED.` : 'COULD NOT DELETE.');
+    setKit('');
     refresh();
   }
 
@@ -475,8 +493,11 @@ function GuestListPanel({
             </option>
           ))}
         </select>{' '}
-        <span className="act" onClick={makeKit}>
+        <span className="act" onClick={() => makeKit('live')}>
           [MAKE DJ KIT]
+        </span>{' '}
+        <span className="act dim" onClick={() => makeKit('demo')}>
+          [MAKE TEST DJ KIT]
         </span>
       </div>
       {kit ? (
@@ -493,6 +514,13 @@ function GuestListPanel({
           </span>{' '}
           <span className="act" onClick={() => setKit('')}>
             [DISMISS]
+          </span>
+        </div>
+      ) : null}
+      {passes.some((p) => !p.claimed) ? (
+        <div className="line">
+          <span className="act" onClick={removeUnused}>
+            [DELETE ALL UNUSED]
           </span>
         </div>
       ) : null}

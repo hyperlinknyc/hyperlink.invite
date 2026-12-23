@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isAuthed } from '@/lib/adminAuth';
-import { WORLD_LIVE } from '@/lib/defaults';
+import { WORLD_DEMO, WORLD_LIVE } from '@/lib/defaults';
 import { createPass } from '@/lib/guestPass';
 import { mintSeedCodes } from '@/lib/invites';
 
@@ -18,12 +18,13 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const name = String(body.name ?? '').trim().slice(0, 40);
   if (!name) return NextResponse.json({ ok: false, error: 'noname' });
+  const world = body.world === 'demo' ? WORLD_DEMO : WORLD_LIVE;
   const color = body.color ? String(body.color) : undefined;
   // A colour picked by hand may already have a chain: that is a choice, as it
   // is on the seed picker. Unpicked takes a free one or refuses.
-  const seed = await mintSeedCodes(WORLD_LIVE, 1, { color, allowDuplicate: !!color });
+  const seed = await mintSeedCodes(world, 1, { color, allowDuplicate: !!color });
   if (!seed.ok) return NextResponse.json({ ok: false, error: seed.reason });
   const passes: string[] = [];
-  for (let i = 0; i < DJ_PASSES; i++) passes.push(await createPass(WORLD_LIVE, `DJ ${name}`));
+  for (let i = 0; i < DJ_PASSES; i++) passes.push(await createPass(world, `DJ ${name}`));
   return NextResponse.json({ ok: true, seed: seed.codes[0], color: seed.color, passes });
 }

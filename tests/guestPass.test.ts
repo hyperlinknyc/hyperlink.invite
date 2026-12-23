@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { q } from '../lib/db';
 import { WORLD_DEMO, WORLD_LIVE } from '../lib/defaults';
 import { updateSettings } from '../lib/settings';
-import { createPass, deletePass, listPasses } from '../lib/guestPass';
+import { createPass, deletePass, deleteUnusedPasses, listPasses } from '../lib/guestPass';
 import { stripe } from '../lib/stripe';
 import { POST as listRoute } from '../app/api/ticket/guestlist/route';
 import { POST as intentRoute } from '../app/api/ticket/intent/route';
@@ -129,4 +129,15 @@ test('claim without a code does nothing', async () => {
   const a = await guest('A');
   assert.equal((await call(listRoute, { code: a.code, claim: true })).result, 'invalid');
   assert.equal((await seatOf(a.code)).ticket_status, 'unclaimed');
+});
+
+test('delete all unused keeps the claimed code', async () => {
+  await fresh(0);
+  const a = await guest('A');
+  const used = await createPass(WORLD_LIVE, '');
+  await createPass(WORLD_LIVE, '');
+  await createPass(WORLD_DEMO, '');
+  await call(listRoute, { code: a.code, pass: used });
+  assert.equal(await deleteUnusedPasses(), 2);
+  assert.deepEqual((await listPasses()).map((p) => p.pass), [used]);
 });

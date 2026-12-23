@@ -78,6 +78,15 @@ export async function deletePass(pass: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Delete every code nobody has a ticket on, both worlds. Returns how many. */
+export async function deleteUnusedPasses(): Promise<number> {
+  let n = 0;
+  for (const p of await listPasses()) {
+    if (!p.claimed && (await deletePass(p.pass))) n++;
+  }
+  return n;
+}
+
 /**
  * Put a code on a seat. False when there is no such code in this world,
  * someone else has used it, or the seat already holds another.

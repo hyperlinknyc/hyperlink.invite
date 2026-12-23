@@ -676,7 +676,10 @@ and address as everyone else. A disposable camera is still paid. They show as
 places.
 
 `[DELETE]` kills a code nobody has finished with. To take back a claimed one,
-remove the guest. `[MAKE TEST CODE]` makes one that works on a demo pass only.
+remove the guest. `[DELETE ALL UNUSED]` clears every code nobody has claimed
+a ticket with. `[MAKE TEST CODE]` makes one that works on a demo pass only,
+and `[MAKE TEST DJ KIT]` makes a whole kit in the demo world. Purging a world
+deletes its codes too.
 
 **DJ kit.** Under GUEST LIST, type the DJ's name, pick a chain color and tap
 `[MAKE DJ KIT]`. It mints their seed and three codes noted with their name
