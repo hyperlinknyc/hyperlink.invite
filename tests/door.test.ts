@@ -350,17 +350,16 @@ test('offline, a scan is answered from the phone by the same rules as the server
   assert.deepEqual(resolveLocal(list, 'ffffffffffffffff'), { result: 'unknown' });
 });
 
-test('find by name or handle on the phone; the people on the list first', async () => {
+test('find by name on the phone; the people on the list first', async () => {
   await reset(40);
   await guest('ALEX STONE');
-  const r = await guest('RYAN STONE');
-  await q(`UPDATE codes SET instagram = 'ryan.s' WHERE code = $1`, [r.code]);
+  await guest('RYAN STONE');
   const gone = await guest('ZED STONE');
   await revokeGuest(gone.code);
   const list = (await doorList()).filter((g) => !g.demo);
 
   assert.deepEqual(searchGuests(list, 'stone').map((g) => g.name), ['ALEX STONE', 'RYAN STONE', 'ZED STONE']);
-  assert.deepEqual(searchGuests(list, '@RYAN.S').map((g) => g.name), ['RYAN STONE']);
+  assert.deepEqual(searchGuests(list, 'ryan').map((g) => g.name), ['RYAN STONE']);
   assert.deepEqual(searchGuests(list, 's'), [], 'one letter is not a search');
 
   const counts = doorCounts(list);

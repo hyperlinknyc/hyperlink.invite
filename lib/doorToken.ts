@@ -54,7 +54,6 @@ export type DoorGuest = {
   guestList: string | null;
   /** A disposable camera to hand over with the wristband. */
   camera: boolean;
-  instagram: string | null;
   /** ISO time the door first scanned them in, or null. */
   checkedInAt: string | null;
   /** Taken off the list in /admin after accepting. Not to be let in. */
@@ -90,18 +89,18 @@ export function guestListLabel(g: DoorGuest): string | null {
 }
 
 /**
- * Find a guest with nothing to scan: by any part of their name or handle, or
- * of the note on their guest list code, case and an @ ignored. Whole list on
+ * Find a guest with nothing to scan: by any part of their name, or of the
+ * note on their guest list code, case ignored. Whole list on
  * the phone, so it works offline. People still on the list come before removed
  * ones; at most `limit`, except that "guest list" lists all of them.
  */
 export function searchGuests(list: readonly DoorGuest[], query: string, limit = 8): DoorGuest[] {
-  const q = query.trim().replace(/^@/, '').replace(/\s+/g, ' ').toLowerCase();
+  const q = query.trim().replace(/\s+/g, ' ').toLowerCase();
   if (q.length < 2) return [];
   const all = q.length >= 5 && ('guest list'.startsWith(q) || q === 'guestlist');
   const hit = (s: string | null | undefined) => (s ?? '').toLowerCase().includes(q);
   const found = list
-    .filter((g) => hit(g.name) || hit(g.instagram) || hit(g.guestList) || (all && g.guestList != null))
+    .filter((g) => hit(g.name) || hit(g.guestList) || (all && g.guestList != null))
     .sort((a, b) => Number(a.removed) - Number(b.removed) || a.name.localeCompare(b.name));
   return all ? found : found.slice(0, limit);
 }

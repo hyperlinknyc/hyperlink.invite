@@ -39,7 +39,6 @@ const GUEST: DoorGuest = {
   ticket: 'paid',
   tier: 'SUGGESTED',
   camera: false,
-  instagram: 'ryan',
   checkedInAt: null,
   removed: false,
 };

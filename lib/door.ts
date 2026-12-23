@@ -23,7 +23,7 @@ export { isDoorToken, doorUrl, tokenFromScan } from './doorToken';
 export type { DoorGuest, DoorTicket } from './doorToken';
 
 const COLUMNS = `door_token, guest_name, position, chain_color, world, status,
-                 ticket_status, ticket_tier_id, camera_amount, instagram,
+                 ticket_status, ticket_tier_id, camera_amount,
                  checked_in_at,
                  (SELECT p.note FROM guest_passes p WHERE p.pass = codes.guest_pass) AS guest_note,
                  guest_pass`;
@@ -66,7 +66,6 @@ function toGuest(r: Record<string, unknown>, ctx: Context): DoorGuest {
     guestList: r.guest_pass && ticket === 'paid' ? String(r.guest_note ?? '').trim() : null,
     tier: r.ticket_tier_id != null ? ctx.tiers.get(Number(r.ticket_tier_id)) ?? null : null,
     camera: r.camera_amount != null && Number(r.camera_amount) > 0,
-    instagram: (r.instagram as string | null) ?? null,
     checkedInAt: at == null ? null : new Date(at as string).toISOString(),
     removed: r.status !== 'accepted',
   };

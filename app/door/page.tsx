@@ -465,7 +465,7 @@ export default function Door() {
       <div className="door-find">
         <input
           className="door-input"
-          placeholder="FIND BY NAME, @HANDLE OR GUEST LIST"
+          placeholder="FIND BY NAME OR GUEST LIST"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoCapitalize="characters"
@@ -487,7 +487,7 @@ export default function Door() {
               {guestListLabel(g) && <span className="tag">{guestListLabel(g)}</span>}
             </span>
             <span className="dim">
-              {g.removed ? 'REMOVED' : g.checkedInAt ? `IN ${clock(g.checkedInAt)}` : g.instagram ? `@${g.instagram}` : ''}
+              {g.removed ? 'REMOVED' : g.checkedInAt ? `IN ${clock(g.checkedInAt)}` : ''}
               {g.camera && !g.removed ? ' · +CAMERA' : ''}
               {g.demo ? ' · DEMO' : ''}
             </span>
@@ -585,7 +585,7 @@ function Result({
           {result === 'already' && g.camera && <div>CAMERA · GIVEN AT THEIR FIRST SCAN</div>}
           {g.ticket === 'paid' && <div>{guestListLabel(g) ?? `PAID${g.tier ? ` · ${g.tier}` : ''}`}</div>}
           {g.ticket === 'elsewhere' && <div>TICKET SOLD ELSEWHERE · CHECK THEIR RECEIPT</div>}
-          <div>{[node(g.position) && `NODE ${node(g.position)}`, g.instagram && `@${g.instagram}`].filter(Boolean).join(' · ')}</div>
+          {g.position != null && <div>{`NODE ${node(g.position)}`}</div>}
         </div>
       )}
       <div className="door-foot">
