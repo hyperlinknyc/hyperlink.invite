@@ -35,6 +35,7 @@ import {
   copiedLines,
   RECOVER_PROMPT,
   accessPrompt,
+  accessFoot,
   welcomeBackElsewhere,
   welcomeBackLines,
   CLAIM_NAME_PROMPT,
@@ -841,8 +842,8 @@ export default function Home() {
           ? [L('OPENING YOUR INVITATION ...', 'dim')]
           : onBack
             ? welcomeBackElsewhere(settingsRef.current)
-            : accessPrompt(settingsRef.current),
-        { input: true }
+            : accessPrompt(),
+        { input: true, foot: accessFoot(settingsRef.current) }
       );
       setPhase('code');
 
@@ -1018,7 +1019,8 @@ export default function Home() {
     } else if (res?.result === 'yours') {
       await showYours(res, normalize(value));
     } else if (res?.result === 'dead') {
-      await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
+      await showCard([...DEAD_LINES, ...accessPrompt()], {
+        foot: accessFoot(settingsRef.current),
         input: true,
       });
     } else if (res?.result === 'full') {
@@ -1070,7 +1072,8 @@ export default function Home() {
     } else if (res?.result === 'yours') {
       await showYours(res, codeRef.current);
     } else if (res?.result === 'dead') {
-      await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
+      await showCard([...DEAD_LINES, ...accessPrompt()], {
+        foot: accessFoot(settingsRef.current),
         input: true,
       });
       setPhase('code');
@@ -1119,7 +1122,8 @@ export default function Home() {
     } else if (res?.result === 'yours') {
       await showYours(res, codeRef.current);
     } else if (res?.result === 'dead') {
-      await showCard([...DEAD_LINES, ...accessPrompt(settingsRef.current)], {
+      await showCard([...DEAD_LINES, ...accessPrompt()], {
+        foot: accessFoot(settingsRef.current),
         input: true,
       });
       setPhase('code');
@@ -1525,9 +1529,9 @@ export default function Home() {
         L('THE WAY BACK IN IS ON ITS WAY.'),
         L('CHECK YOUR SPAM FOLDER.', 'dim'),
         BLANK,
-        ...accessPrompt(settingsRef.current),
+        ...accessPrompt(),
       ],
-      { input: true }
+      { input: true, foot: accessFoot(settingsRef.current) }
     );
     setPhase('code');
   }
