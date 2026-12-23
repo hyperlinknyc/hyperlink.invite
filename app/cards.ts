@@ -267,7 +267,7 @@ export function emailPrompt(cfg: Settings): Line[] {
 function linkHomes(cfg: Settings): Line[] {
   const homes: Line[] = [];
   if (cfg.hasCalendar) homes.push(L('THE CALENDAR INVITE CARRIES IT.', 'dim'));
-  if (cfg.guestMail) homes.push(L('IT IS IN YOUR EMAIL TOO.', 'dim'));
+  if (cfg.guestMail) homes.push(L('IT IS IN YOUR EMAIL TOO.', 'dim'), L('CHECK YOUR SPAM FOLDER.', 'dim'));
   if (!homes.length) homes.push(L('IT IS THE ONE YOUR INVITE CAME IN.', 'dim'));
   return homes;
 }
@@ -323,13 +323,19 @@ export const LOST_CODE_LINE: Line = {
   spans: [{ t: '[ LOST YOUR CODE? ]', act: 'recover', cls: 'dim' }],
 };
 
+/** The code prompt. The recovery offer is not part of it: it goes under the
+ *  input line (accessFoot). */
+export function accessPrompt(): Line[] {
+  return ACCESS_PROMPT;
+}
+
 /**
- * The access prompt, with the recovery offer only where recovery can actually
- * do something. Offering it with no mail configured would send a guest down a
- * path that ends in nothing arriving, which is worse than not offering it.
+ * Under the code entry line: the recovery offer, only where recovery can
+ * actually do something. Offering it with no mail configured would send a
+ * guest down a path that ends in nothing arriving.
  */
-export function accessPrompt(cfg: Settings): Line[] {
-  return cfg.guestMail ? [...ACCESS_PROMPT, BLANK, LOST_CODE_LINE] : ACCESS_PROMPT;
+export function accessFoot(cfg: Settings): Line[] {
+  return cfg.guestMail ? [BLANK, LOST_CODE_LINE] : [];
 }
 
 /**
@@ -364,9 +370,9 @@ export function welcomeBackElsewhere(cfg: Settings): Line[] {
     L('AN INVITE YOU SENT CAME BACK TO YOU.'),
     BLANK,
     ...(cfg.guestMail
-      ? [L('YOUR LINK IS IN YOUR EMAIL. IT OPENS'), L('YOUR NODE — NO CODE NEEDED.'), BLANK]
+      ? [L('YOUR LINK IS IN YOUR EMAIL. IT OPENS'), L('YOUR NODE — NO CODE NEEDED.'), L('CHECK YOUR SPAM FOLDER.', 'dim'), BLANK]
       : []),
-    ...accessPrompt(cfg),
+    ...accessPrompt(),
   ];
 }
 

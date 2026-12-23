@@ -376,7 +376,7 @@ const named = { ...inv, invitedName: 'Jo' };
 
 /** Every card, by name, with the rows it is allowed. */
 const CARDS: [string, Line[], number][] = [
-  ['code', C.accessPrompt(s), BUDGET - 2], // an input line and an error below
+  ['code', C.accessPrompt(), BUDGET - 2], // an input line and an error below
   ['trace', C.nodeRevealLines([1, 4, 9], 3, 120), BUDGET],
   [
     'trace, by name',
@@ -437,7 +437,7 @@ const CARDS: [string, Line[], number][] = [
   ['instagram, chosen none', C.handleSkippedLines(s), BUDGET],
   ['address, open', C.addressLines({ state: 'open', address: '123 MAIN ST\nBROOKLYN' }), BUDGET],
   ['full', C.FULL_LINES, BUDGET],
-  ['dead', [...C.DEAD_LINES, ...C.accessPrompt(s)], BUDGET - 1],
+  ['dead', [...C.DEAD_LINES, ...C.accessPrompt()], BUDGET - 1],
   ['verify', C.VERIFY_PROMPT, BUDGET - 2],
   ['claim name', C.CLAIM_NAME_PROMPT, BUDGET - 2],
 ];
