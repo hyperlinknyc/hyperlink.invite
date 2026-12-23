@@ -1784,6 +1784,8 @@ export default function Home() {
   function reportSendBack(outcome: SendBackOutcome) {
     const who = inviterRef.current?.toUpperCase();
     if (!who) return;
+    // Told by text, so the node need not mail them too (lib/backMail.ts).
+    if (outcome === 'sent') void api('/api/decline/texted', { back: declineToken() });
     if (outcome === 'sent') print([L(`SENT BACK TO ${who}.`, 'dim')]);
     else if (outcome === 'dismissed') print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
     else if (outcome === 'copied') print([L(`COPIED — PASTE IT TO ${who}`, 'dim')]);

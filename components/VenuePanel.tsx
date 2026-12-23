@@ -1,5 +1,6 @@
 'use client';
 
+import AdminSection from '@/components/AdminSection';
 import React, { useCallback, useEffect, useState } from 'react';
 import { dollars } from '@/lib/tierMath';
 
@@ -176,8 +177,7 @@ export default function VenuePanel({
   );
 
   return (
-    <div className="admin-block">
-      <div className="line dim">── VENUE (STRIPE CONNECT) ───────────</div>
+    <AdminSection title={'VENUE (STRIPE CONNECT)'}>
       {!venue ? (
         <div className="line dim">  ASKING STRIPE ...</div>
       ) : (
@@ -295,6 +295,6 @@ export default function VenuePanel({
           )}
         </>
       )}
-    </div>
+    </AdminSection>
   );
 }

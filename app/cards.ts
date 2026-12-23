@@ -894,8 +894,8 @@ export function confirmDeclineLines(inviter: string | null): Line[] {
 
 /**
  * After the no, for a guest someone invited: the invitation is the
- * inviter's again, and the one way they will hear so is from the guest —
- * the inviter is never told by the node. So the card's one action is to
+ * inviter's again, and they should hear so from the guest: the node only
+ * mails them if no text went (lib/backMail.ts). So the card's one action is to
  * send it back, the same way it came: from the guest's own phone, through
  * the share sheet, where the thread it arrived in sits first. A seed keeps
  * DECLINED_LINES.

@@ -1,5 +1,6 @@
 'use client';
 
+import AdminSection from '@/components/AdminSection';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisualViewportHeight } from '@/lib/useVisualViewport';
 import TierEditor, { type TierSales } from '@/components/TierEditor';
@@ -446,10 +447,7 @@ function GuestListPanel({
   }
 
   return (
-    <div className="admin-block">
-      <div className="line dim">
-        ── GUEST LIST ({live} CODES · {used} USED) ───────────
-      </div>
+    <AdminSection title={`GUEST LIST (${live} CODES · ${used} USED)`}>
       <div className="line dim">
         One code, one free ticket. The guest still needs an invite link and enters the code at the
         ticket step. A camera is still paid.
@@ -555,7 +553,7 @@ function GuestListPanel({
           )}
         </div>
       ))}
-    </div>
+    </AdminSection>
   );
 }
 
@@ -593,7 +591,7 @@ export default function Admin() {
   // What the last WALLET button did, shown under the buttons.
   const [walletMsg, setWalletMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [walletBusy, setWalletBusy] = useState(false);
-  const chainRef = useRef<HTMLDivElement>(null);
+  const chainRef = useRef<HTMLDetailsElement>(null);
   const [handoff, setHandoff] = useState<{
     code: string;
     link: string;
@@ -901,7 +899,11 @@ export default function Admin() {
     });
     // The banner renders above the tree; without this it appears off-screen
     // and reads as nothing having happened.
-    setTimeout(() => handoffRef.current?.scrollIntoView({ block: 'center' }), 50);
+    setTimeout(() => {
+      const sec = handoffRef.current?.closest('details');
+      if (sec) sec.open = true;
+      handoffRef.current?.scrollIntoView({ block: 'center' });
+    }, 50);
     setMsg(
       res.result === 'sent'
         ? `TEXTED ${res.masked}.`
@@ -1185,6 +1187,7 @@ export default function Admin() {
   /** Find one guest in the live chain and bring the chain into view. */
   function showInChain(code: string) {
     setFind(code);
+    if (chainRef.current) chainRef.current.open = true;
     setTimeout(() => chainRef.current?.scrollIntoView({ block: 'start' }), 50);
   }
 
@@ -1760,47 +1763,9 @@ export default function Admin() {
             </div>
           </div>
         )}
-        {state && <div className="admin-block">{seedPicker('live')}</div>}
-        <div className="admin-block">
-          <span className="act" onClick={() => generate('live')}>
-            {mintLabel('live')}
-          </span>{' '}
-          <span className="act" onClick={copyEmails}>
-            [COPY DOOR LIST]
-          </span>{' '}
-          <span className="act" onClick={copyHandles}>
-            [COPY IG HANDLES]
-          </span>{' '}
-          <a className="act" href="/api/admin/export" style={{ textDecoration: 'none' }}>
-            [EXPORT CSV]
-          </a>{' '}
-          <span className="act" onClick={refresh}>
-            [REFRESH]
-          </span>
-        </div>
-        {batchBlock('live')}
         {msg && <div className="line warn">{msg}</div>}
-        {handoff?.link && (
-          <div className="admin-block" ref={handoffRef}>
-            <div className="line">
-              <span className="act cta" onClick={sendAimed}>
-                &gt;&gt; SEND {handoff.code} TO {handoff.masked} &lt;&lt;
-              </span>{' '}
-              <span className="act" onClick={() => setHandoff(null)}>
-                [DISMISS]
-              </span>
-            </div>
-            <div className="line dim">
-              Tap that to pick them in Messages. Aiming only prepares the text —
-              nothing is sent until you do. On a computer nothing will open;
-              use [COPY LINK] instead.
-            </div>
-          </div>
-        )}
-
         {/* ── EVENT SETTINGS ─────────────────────────────────────── */}
-        <div className="admin-block">
-          <div className="line dim">── EVENT SETTINGS ───────────────────</div>
+        <AdminSection title={'EVENT SETTINGS'}>
           <div className="line dim">
             Edit and save. Takes effect immediately for everyone — no redeploy.
           </div>
@@ -1875,18 +1840,189 @@ export default function Admin() {
               </span>
             </div>
           )}
-        </div>
+        </AdminSection>
 
-        {/* Google passes update the same way (lib/googleLive.ts). */}
-        {state?.wallet?.google.on && (
-          <div className="admin-block">
-            <div className="line dim">── GOOGLE WALLET ────────────────────</div>
-            <div className="line">{`${state.wallet.google.passes} SAVE LINK${state.wallet.google.passes === 1 ? '' : 'S'} OPENED`}</div>
+        {/* ── TICKET TIERS ───────────────────────────────────────── */}
+        {state && (
+          <TierEditor
+            tiers={state.settings.tiers ?? []}
+            splitPct={state.settings.splitPct}
+            venueFirst={state.settings.venueFirst}
+            passCardFee={!!state.settings.passCardFee}
+            sales={state.sales}
+            capacity={state.counts.capacity}
+            post={post}
+            say={setMsg}
+            refresh={refresh}
+          />
+        )}
+
+        {/* ── VENUE ──────────────────────────────────────────────── */}
+        {/* The venue's own Stripe account (Connect): tickets are sold through
+            it once Stripe has cleared it, and the venue's first cut is
+            settled from here after the night. */}
+        {state && <VenuePanel post={post} say={setMsg} refresh={refresh} />}
+
+        <AdminSection title={'MAKE INVITES'} open>
+        {state && <div className="admin-block">{seedPicker('live')}</div>}
+        <div className="admin-block">
+          <span className="act" onClick={() => generate('live')}>
+            {mintLabel('live')}
+          </span>{' '}
+          <span className="act" onClick={copyEmails}>
+            [COPY DOOR LIST]
+          </span>{' '}
+          <span className="act" onClick={copyHandles}>
+            [COPY IG HANDLES]
+          </span>{' '}
+          <a className="act" href="/api/admin/export" style={{ textDecoration: 'none' }}>
+            [EXPORT CSV]
+          </a>{' '}
+          <span className="act" onClick={refresh}>
+            [REFRESH]
+          </span>
+        </div>
+        {batchBlock('live')}
+        {handoff?.link && (
+          <div className="admin-block" ref={handoffRef}>
+            <div className="line">
+              <span className="act cta" onClick={sendAimed}>
+                &gt;&gt; SEND {handoff.code} TO {handoff.masked} &lt;&lt;
+              </span>{' '}
+              <span className="act" onClick={() => setHandoff(null)}>
+                [DISMISS]
+              </span>
+            </div>
             <div className="line dim">
-              THEY FOLLOW THE SETTINGS, AND GET THE ADDRESS ALERT WITH APPLE&apos;S. THE BUTTONS BELOW COVER BOTH.
+              Tap that to pick them in Messages. Aiming only prepares the text —
+              nothing is sent until you do. On a computer nothing will open;
+              use [COPY LINK] instead.
             </div>
           </div>
         )}
+        </AdminSection>
+
+        {/* ── GUEST LIST ─────────────────────────────────────────── */}
+        {state && (
+          <GuestListPanel
+            passes={state.passes ?? []}
+            colors={state.palette.map((p) => p.name)}
+            post={post}
+            say={setMsg}
+            refresh={refresh}
+          />
+        )}
+
+        {/* ── FREE SLOTS ─────────────────────────────────────────── */}
+        {/* Declined invitations nobody has refilled. Each row is a guest who
+            is owed a replacement and almost certainly does not know it — the
+            site cannot reach them, so the nudge goes out by DM from the
+            account they already had to follow. */}
+        <AdminSection title={`FREE SLOTS (${state?.freeSlots?.length ?? 0})`}>
+          {!state?.freeSlots?.length ? (
+            <div className="line dim">  NOBODY IS WAITING ON A REPLACEMENT.</div>
+          ) : (
+            <>
+              <div className="line dim">
+                {'  '}DM EACH FROM {state.settings.igHandle}.
+              </div>
+              <div className="line dim">
+                {'  '}THEY REFILL IT ON THEIR OWN SCREEN.
+              </div>
+              <div className="line">&nbsp;</div>
+              {state.freeSlots.map((f) => {
+                const hex =
+                  state.palette.find((p) => p.name === f.chainColor)?.hex ??
+                  undefined;
+                return (
+                  <React.Fragment key={`${f.inviterCode}-${f.slot}`}>
+                    <div className="line">
+                      {'  '}
+                      <span style={hex ? { color: hex } : undefined}>
+                        {f.chainColor ?? '—'}
+                      </span>{' '}
+                      {f.position != null
+                        ? `#${String(f.position).padStart(2, '0')} `
+                        : ''}
+                      {f.inviterName.toUpperCase()}
+                      {' // INVITE '}
+                      {f.slot}
+                    </div>
+                    {/* Who passed, and the action, on their own line: a long
+                        name beside a button wrapped into an unreadable mess
+                        on a phone. */}
+                    <div className="line">
+                      {'    '}
+                      <span className="dim">
+                        {f.expired
+                          ? f.declinedBy
+                            ? `${f.declinedBy.toUpperCase()} NEVER OPENED IT  `
+                            : 'EXPIRED  '
+                          : f.declinedBy
+                            ? `${f.declinedBy.toUpperCase()} PASSED  `
+                            : 'DECLINED  '}
+                      </span>
+                      <span className="act" onClick={() => copyNudge(f)}>
+                        [COPY DM]
+                      </span>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+            </>
+          )}
+        </AdminSection>
+
+        {/* ── INVITE CHAIN ───────────────────────────────────────── */}
+        <AdminSection title={'INVITE CHAIN'} innerRef={chainRef}>
+          <div className="line">
+            <span
+              className="act"
+              onClick={() => {
+                setFolded(
+                  new Set(
+                    (state?.codes ?? [])
+                      .filter((c) => c.issuer_id === null)
+                      .map((c) => c.code)
+                  )
+                );
+                setOpenRows(new Set());
+              }}
+            >
+              [COLLAPSE ALL]
+            </span>{' '}
+            <span className="act" onClick={() => setFolded(new Set())}>
+              [EXPAND ALL]
+            </span>
+          </div>
+          <div className="line dim">
+            {[
+              '■ guest',
+              '· open invite',
+              '✗ declined / expired',
+              '⊘ removed by you',
+              '† killed / retired when full',
+            ].map((item, i) => (
+              <React.Fragment key={item}>
+                {i > 0 && '   '}
+                <span className="nw">{item}</span>
+              </React.Fragment>
+            ))}
+          </div>
+          <div className="line dim">
+            ← NAME invited them · → NAME is who an invite is for · tap a row
+            for its chain, code and actions
+          </div>
+          {state && renderChainSummary(state.codes)}
+          {state && state.codes.length > 0 && renderFind(state.codes)}
+          {state && state.codes.length > 0 ? (
+            renderTree(state.codes)
+          ) : (
+            <div className="line dim">NO CODES YET. MINT A SEED.</div>
+          )}
+        </AdminSection>
+
+        <AddressMailPanel />
 
         {/* ── APPLE WALLET ───────────────────────────────────────── */}
         {/* Passes follow the settings on their own: edit DATE, TIME or WHERE
@@ -1895,8 +2031,7 @@ export default function Admin() {
             after it. These buttons are for testing, and for when that
             doesn't happen. */}
         {state?.wallet && (
-          <div className="admin-block">
-            <div className="line dim">── APPLE WALLET ─────────────────────</div>
+          <AdminSection title={'APPLE WALLET'}>
             {!state.wallet.apple ? (
               <div className="line dim">NOT SET UP. SEE RUNBOOK → WALLET PASSES.</div>
             ) : (
@@ -1956,214 +2091,21 @@ export default function Admin() {
                 {walletMsg && <div className={`line ${walletMsg.bad ? 'warn' : 'ok'}`}>{walletMsg.text}</div>}
               </>
             )}
-          </div>
+          </AdminSection>
         )}
 
-        <AddressMailPanel />
-
-        {/* ── TICKET TIERS ───────────────────────────────────────── */}
-        {state && (
-          <TierEditor
-            tiers={state.settings.tiers ?? []}
-            splitPct={state.settings.splitPct}
-            venueFirst={state.settings.venueFirst}
-            passCardFee={!!state.settings.passCardFee}
-            sales={state.sales}
-            capacity={state.counts.capacity}
-            post={post}
-            say={setMsg}
-            refresh={refresh}
-          />
+        {/* Google passes update the same way (lib/googleLive.ts). */}
+        {state?.wallet?.google.on && (
+          <AdminSection title={'GOOGLE WALLET'}>
+            <div className="line">{`${state.wallet.google.passes} SAVE LINK${state.wallet.google.passes === 1 ? '' : 'S'} OPENED`}</div>
+            <div className="line dim">
+              THEY FOLLOW THE SETTINGS, AND GET THE ADDRESS ALERT WITH APPLE&apos;S. THE BUTTONS BELOW COVER BOTH.
+            </div>
+          </AdminSection>
         )}
-
-        {/* ── GUEST LIST ─────────────────────────────────────────── */}
-        {state && (
-          <GuestListPanel
-            passes={state.passes ?? []}
-            colors={state.palette.map((p) => p.name)}
-            post={post}
-            say={setMsg}
-            refresh={refresh}
-          />
-        )}
-
-        {/* ── VENUE ──────────────────────────────────────────────── */}
-        {/* The venue's own Stripe account (Connect): tickets are sold through
-            it once Stripe has cleared it, and the venue's first cut is
-            settled from here after the night. */}
-        {state && <VenuePanel post={post} say={setMsg} refresh={refresh} />}
-
-        {/* ── FREE SLOTS ─────────────────────────────────────────── */}
-        {/* Declined invitations nobody has refilled. Each row is a guest who
-            is owed a replacement and almost certainly does not know it — the
-            site cannot reach them, so the nudge goes out by DM from the
-            account they already had to follow. */}
-        <div className="admin-block">
-          <div className="line dim">
-            ── FREE SLOTS ({state?.freeSlots?.length ?? 0}) ──────────────
-          </div>
-          {!state?.freeSlots?.length ? (
-            <div className="line dim">  NOBODY IS WAITING ON A REPLACEMENT.</div>
-          ) : (
-            <>
-              <div className="line dim">
-                {'  '}DM EACH FROM {state.settings.igHandle}.
-              </div>
-              <div className="line dim">
-                {'  '}THEY REFILL IT ON THEIR OWN SCREEN.
-              </div>
-              <div className="line">&nbsp;</div>
-              {state.freeSlots.map((f) => {
-                const hex =
-                  state.palette.find((p) => p.name === f.chainColor)?.hex ??
-                  undefined;
-                return (
-                  <React.Fragment key={`${f.inviterCode}-${f.slot}`}>
-                    <div className="line">
-                      {'  '}
-                      <span style={hex ? { color: hex } : undefined}>
-                        {f.chainColor ?? '—'}
-                      </span>{' '}
-                      {f.position != null
-                        ? `#${String(f.position).padStart(2, '0')} `
-                        : ''}
-                      {f.inviterName.toUpperCase()}
-                      {' // INVITE '}
-                      {f.slot}
-                    </div>
-                    {/* Who passed, and the action, on their own line: a long
-                        name beside a button wrapped into an unreadable mess
-                        on a phone. */}
-                    <div className="line">
-                      {'    '}
-                      <span className="dim">
-                        {f.expired
-                          ? f.declinedBy
-                            ? `${f.declinedBy.toUpperCase()} NEVER OPENED IT  `
-                            : 'EXPIRED  '
-                          : f.declinedBy
-                            ? `${f.declinedBy.toUpperCase()} PASSED  `
-                            : 'DECLINED  '}
-                      </span>
-                      <span className="act" onClick={() => copyNudge(f)}>
-                        [COPY DM]
-                      </span>
-                    </div>
-                  </React.Fragment>
-                );
-              })}
-            </>
-          )}
-        </div>
-
-        {/* ── INVITE CHAIN ───────────────────────────────────────── */}
-        <div className="admin-block" ref={chainRef}>
-          <div className="line dim">
-            ── INVITE CHAIN ─────────────────────{' '}
-            <span
-              className="act"
-              onClick={() => {
-                setFolded(
-                  new Set(
-                    (state?.codes ?? [])
-                      .filter((c) => c.issuer_id === null)
-                      .map((c) => c.code)
-                  )
-                );
-                setOpenRows(new Set());
-              }}
-            >
-              [COLLAPSE ALL]
-            </span>{' '}
-            <span className="act" onClick={() => setFolded(new Set())}>
-              [EXPAND ALL]
-            </span>
-          </div>
-          <div className="line dim">
-            {[
-              '■ guest',
-              '· open invite',
-              '✗ declined / expired',
-              '⊘ removed by you',
-              '† killed / retired when full',
-            ].map((item, i) => (
-              <React.Fragment key={item}>
-                {i > 0 && '   '}
-                <span className="nw">{item}</span>
-              </React.Fragment>
-            ))}
-          </div>
-          <div className="line dim">
-            ← NAME invited them · → NAME is who an invite is for · tap a row
-            for its chain, code and actions
-          </div>
-          {state && renderChainSummary(state.codes)}
-          {state && state.codes.length > 0 && renderFind(state.codes)}
-          {state && state.codes.length > 0 ? (
-            renderTree(state.codes)
-          ) : (
-            <div className="line dim">NO CODES YET. MINT A SEED.</div>
-          )}
-        </div>
-
-        {/* ── DEMO WORLD ─────────────────────────────────────────── */}
-        <div className="admin-block">
-          <div className="line dim">
-            ── DEMO WORLD ───────────────────────{' '}
-            <span className="act" onClick={() => setShowDemo(!showDemo)}>
-              [{showDemo ? 'HIDE' : 'SHOW'}]
-            </span>
-          </div>
-          {showDemo && (
-            <>
-              <div className="line dim">
-                A full copy of the party mechanics with its own counter. Demo
-                codes run the real flow but never touch the guest list, door list,
-                or CSV export.
-              </div>
-              {d && (
-                <div className="line">
-                  <Pairs
-                    items={[
-                      ['DEMO ACCEPTED', `${d.accepted}/${d.capacity}`],
-                      ['REMAINING', d.remaining],
-                      ['PENDING', d.pending],
-                      ['DECLINED', d.declined],
-                      ['DEAD', d.dead],
-                    ]}
-                  />
-                </div>
-              )}
-              {seedPicker('demo')}
-              <div className="line">
-                <span className="act" onClick={() => generate('demo')}>
-                  {mintLabel('demo')}
-                </span>{' '}
-                <span className="act" onClick={purgeDemo}>
-                  [PURGE DEMO WORLD]
-                </span>
-              </div>
-              {batchBlock('demo')}
-              {minters.demo.note && <div className="line warn">{minters.demo.note}</div>}
-              {state && state.demoCodes.length > 0 ? (
-                renderTree(state.demoCodes, true)
-              ) : (
-                <div className="line dim">
-                  NO DEMO CODES. MINT ONE AND OPEN IT ON THE MAIN SITE.
-                </div>
-              )}
-            </>
-          )}
-        </div>
 
         {/* ── DOOR LIST ──────────────────────────────────────────── */}
-        <div className="admin-block">
-          <div className="line dim">
-            ── DOOR LIST ({state?.guests.length ?? 0})
-            {arrived ? ` · ${arrived} IN` : ''}
-            {cameras ? ` · ${cameras} CAMERA${cameras === 1 ? '' : 'S'} TO HAND OUT` : ''}{' '}
-            ───────────
-          </div>
+        <AdminSection title={`DOOR LIST (${state?.guests.length ?? 0})${arrived ? ` · ${arrived} IN` : ''}${cameras ? ` · ${cameras} CAMERA${cameras === 1 ? '' : 'S'} TO HAND OUT` : ''}`}>
           <div className="line">
             <a className="act" href="/door" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>
               [OPEN DOOR SCANNER]
@@ -2277,11 +2219,54 @@ export default function Admin() {
           ) : (
             <div className="line dim">NOBODY HAS ACCEPTED YET.</div>
           )}
-        </div>
+        </AdminSection>
+
+        {/* ── DEMO WORLD ─────────────────────────────────────────── */}
+        <AdminSection title={'DEMO WORLD'} onToggle={setShowDemo}>
+          {showDemo && (
+            <>
+              <div className="line dim">
+                A full copy of the party mechanics with its own counter. Demo
+                codes run the real flow but never touch the guest list, door list,
+                or CSV export.
+              </div>
+              {d && (
+                <div className="line">
+                  <Pairs
+                    items={[
+                      ['DEMO ACCEPTED', `${d.accepted}/${d.capacity}`],
+                      ['REMAINING', d.remaining],
+                      ['PENDING', d.pending],
+                      ['DECLINED', d.declined],
+                      ['DEAD', d.dead],
+                    ]}
+                  />
+                </div>
+              )}
+              {seedPicker('demo')}
+              <div className="line">
+                <span className="act" onClick={() => generate('demo')}>
+                  {mintLabel('demo')}
+                </span>{' '}
+                <span className="act" onClick={purgeDemo}>
+                  [PURGE DEMO WORLD]
+                </span>
+              </div>
+              {batchBlock('demo')}
+              {minters.demo.note && <div className="line warn">{minters.demo.note}</div>}
+              {state && state.demoCodes.length > 0 ? (
+                renderTree(state.demoCodes, true)
+              ) : (
+                <div className="line dim">
+                  NO DEMO CODES. MINT ONE AND OPEN IT ON THE MAIN SITE.
+                </div>
+              )}
+            </>
+          )}
+        </AdminSection>
 
         {/* ── DANGER ─────────────────────────────────────────────── */}
-        <div className="admin-block">
-          <div className="line warn">── DANGER ZONE ──────────────────────</div>
+        <AdminSection title={'DANGER ZONE'} danger>
           <div className="line dim">
             Erases the live party: every code, guest and chain, and the seat count
             back to zero. Event settings and the demo world stay. This cannot be
@@ -2295,7 +2280,7 @@ export default function Admin() {
               [PURGE LIVE WORLD]
             </span>
           </div>
-        </div>
+        </AdminSection>
 
         <div className="line dim">AUTO-REFRESH 15S</div>
       </div>

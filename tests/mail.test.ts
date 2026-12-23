@@ -15,6 +15,10 @@ import { sendNudge, NO_FORWARD } from '../lib/guestmail';
 import { chainColor } from '../lib/config';
 import { POST as revealed } from '../app/api/revealed/route';
 import { sendTestMails } from '../lib/testMail';
+import { mailableGuests, sendToGuest } from '../lib/manualMail';
+import { sendDueBackMails } from '../lib/backMail';
+import { POST as decline } from '../app/api/decline/route';
+import { POST as texted } from '../app/api/decline/texted/route';
 import { reset, guest } from './helpers';
 
 let sent: { to: string; subject: string; text: string; html?: string }[] = [];
@@ -124,4 +128,37 @@ test('the test button sends one of each mail and never the real address', async 
   assert.deepEqual(await sendTestMails('me@x.test', 'https://x.test'), { ok: true, sent: 6 });
   assert.equal(sent.length, 6);
   assert.ok(sent.every((m) => m.to === 'me@x.test' && !m.text.includes('REAL ST')));
+});
+
+test('one mail by hand: only what is true for that guest', async () => {
+  await reset(40);
+  const { code } = await guest('MIA LANE');
+  await setGuestEmail(code, 'mia@x.test');
+  const [{ id }] = await mailableGuests();
+  assert.equal((await sendToGuest('declined', id, 'https://x.test')).ok, false);
+  assert.deepEqual(await sendToGuest('nudge', id, 'https://x.test'), { ok: true, to: 'mia@x.test' });
+  assert.equal(sent.length, 1);
+  assert.equal(await sendNudges('https://x.test'), 0);
+  assert.deepEqual(await sendTestMails('me@x.test', 'https://x.test', 'nudge'), { ok: true, sent: 1 });
+});
+
+test('the came-back mail goes only when no text did', async () => {
+  await reset(40);
+  const { code, invites } = await guest('MIA LANE');
+  await setGuestEmail(code, 'mia@x.test');
+  const token = 'a'.repeat(32);
+  const post = (body: object) => new Request('https://x.test/api', { method: 'POST', body: JSON.stringify(body) });
+  const later = () => q(`UPDATE codes SET mail_back_due = now() - interval '1 minute' WHERE mail_back_due IS NOT NULL`);
+
+  await decline(post({ code: invites[0].code, back: token }));
+  assert.equal(await sendDueBackMails('https://x.test'), 0);
+  await texted(post({ back: token }));
+  await later();
+  assert.equal(await sendDueBackMails('https://x.test'), 0);
+
+  await decline(post({ code: invites[1].code }));
+  await later();
+  assert.equal(await sendDueBackMails('https://x.test'), 1);
+  assert.equal(sent.length, 1);
+  assert.equal(await sendDueBackMails('https://x.test'), 0);
 });

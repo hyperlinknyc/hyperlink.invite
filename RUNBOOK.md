@@ -182,6 +182,9 @@ Gmail: turn on 2-Step Verification for the account, make an app password at
 out from that address and replies land there. Gmail limits how much a personal
 account sends per day, and every mail below counts.
 
+- A decline is mailed to the inviter only if the guest's text back was not sent
+  (or its link opened) within 30 minutes; the next visit or the daily cron
+  sends it.
 - Guests get: the acceptance mail, invite came back, invite expired, the
   unpaid reminder, and **invite running out**: once per invitation, when it is
   unopened with 24 hours or less left. It is checked on every visit and by a
@@ -189,8 +192,9 @@ account sends per day, and every mail below counts.
   screen to send again, on any device.
 - Once a guest has seen their chain colour on the site, their mail takes it,
   and the acceptance (when re-sent) and address mails offer Add to Wallet.
-- `[SEND ME TEST EMAILS]`, in the same block, sends one of each guest mail with
-  made-up details to the address you type.
+- In the same block: `[SEND TEST]` sends a picked guest mail (or all six) with
+  made-up details to the address you type, and `[SEND TO GUEST]` sends a picked
+  one, built from their real details, to one live guest after a confirm.
 - Every guest mail ends by asking them not to forward it. Email cannot
   actually be locked against forwarding.
 - `/admin` → ADDRESS EMAIL → `[SEND ADDRESS EMAILS]`, once the address is out,
