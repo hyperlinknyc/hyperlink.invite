@@ -1,39 +1,36 @@
 'use client';
 
 // The music under the invite. It is unlocked by the first tap (phones play
-// nothing without one), starts with the opening film, muffled as if through a
-// door, opens up on the slam, sits back under the cards and loops for as long
-// as the guest stays. The chain's analyzer reads it (see chainWave.ts).
+// nothing without one). While the opening film closes the mark, the drop is
+// heard from outside the door, a low-pass lifting; on the slam it plays in the
+// clear, sits back under the cards and loops for as long as the guest stays.
+// The chain's analyzer reads it (see chainWave.ts).
 
 /** The licensed track is not committed (this repository is public): its
  *  address comes from the build's settings. Without one, an original stand-in
  *  loop plays. Both are cut the same way: SLAM_S of lead-in, then BARS that
- *  loop, at 130 BPM. */
+ *  loop, at 130 BPM. The site makes its own lead-in from the loop, and starts
+ *  the track at SLAM_S. */
 const TRACK = process.env.NEXT_PUBLIC_MUSIC_URL;
 const SRC = TRACK || '/music/placeholder-1.mp3';
-/** The licensed file comes with the club outside the door already mixed into
- *  its lead-in, so it plays as it is. The stand-in gets it added here. */
-const BAKED = !!TRACK;
 const BARS = TRACK ? 119 : 8;
-/** The club behind the door: our own effects, over the lead-in and the slam. */
-const DOOR_SRC = '/music/door-1.mp3';
 const BAR_S = 240 / 130;
 /** The longest the film waits for the sound. */
 const READY_WAIT_MS = 4000;
-/** The club behind the door, and how far the song sits back to leave it room. */
-const DOOR_LEVEL = 1.8;
-const LEAD_IN_LEVEL = 0.4;
 /** Seconds into the track file where the drop hits. */
 const SLAM_S = 1.7;
-/** The same hit in the film now showing, and how long it runs. The film joins
- *  the track this far into its lead-in, so the two hits land together. */
-const FILM_SLAM_S = 35 / 30;
-const FILM_END_S = 201 / 30;
-const FILM_FROM_S = SLAM_S - FILM_SLAM_S;
+/** The same hit in the film now showing, and how long it runs. */
+const FILM_SLAM_S = 55 / 30;
+const FILM_END_S = 221 / 30;
+/** Outside the door: the drop itself from a few bars in, so its kicks are on
+ *  the beat when the door opens, under a low-pass that lifts from and to. */
+const OUTSIDE_AT_S = SLAM_S + 4 * BAR_S - FILM_SLAM_S;
+const OUTSIDE_HZ = [260, 1700] as const;
+const OUTSIDE_LEVEL = [0.55, 0.9] as const;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
 /** Full level until the film is over, then back under the cards. */
-const DUCK_AT_S = FILM_FROM_S + FILM_END_S;
+const DUCK_AT_S = SLAM_S + FILM_END_S - FILM_SLAM_S;
 const DUCK_TO = 0.65;
 
 let ctx: AudioContext | null = null;
@@ -49,8 +46,8 @@ let bins = new Float32Array(0);
 /** Fetch early, so the film does not wait on it. */
 export function preloadSound() {
   data ??= Promise.all(
-    [SRC, BAKED ? null : DOOR_SRC].map((url) =>
-      (url ? fetch(url) : Promise.reject())
+    [SRC].map((url) =>
+      fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : null))
         .catch(() => null),
     ),
@@ -100,58 +97,61 @@ export async function startSound(fromSlam = false) {
   started = true;
   const c = ctx;
   const asked = performance.now();
-  const [b, fx] = (await buffers) ?? [];
+  const [b] = (await buffers) ?? [];
   if (!b) return;
   // A slow line: skip what has already gone by, so the slam still lines up.
-  const late = Math.max(0, (performance.now() - asked) / 1000);
-  const offset = fromSlam ? SLAM_S : Math.min(FILM_FROM_S + late, SLAM_S);
-  const t0 = c.currentTime - offset;
-  const at = (s: number) => Math.max(c.currentTime, t0 + s);
+  const late = Math.min(FILM_SLAM_S, (performance.now() - asked) / 1000);
+  const now = c.currentTime;
+  const wait = fromSlam ? 0 : FILM_SLAM_S - late;
+  const slam = now + wait;
+  // `at(s)`: when the track reaches `s` seconds.
+  const at = (s: number) => Math.max(now, slam - SLAM_S + s);
 
-  const src = c.createBufferSource();
-  src.buffer = b;
-  src.loop = true;
-  src.loopStart = SLAM_S;
-  src.loopEnd = SLAM_S + BARS * BAR_S;
-
-  const outside = !BAKED && offset < SLAM_S;
-  const door = c.createBiquadFilter();
-  door.type = 'lowpass';
-  if (outside) {
-    door.frequency.setValueAtTime(750, c.currentTime);
-    door.frequency.setValueAtTime(750, at(SLAM_S - 0.006));
-    door.frequency.exponentialRampToValueAtTime(20000, at(SLAM_S));
-  } else door.frequency.value = 20000;
-
-  const level = c.createGain();
-  level.gain.setValueAtTime(0.0001, c.currentTime);
-  if (outside) {
-    level.gain.linearRampToValueAtTime(LEAD_IN_LEVEL, at(0.25));
-    level.gain.setValueAtTime(LEAD_IN_LEVEL, at(SLAM_S - 0.006));
-    level.gain.linearRampToValueAtTime(1, at(SLAM_S));
-  } else level.gain.linearRampToValueAtTime(1, c.currentTime + 0.25);
-  level.gain.setValueAtTime(1, at(DUCK_AT_S));
-  level.gain.linearRampToValueAtTime(DUCK_TO, at(DUCK_AT_S + 1.5));
-
-  levelGain = level;
   analyser = c.createAnalyser();
   analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0.5;
   bins = new Float32Array(analyser.frequencyBinCount);
   muteGain = c.createGain();
   muteGain.gain.value = muted ? 0 : VOLUME;
-
   // The analyzer sits before the mute, so the chain keeps moving on silent.
-  src.connect(door).connect(level).connect(analyser).connect(muteGain).connect(c.destination);
-  src.start(0, offset);
-  if (fx && !fromSlam) {
-    const club = c.createBufferSource();
-    club.buffer = fx;
-    const boost = c.createGain();
-    boost.gain.value = DOOR_LEVEL;
-    club.connect(boost).connect(analyser);
-    club.start(0, offset);
-  }
+  analyser.connect(muteGain).connect(c.destination);
+
+  const src = c.createBufferSource();
+  src.buffer = b;
+  src.loop = true;
+  src.loopStart = SLAM_S;
+  src.loopEnd = SLAM_S + BARS * BAR_S;
+  const level = c.createGain();
+  level.gain.setValueAtTime(1, now);
+  level.gain.setValueAtTime(1, at(DUCK_AT_S));
+  level.gain.linearRampToValueAtTime(DUCK_TO, at(DUCK_AT_S + 1.5));
+  levelGain = level;
+  src.connect(level).connect(analyser);
+  src.start(slam, SLAM_S);
+
+  if (wait <= 0) return;
+  const out = c.createBufferSource();
+  out.buffer = b;
+  const gain = c.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[0], now + Math.min(0.3, wait / 2));
+  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[1], Math.max(now + Math.min(0.3, wait / 2), slam - 0.012));
+  gain.gain.linearRampToValueAtTime(0.0001, slam);
+  // Two in a row: one low-pass alone lets too much of the room through.
+  const walls = [0, 1].map(() => {
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    // The same curve from wherever a late start joins it.
+    const curve = Float32Array.from({ length: 64 }, (_, i) => {
+      const q = (late + (wait * i) / 63) / FILM_SLAM_S;
+      return OUTSIDE_HZ[0] * Math.pow(OUTSIDE_HZ[1] / OUTSIDE_HZ[0], Math.pow(q, 1.5));
+    });
+    f.frequency.setValueCurveAtTime(curve, now, wait);
+    return f;
+  });
+  out.connect(walls[0]).connect(walls[1]).connect(gain).connect(analyser);
+  out.start(now, OUTSIDE_AT_S + late);
+  out.stop(slam);
 }
 
 /** The film was skipped: bring the music back under the cards now. */

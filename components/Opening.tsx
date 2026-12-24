@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { INTRO_MS, Logo } from './Logo';
 
-/** The opening: the two halves of the mark slam shut on the drop, it pulses
- *  four times, the chain glides in and locks, every chain colour takes a beat,
+/** The opening: the two halves of the mark glide shut over four beats and
+ *  meet on the drop, then the count of four is the mark, a link on the left, one
+ *  on the right and all together,, the chain glides in and locks, every chain colour takes a beat,
  *  and it flashes back to off white and slips out. Timed to the track's
  *  130 BPM (see soundtrack.ts: FILM_SLAM_S and FILM_END_S). A tap skips it.
  *
@@ -13,7 +14,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/chain-6.bin';
+const SRC = '/opening/chain-7.bin';
 const FPS = 30;
 
 /** Frames in hand before it starts: enough to ride out a hiccup. */
