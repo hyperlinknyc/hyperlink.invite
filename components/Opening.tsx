@@ -5,8 +5,8 @@ import { INTRO_MS, Logo } from './Logo';
 
 /** The opening: the mark builds on a count of four (the dash, the left half,
  *  the right half, then together on the drop), it bounces, the chain glides in
- *  from both sides and locks, every colour takes a beat, and it flashes back to
- *  off white and slips out. Timed to the track's 130 BPM (see soundtrack.ts:
+ *  from both sides and locks, the whole chain pulses off white for a count of
+ *  four, then runs the colours in sixteenths for four more and slips out. Timed to the track's 130 BPM (see soundtrack.ts:
  *  FILM_SLAM_S and FILM_END_S). A tap skips it.
  *
  *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
@@ -14,11 +14,13 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/chain-10.bin';
+const SRC = '/opening/chain-11.bin';
 const FPS = 30;
 
 /** The drop's frame, and the beat in frames: the whole screen lights in the
- *  film's colour on each, so the hit is not held to the square of the film. */
+ *  film's colour on each, so the hit is not held to the square of the film.
+ *  The screen takes a new colour on the beat only: the film changes in
+ *  sixteenths, and a full screen flashing that fast is a seizure risk. */
 const DROP = 46;
 const BEAT = (30 * 60) / 130;
 const light = (frame: number) => {
@@ -175,12 +177,15 @@ export function Opening({
     };
     // The film's colour of the moment, read off the dash at its centre.
     const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    let lit = -1; // the beat whose colour the screen is wearing
     const glow = (p: Pic, frame: number) => {
       const el = glowRef.current;
       const a = light(frame);
       if (!el || !dot) return;
       el.style.opacity = String(a);
-      if (!a) return;
+      const beat = Math.floor((frame - DROP) / BEAT);
+      if (!a || beat === lit) return;
+      lit = beat;
       dot.drawImage(p, 480, 480, 1, 1, 0, 0, 1, 1);
       const [r, g, b] = dot.getImageData(0, 0, 1, 1).data;
       el.style.color = `rgb(${r},${g},${b})`;
