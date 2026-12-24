@@ -268,7 +268,7 @@ test('the checkout charges the fee on top, and moves it with the camera', async 
   // The receipt and the venue's dashboard itemize it, so the total explains itself.
   assert.equal(
     intents.get(live.id)!.description,
-    'HYPERLINK — TICKET $20 + DISPOSABLE CAMERA $15 + CARD PROCESSING FEE $1.36'
+    'HYPERLINK — TICKET $20 + DISPOSABLE CAMERA (SOUVENIR, YOU DEVELOP IT) $15 + CARD PROCESSING FEE $1.36'
   );
 
   // Admin turns it off: the next visit takes it off the same intent.
