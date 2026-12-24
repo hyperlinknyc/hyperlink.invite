@@ -7,7 +7,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  the right half), slams together on the track's drop, the chain slides in
  *  from both sides and takes a colour a beat, and it ends on a white hit that
  *  dissolves into the first card. Timed to the track's 135 BPM (see
- *  soundtrack.ts: FILM_SLAM_S and FILM_END_S). A tap skips it.
+ *  soundtrack.ts: FILM_SLAM_S). A tap skips it.
  *
  *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
  *  refuse, delay or hide videos that start by themselves, and each did it
