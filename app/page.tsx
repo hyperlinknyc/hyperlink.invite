@@ -2559,6 +2559,16 @@ export default function Home() {
       : phase === 'email' || phase === 'recover'
         ? 'email'
         : null;
+  // What the phone should offer to fill. Ask for one part of a name and it
+  // must offer that part only, never the whole thing.
+  const autofill =
+    contact !== 'name'
+      ? 'email'
+      : phase === 'claimname'
+        ? 'given-name'
+        : invitedNameRef.current
+          ? 'family-name'
+          : 'name';
   /** Send what is in the visible field. Still inside the tap, so the hidden
    *  field can take the keyboard over for whatever is asked next. */
   const submitContact = () => {
@@ -2673,17 +2683,25 @@ export default function Home() {
           >
             <input
               ref={contactRef}
-              key={contact}
+              key={autofill}
               className="contact-field"
-              name={contact}
-              id={contact}
+              name={autofill}
+              id={autofill}
               type={contact === 'email' ? 'email' : 'text'}
-              autoComplete={contact}
+              autoComplete={autofill}
               autoCapitalize={contact === 'name' ? 'words' : 'none'}
               autoCorrect="off"
               spellCheck={false}
               enterKeyHint="go"
-              aria-label={contact === 'name' ? 'full name' : 'email'}
+              aria-label={
+                autofill === 'given-name'
+                  ? 'first name'
+                  : autofill === 'family-name'
+                    ? 'last name'
+                    : autofill === 'name'
+                      ? 'full name'
+                      : 'email'
+              }
               value={input}
               onChange={(e) => setInput(e.target.value)}
               // Not the screen's tap, which would take the caret back.
