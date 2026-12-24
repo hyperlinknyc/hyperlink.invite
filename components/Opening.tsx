@@ -6,7 +6,7 @@ import { INTRO_MS, Logo } from './Logo';
 /** The opening: the mark builds on a count of four (the dash, the left half,
  *  the right half, then together on the drop), it bounces, the chain glides in
  *  from both sides and locks, the whole chain pulses off white for a count of
- *  four, then six colours light it link by link and flow outward, and it slips out. Timed to the track's 130 BPM (see soundtrack.ts:
+ *  four, then takes six hits, a colour a beat, bursts through all six and slips out. Timed to the track's 130 BPM (see soundtrack.ts:
  *  FILM_SLAM_S and FILM_END_S). A tap skips it.
  *
  *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
@@ -14,7 +14,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/chain-16.bin';
+const SRC = '/opening/chain-17.bin';
 const FPS = 30;
 
 /** The drop's frame, and the beat in frames: the whole screen lights in the
