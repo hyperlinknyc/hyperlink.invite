@@ -25,8 +25,12 @@ const FILM_END_S = 212 / 30;
 /** Outside the door: the drop itself from a few bars in, so its kicks are on
  *  the beat when the door opens, under a low-pass that lifts from and to. */
 const OUTSIDE_AT_S = SLAM_S + 4 * BAR_S - FILM_SLAM_S;
-const OUTSIDE_HZ = [260, 1700] as const;
-const OUTSIDE_LEVEL = [0.55, 0.9] as const;
+const OUTSIDE_HZ = [500, 2200] as const;
+const OUTSIDE_LEVEL = [0.4, 0.65] as const;
+/** A phone's speaker plays next to nothing under ~400 Hz, which is where a
+ *  muffled club lives. Driving what gets through the walls adds harmonics
+ *  higher up, so the thump is heard on a phone too. */
+const OUTSIDE_DRIVE = 3;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
 /** Full level until the film is over, then back under the cards. */
@@ -134,8 +138,8 @@ export async function startSound(fromSlam = false) {
   out.buffer = b;
   const gain = c.createGain();
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[0], now + Math.min(0.3, wait / 2));
-  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[1], Math.max(now + Math.min(0.3, wait / 2), slam - 0.012));
+  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[0], now + Math.min(0.08, wait / 2));
+  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[1], Math.max(now + Math.min(0.08, wait / 2), slam - 0.012));
   gain.gain.linearRampToValueAtTime(0.0001, slam);
   // Two in a row: one low-pass alone lets too much of the room through.
   const walls = [0, 1].map(() => {
@@ -149,7 +153,12 @@ export async function startSound(fromSlam = false) {
     f.frequency.setValueCurveAtTime(curve, now, wait);
     return f;
   });
-  out.connect(walls[0]).connect(walls[1]).connect(gain).connect(analyser);
+  const drive = c.createWaveShaper();
+  drive.curve = Float32Array.from({ length: 1025 }, (_, i) =>
+    Math.tanh(OUTSIDE_DRIVE * (i / 512 - 1)),
+  );
+  drive.oversample = '2x';
+  out.connect(walls[0]).connect(walls[1]).connect(drive).connect(gain).connect(analyser);
   out.start(now, OUTSIDE_AT_S + late);
   out.stop(slam);
 }
