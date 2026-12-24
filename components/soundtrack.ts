@@ -2,8 +2,8 @@
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
 // first tap (phones play nothing without one). The track starts with the
-// opening film, its drop lands as the mark slams shut, it sits back under the
-// cards and loops for as long as the guest stays.
+// opening film, its drop lands as the mark slams shut, and it loops at the same
+// level for as long as the guest stays.
 // The chain's analyzer reads it (see chainWave.ts).
 
 /** The track is not committed (this repository is public): its address comes
@@ -16,20 +16,15 @@ const BAR_S = 240 / 135;
 const READY_WAIT_MS = 4000;
 /** Seconds into the track file where the drop hits. */
 const SLAM_S = 2.013;
-/** The same hit in the film, and how long the film runs. */
+/** The same hit in the film. */
 const FILM_SLAM_S = 60 / 30;
-const FILM_END_S = 214 / 30;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
-/** Full level until the film is over, then back under the cards. */
-const DUCK_AT_S = SLAM_S + FILM_END_S - FILM_SLAM_S;
-const DUCK_TO = 0.65;
 
 let ctx: AudioContext | null = null;
 let data: Promise<ArrayBuffer | null> | null = null;
 let buffer: Promise<AudioBuffer | null> | null = null;
 let analyser: AnalyserNode | null = null;
-let levelGain: GainNode | null = null;
 let muteGain: GainNode | null = null;
 let muted = false;
 let started = false;
@@ -101,30 +96,13 @@ export async function startSound(fromSlam = false) {
   // skips what has already gone by, so the music stays on the film.
   const now = c.currentTime;
   const zero = slam - SLAM_S;
-  // `at(s)`: when the track reaches `s` seconds.
-  const at = (s: number) => Math.max(now, zero + s);
-
   const src = c.createBufferSource();
   src.buffer = b;
   src.loop = true;
   src.loopStart = SLAM_S;
   src.loopEnd = SLAM_S + BARS * BAR_S;
-  const level = c.createGain();
-  level.gain.setValueAtTime(1, now);
-  level.gain.setValueAtTime(1, at(DUCK_AT_S));
-  level.gain.linearRampToValueAtTime(DUCK_TO, at(DUCK_AT_S + 1.5));
-  levelGain = level;
-  src.connect(level).connect(analyser);
-  src.start(at(0), Math.max(0, now - zero));
-}
-
-/** The film was skipped: bring the music back under the cards now. */
-export function duckSound() {
-  if (!ctx || !levelGain) return;
-  const g = levelGain.gain;
-  g.cancelScheduledValues(ctx.currentTime);
-  g.setValueAtTime(g.value, ctx.currentTime);
-  g.linearRampToValueAtTime(DUCK_TO, ctx.currentTime + 1.5);
+  src.connect(analyser);
+  src.start(Math.max(now, zero), Math.max(0, now - zero));
 }
 
 export function setMuted(m: boolean) {
