@@ -179,7 +179,8 @@ function CameraAddon({
       {/* House cameras go round for everyone, free. Said first, so nobody
           buys this thinking it is the only way to take a photo. */}
       <span className="addon-blurb">HOUSE CAMERAS ARE FREE ALL NIGHT.</span>
-      <span className="addon-blurb">THIS ONE GOES HOME WITH YOU.</span>
+      <span className="addon-blurb">THIS ONE IS YOUR SOUVENIR.</span>
+      <span className="addon-blurb">TAKE IT HOME. DEVELOP IT YOURSELF.</span>
     </button>
   );
 }

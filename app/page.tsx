@@ -1314,10 +1314,10 @@ export default function Home() {
       : settingsRef.current;
     await runDeck(
       [
-        // Whoever sent it is the nearest name above.
-        invitationLines(res.invitedName, above[above.length - 1]?.name),
-        // What the night is, and why it is worth the ticket, before any terms.
-        pitchLines(cfg),
+        invitationLines(res.invitedName),
+        // Who picked them (the nearest name above) and what the night is,
+        // before any terms.
+        pitchLines(cfg, above[above.length - 1]?.name, typeof res.expiresIn === 'number'),
         planLines(res.spotsRemaining, res.capacity, cfg),
         rulesLines(),
         // The night itself, beside the answer.

@@ -153,7 +153,7 @@ export async function POST(req: Request) {
     ...(tier || camera || cardFee
       ? [`${tier?.name ?? (listed ? 'GUEST LIST' : 'TICKET')} ${dollars(ticketAmount)}`]
       : []),
-    ...(camera ? [`DISPOSABLE CAMERA ${dollars(camera)}`] : []),
+    ...(camera ? [`DISPOSABLE CAMERA (SOUVENIR, YOU DEVELOP IT) ${dollars(camera)}`] : []),
     ...(cardFee ? [`CARD PROCESSING FEE ${dollars(cardFee)}`] : []),
   ];
   const description = items.length ? `HYPERLINK — ${items.join(' + ')}` : '';

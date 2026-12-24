@@ -132,7 +132,7 @@ function nodesOf(b: ChainBar): Node[] {
     ...b.above.map((a, i) => ({
       key: `up${i}`,
       name: a.name,
-      sub: `#${a.position}`,
+      sub: 'ACCEPTED',
       kind: 'up' as const,
       joined: true,
     })),

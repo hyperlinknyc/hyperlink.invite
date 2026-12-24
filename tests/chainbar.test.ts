@@ -127,15 +127,12 @@ test('the trace card draws the chain with names, and still fits a card', () => {
   assert.ok(C.nodeRevealLines([3, 7, 9], 3, 12).map(lineText).includes('  ORIGIN ─ 007 ─ 009 ─ [ YOU ]'));
 });
 
-test('the invitation says who saved the spot', () => {
-  const text = (ls: ReturnType<typeof C.invitationLines>) => ls.map(lineText);
+test('the pitch names who picked them', () => {
+  const text = (ls: ReturnType<typeof C.pitchLines>) => ls.map(lineText);
   const s = SETTINGS.embedded;
-  assert.ok(text(C.invitationLines('Sam', 'KERA')).includes('KERA SAVED YOU A SPOT.'));
-  assert.ok(text(C.invitationLines('Sam')).includes('SOMEONE SAVED YOU A SPOT.'));
-  // Not addressed to anyone, but sent by someone: still said.
-  assert.ok(text(C.invitationLines(null, 'KERA')).includes('KERA SAVED YOU A SPOT.'));
+  assert.ok(text(C.pitchLines(s, 'Kera')).includes('KERA PICKED YOU.'));
   // A seed's invitation came from nobody.
-  assert.ok(!text(C.invitationLines(null)).some((t) => t.includes('SAVED YOU A SPOT')));
+  assert.ok(text(C.pitchLines(s, null)).includes('SOMEONE PICKED YOU.'));
 });
 
 test('a screen reader hears the chain once, without the ticking', () => {

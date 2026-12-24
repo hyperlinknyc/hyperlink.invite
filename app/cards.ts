@@ -673,31 +673,17 @@ export function addressLines(a: { state: string; address?: string; at?: string }
  * this, about forty lines that scrolled past before [ACCEPT]; nothing in it
  * changed, it was only cut where a reader would draw breath.
  *
- * Card 3: the invitation itself — who it is for, who saved the spot, and
- * what holding it means. The event itself (edition, date, place) waits for
+ * Card 3: the invitation itself — who it is for and what the chain is. The event itself (edition, date, place) waits for
  * the decision card, so it is on screen when they answer.
  */
-export function invitationLines(
-  invitedName?: string | null,
-  /** The first name of whoever sent it, when known: it says who saved the
-   *  spot rather than SOMEONE. */
-  sender?: string | null
-): Line[] {
-  const saved = sender
-    ? `${sender.toUpperCase().slice(0, 20)} SAVED YOU A SPOT.`
-    : 'SOMEONE SAVED YOU A SPOT.';
+export function invitationLines(invitedName?: string | null): Line[] {
   return [
     L('KEY ACCEPTED, DECRYPTING INVITATION ...', 'dim'),
     BLANK,
     // Named by whoever sent it, so the recipient can tell at a glance
     // whether this was meant for them or reached them by accident.
-    ...(invitedName
-      ? [L(`WELCOME, ${invitedName.toUpperCase()}`), L(saved), BLANK]
-      : sender
-        ? [L(saved), BLANK]
-        : []),
+    ...(invitedName ? [L(`WELCOME, ${invitedName.toUpperCase()}`), BLANK] : []),
     L('THE CHAIN IS THE GUEST LIST.'),
-    L('YOU ARE HOLDING A LINK.'),
     // A norm, not a rule, so it sits outside the numbered block. Matched
     // construction so the pair reads as a single statement.
     L('NOBODY CARES WHAT YOU DO OUT THERE'),
@@ -706,37 +692,36 @@ export function invitationLines(
 }
 
 /**
- * Card 3b: the pitch. Straight after the invitation, before any terms: what
- * makes this night unlike any other, and so worth a ticket: how you get in
- * (only by a code, which only a guest can send: the ticket intent refuses
- * anything else, and rule 1 admits the code's holder alone), who that puts in
- * the room, and what nobody is doing. Nothing about the music, which speaks
- * for itself, and nothing on it that is not true of the night. No head
- * count: the capacity is only ever said beside the spots left
- * (spotsLeftShown), on the card after this.
- *
- * It ends on the invite, the one way in either way. No price: the plan card
- * straight after says the cover, and the ticket card shows the scale, so a
- * price here would only be said three times.
+ * Card 3b: the pitch. Straight after the invitation, before any terms: why
+ * this reached them (who picked them), what the night is, and why to answer
+ * now. Nothing about the music, and nothing on it that is not true of the
+ * night. No price and no head count: the cards after this say both.
  */
-export function pitchLines(s: Settings): Line[] {
+export function pitchLines(
+  s: Settings,
+  /** The first name of whoever sent it, when known. */
+  sender?: string | null,
+  /** Their code has a time limit. A seed's never lapses. */
+  lapses?: boolean
+): Line[] {
   return [
-    // Titled like THE RULES: two cards on, and in the words of THE ROOM IS
-    // SEALED: everything under it is who is in the room and how they got in.
-    L('THE ROOM:'),
-    BLANK,
+    // Two breaks fewer than the copy was drafted with: the card has 12 rows
+    // on a phone.
+    L('WHY YOU GOT THIS:'),
+    L(`${sender ? sender.toUpperCase().slice(0, 20) : 'SOMEONE'} PICKED YOU.`),
     // A free night has no tickets to speak of, public or not.
-    ...(s.tickets ? [L('NO PUBLIC TICKETS.')] : []),
-    L('EVERYONE INSIDE WAS CHOSEN BY'),
-    L('SOMEONE ALREADY INSIDE, SO NOBODY'),
-    L('THERE IS A STRANGER TO EVERYONE.'),
+    ...(s.tickets ? [L('THERE ARE NO PUBLIC TICKETS.')] : []),
+    L('THIS IS YOUR WAY INTO'),
+    L('A NIGHT UNLIKE ANY OTHER.'),
     BLANK,
     // The camera seal is said here only: the rules card leaves it to this
     // one, which is also on screen before the tap.
-    L('PHONE CAMERAS SEALED AT THE DOOR.'),
-    L('THE ONLY CAMERAS ARE DISPOSABLES.'),
+    L('PHONE CAMERAS ARE SEALED.'),
+    L('NOBODY IS THERE TO WATCH.'),
     BLANK,
-    L('YOUR INVITE IS THE ONLY WAY IN.'),
+    L('YOU ARE HOLDING A LINK.'),
+    ...(lapses ? [L('IT WILL NOT LAST.')] : []),
+    L("DON'T LET THE CHAIN END WITH YOU."),
   ];
 }
 
@@ -765,7 +750,7 @@ export function planLines(spotsRemaining: number, capacity: number, s: Settings)
  * is the acceptance, so anything we intend to hold someone to at the door has
  * to have been on screen before it. Body text, not warn — amber is danger only.
  *
- * Only what no other card says. The camera seal is THE ROOM's (pitchLines),
+ * Only what no other card says. The camera seal is the pitch's (pitchLines),
  * also before the tap; how the two invites are named and sent is the invite
  * step's, and the agenda just above lists it as BRING TWO PEOPLE.
  */
