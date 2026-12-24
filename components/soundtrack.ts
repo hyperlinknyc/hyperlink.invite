@@ -23,12 +23,17 @@ const READY_WAIT_MS = 4000;
 /** The club behind the door, and how far the song sits back to leave it room. */
 const DOOR_LEVEL = 1.8;
 const LEAD_IN_LEVEL = 0.4;
-/** Seconds from the film's first frame to the slam (frame 51 at 30fps). */
+/** Seconds into the track file where the drop hits. */
 const SLAM_S = 1.7;
+/** The same hit in the film now showing, and how long it runs. The film joins
+ *  the track this far into its lead-in, so the two hits land together. */
+const FILM_SLAM_S = 35 / 30;
+const FILM_END_S = 201 / 30;
+const FILM_FROM_S = SLAM_S - FILM_SLAM_S;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
 /** Full level until the film is over, then back under the cards. */
-const DUCK_AT_S = 4;
+const DUCK_AT_S = FILM_FROM_S + FILM_END_S;
 const DUCK_TO = 0.65;
 
 let ctx: AudioContext | null = null;
@@ -90,7 +95,7 @@ export async function startSound(fromSlam = false) {
   if (!b) return;
   // A slow line: skip what has already gone by, so the slam still lines up.
   const late = Math.max(0, (performance.now() - asked) / 1000);
-  const offset = fromSlam ? SLAM_S : Math.min(late, SLAM_S);
+  const offset = fromSlam ? SLAM_S : Math.min(FILM_FROM_S + late, SLAM_S);
   const t0 = c.currentTime - offset;
   const at = (s: number) => Math.max(c.currentTime, t0 + s);
 

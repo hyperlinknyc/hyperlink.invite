@@ -3,16 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { INTRO_MS, Logo } from './Logo';
 
-/** The steel opening: the mark flickers up as it always has, two steel chains
- *  swing in and slam onto it, and the hit sets off every chain colour. Played
- *  whole every time: the slam is the point.
+/** The opening: the two halves of the mark slam shut on the drop, it pulses
+ *  four times, the chain glides in and locks, every chain colour takes a beat,
+ *  and it flashes back to off white and slips out. Timed to the track's
+ *  130 BPM (see soundtrack.ts: FILM_SLAM_S and FILM_END_S). A tap skips it.
  *
  *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
  *  refuse, delay or hide videos that start by themselves, and each did it
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/steel-4.bin';
+const SRC = '/opening/chain-5.bin';
 const FPS = 30;
 
 /** Frames in hand before it starts: enough to ride out a hiccup. */

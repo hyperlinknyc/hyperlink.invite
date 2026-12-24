@@ -222,6 +222,8 @@ export default function Home() {
   const [intro, setIntro] = useState<'ready' | 'on' | 'over'>('ready');
   const [sound, setSound] = useState(false);
   const introDoneRef = useRef<() => void>(() => {});
+  // When the film began, so the tap that answered cannot also skip it.
+  const filmAtRef = useRef(Infinity);
   // True once a prompt has waited a moment with no keyboard on screen, on a
   // touch device: the guest may not know the screen itself is the way in.
   const [hintReady, setHintReady] = useState(false);
@@ -652,8 +654,8 @@ export default function Home() {
       setGate(false);
       setSound(true);
 
-      // Then the mark, alone and centred on the screen — it flickers up,
-      // steel chains slam onto it, it runs through every colour.
+      // Then the mark, alone and centred on the screen:
+      // the halves slam shut, the chain locks in, every colour takes a beat.
       if (reducedMotion()) {
         setIntro('over');
         void startSound(true);
@@ -2666,7 +2668,13 @@ export default function Home() {
               unlockSound();
               answerRef.current();
             }
-          : undefined
+          : intro === 'on'
+            ? () => {
+                if (performance.now() - filmAtRef.current < 700) return;
+                inputRef.current?.focus({ preventScroll: true });
+                introDoneRef.current();
+              }
+            : undefined
       }
     >
       {gate && (
@@ -2679,9 +2687,13 @@ export default function Home() {
         <Opening
           run={intro === 'on'}
           onDone={() => introDoneRef.current()}
-          onStart={(drawn) => void startSound(drawn)}
+          onStart={(drawn) => {
+            filmAtRef.current = performance.now();
+            void startSound(drawn);
+          }}
         />
       )}
+      {intro === 'on' && <div className="skip-cta">TAP TO SKIP</div>}
     </div>
     {sound && <SoundButton />}
     <Screen

@@ -2654,3 +2654,17 @@ a.ticket-btn:active {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* The way past the opening, faint, once it has had a moment to land. */
+.skip-cta {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 48px);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  opacity: 0;
+  cursor: pointer;
+  animation: skip-in 0.6s ease-out 2.2s forwards;
+}
+@keyframes skip-in {
+  to { opacity: 0.45; }
+}
