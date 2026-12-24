@@ -16,6 +16,8 @@ import {
 } from '@/components/Terminal';
 import { lineText } from '@/components/lines';
 import { Opening } from '@/components/Opening';
+import { SoundButton } from '@/components/SoundButton';
+import { preloadSound, startSound, unlockSound } from '@/components/soundtrack';
 import {
   FALLBACK,
   reducedMotion,
@@ -218,6 +220,7 @@ export default function Home() {
   // 'ready' until it plays (the film is loading), 'on' while it does, 'over'
   // once it has, which takes it off the page.
   const [intro, setIntro] = useState<'ready' | 'on' | 'over'>('ready');
+  const [sound, setSound] = useState(false);
   const introDoneRef = useRef<() => void>(() => {});
   // True once a prompt has waited a moment with no keyboard on screen, on a
   // touch device: the guest may not know the screen itself is the way in.
@@ -634,12 +637,26 @@ export default function Home() {
         }
       }
 
-      // The mark comes first, alone and centred on the screen — it flickers
-      // up, steel chains slam onto it, it runs through every colour — so the page reads as
-      // a real, branded thing before anything is asked of the guest or any
-      // code starts to print.
+      preloadSound();
+
+      // /back is the link a guest who declined texts to whoever invited
+      // them: the same terminal, opened to welcome the inviter back.
+      const onBack = window.location.pathname.replace(/\/+$/, '') === '/back';
+      onBackRef.current = onBack;
+      setCameBack(onBack);
+
+      // First the line rings, and the guest picks up (see `gate` above). The
+      // tap is also what lets the phone play the music under the opening.
+      setGate(true);
+      await answered;
+      setGate(false);
+      setSound(true);
+
+      // Then the mark, alone and centred on the screen — it flickers up,
+      // steel chains slam onto it, it runs through every colour.
       if (reducedMotion()) {
         setIntro('over');
+        void startSound(true);
       } else {
         await new Promise<void>((r) => {
           introDoneRef.current = r;
@@ -649,16 +666,6 @@ export default function Home() {
         await new Promise<void>((r) => setTimeout(r, 350)); // a beat of black
       }
 
-      // /back is the link a guest who declined texts to whoever invited
-      // them: the same terminal, opened to welcome the inviter back.
-      const onBack = window.location.pathname.replace(/\/+$/, '') === '/back';
-      onBackRef.current = onBack;
-      setCameBack(onBack);
-
-      // Then the line rings, and the guest picks up (see `gate` above).
-      setGate(true);
-      await answered;
-      setGate(false);
       const status = await statusP;
       if (status?.settings) settingsRef.current = status.settings;
 
@@ -2655,6 +2662,7 @@ export default function Home() {
               // Inside the tap: takes focus (no keyboard yet — see inputMode)
               // so the input can raise it later without another tap.
               inputRef.current?.focus({ preventScroll: true });
+              unlockSound();
               answerRef.current();
             }
           : undefined
@@ -2667,9 +2675,14 @@ export default function Home() {
         </div>
       )}
       {intro !== 'over' && (
-        <Opening run={intro === 'on'} onDone={() => introDoneRef.current()} />
+        <Opening
+          run={intro === 'on'}
+          onDone={() => introDoneRef.current()}
+          onStart={(drawn) => void startSound(drawn)}
+        />
       )}
     </div>
+    {sound && <SoundButton />}
     <Screen
       done={done}
       foot={foot}

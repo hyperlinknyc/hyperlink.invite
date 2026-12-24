@@ -1,0 +1,133 @@
+'use client';
+
+// The music under the invite. It is unlocked by the first tap (phones play
+// nothing without one), starts with the opening film, muffled as if through a
+// door, opens up on the slam, sits back under the cards and loops for as long
+// as the guest stays. The chain's analyzer reads it (see chainWave.ts).
+
+/** PREVIEW: an original stand-in loop at 130 BPM. The licensed track is not
+ *  committed here (this repository is public): it gets its own URL. Both
+ *  files are cut the same way: SLAM_S of lead-in, then BARS that loop. */
+const SRC = '/music/placeholder-1.mp3';
+const BARS = 8;
+/** The club behind the door: our own effects, over the lead-in and the slam. */
+const DOOR_SRC = '/music/door-1.mp3';
+const BAR_S = 240 / 130;
+/** Seconds from the film's first frame to the slam (frame 51 at 30fps). */
+const SLAM_S = 1.7;
+/** Full level until the film is over, then back under the cards. */
+const DUCK_AT_S = 4;
+const DUCK_TO = 0.45;
+
+let ctx: AudioContext | null = null;
+let data: Promise<(ArrayBuffer | null)[]> | null = null;
+let buffers: Promise<(AudioBuffer | null)[]> | null = null;
+let analyser: AnalyserNode | null = null;
+let muteGain: GainNode | null = null;
+let muted = false;
+let started = false;
+let bins = new Uint8Array(0);
+
+/** Fetch early, so the film does not wait on it. */
+export function preloadSound() {
+  data ??= Promise.all(
+    [SRC, DOOR_SRC].map((url) =>
+      fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .catch(() => null),
+    ),
+  );
+}
+
+const resume = () => {
+  if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
+};
+
+/** Call inside a tap. */
+export function unlockSound() {
+  if (ctx || typeof AudioContext === 'undefined') return resume();
+  preloadSound();
+  const c = new AudioContext();
+  ctx = c;
+  void c.resume().catch(() => {});
+  buffers = data!.then((all) =>
+    Promise.all(all.map((d) => (d ? c.decodeAudioData(d).catch(() => null) : null))),
+  );
+  // Coming back from another app (sending the link) picks up where it left off.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) void c.suspend().catch(() => {});
+    else resume();
+  });
+  document.addEventListener('pointerdown', resume);
+}
+
+/** `fromSlam`: no film to build up through, so begin where the door opens. */
+export async function startSound(fromSlam = false) {
+  if (started || !ctx) return;
+  started = true;
+  const c = ctx;
+  const asked = performance.now();
+  const [b, fx] = (await buffers) ?? [];
+  if (!b) return;
+  // A slow line: skip what has already gone by, so the slam still lines up.
+  const late = Math.max(0, (performance.now() - asked) / 1000);
+  const offset = fromSlam ? SLAM_S : Math.min(late, SLAM_S);
+  const t0 = c.currentTime - offset;
+  const at = (s: number) => Math.max(c.currentTime, t0 + s);
+
+  const src = c.createBufferSource();
+  src.buffer = b;
+  src.loop = true;
+  src.loopStart = SLAM_S;
+  src.loopEnd = SLAM_S + BARS * BAR_S;
+
+  const door = c.createBiquadFilter();
+  door.type = 'lowpass';
+  if (offset < SLAM_S) {
+    door.frequency.setValueAtTime(750, c.currentTime);
+    door.frequency.setValueAtTime(750, at(SLAM_S - 0.006));
+    door.frequency.exponentialRampToValueAtTime(20000, at(SLAM_S));
+  } else door.frequency.value = 20000;
+
+  const level = c.createGain();
+  level.gain.setValueAtTime(0.0001, c.currentTime);
+  level.gain.linearRampToValueAtTime(1, c.currentTime + 0.25);
+  level.gain.setValueAtTime(1, at(DUCK_AT_S));
+  level.gain.linearRampToValueAtTime(DUCK_TO, at(DUCK_AT_S + 1.5));
+
+  analyser = c.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.5;
+  bins = new Uint8Array(analyser.frequencyBinCount);
+  muteGain = c.createGain();
+  muteGain.gain.value = muted ? 0 : 1;
+
+  // The analyzer sits before the mute, so the chain keeps moving on silent.
+  src.connect(door).connect(level).connect(analyser).connect(muteGain).connect(c.destination);
+  src.start(0, offset);
+  if (fx && !fromSlam) {
+    const club = c.createBufferSource();
+    club.buffer = fx;
+    club.connect(analyser);
+    club.start(0, offset);
+  }
+}
+
+export function setMuted(m: boolean) {
+  muted = m;
+  if (ctx && muteGain) muteGain.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.02);
+  if (!m) resume();
+}
+
+/** The playing song at each frequency in `hz`, 0 to 1, into `out`. False when
+ *  nothing is playing, and the chain draws its own song instead. */
+export function liveSpectrum(hz: ArrayLike<number>, out: Float32Array): boolean {
+  if (!ctx || !analyser || ctx.state !== 'running') return false;
+  analyser.getByteFrequencyData(bins);
+  const per = ctx.sampleRate / analyser.fftSize;
+  for (let i = 0; i < hz.length; i++) {
+    const v = bins[Math.min(bins.length - 1, Math.max(1, Math.round(hz[i] / per)))] / 255;
+    out[i] = Math.pow(v, 2.2);
+  }
+  return true;
+}

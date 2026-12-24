@@ -95,11 +95,22 @@ const drop = (p?: Pic) => {
  * when whatever played has finished. A line too slow for it gets the drawn
  * logo's opening, so nobody is left on a black screen.
  */
-export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
+export function Opening({
+  run,
+  onDone,
+  onStart,
+}: {
+  run: boolean;
+  onDone: () => void;
+  /** The first picture is up: `drawn` when the logo stood in for the film. */
+  onStart?: (drawn: boolean) => void;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const reelRef = useRef<Reel | null>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
+  const startRef = useRef(onStart);
+  startRef.current = onStart;
   const [show, setShow] = useState<'none' | 'film' | 'drawn'>('none');
 
   useEffect(() => {
@@ -134,6 +145,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
     const drawn = () => {
       cancelAnimationFrame(raf);
       setShow('drawn');
+      startRef.current?.(true);
       timer = setTimeout(finish, INTRO_MS);
     };
 
@@ -194,6 +206,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
         if (lead && pics.has(0)) {
           clock = 0;
           setShow('film');
+          startRef.current?.(false);
         } else if (broken || reel.failed || waited > START_WAIT_MS) return drawn();
       } else {
         clock += dt;
