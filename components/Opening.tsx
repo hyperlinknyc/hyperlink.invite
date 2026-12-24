@@ -6,7 +6,8 @@ import { INTRO_MS, Logo } from './Logo';
 /** The opening: the mark builds on a count of four (the dash, the left half,
  *  the right half, then together on the drop), it bounces, the chain glides in
  *  from both sides and locks, the whole chain pulses off white for a count of
- *  four, then takes six hits, a colour a beat, bursts through all six and slips out. Timed to the track's 130 BPM (see soundtrack.ts:
+ *  four, takes five hits in the site's colours, a beat each, runs through all six
+ *  and lands one last off-white one that dissolves into the page. Timed to the track's 130 BPM (see soundtrack.ts:
  *  FILM_SLAM_S and FILM_END_S). A tap skips it.
  *
  *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
@@ -14,7 +15,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/chain-17.bin';
+const SRC = '/opening/chain-18.bin';
 const FPS = 30;
 
 /** The drop's frame, and the beat in frames: the whole screen lights in the
@@ -23,9 +24,13 @@ const FPS = 30;
  *  than that, and a flashing full screen is a seizure risk. */
 const DROP = 46;
 const BEAT = (30 * 60) / 130;
+/** The last hit, two beats long: the screen holds its light, and the page
+ *  takes it over (.afterglow) so the first card comes up out of it. */
+const SLAM = DROP + 10 * BEAT;
 const light = (frame: number) => {
   const since = frame - DROP;
   if (since < 0) return 0;
+  if (frame >= SLAM) return 0.45 + 0.45 * Math.exp(-(frame - SLAM) / 10);
   if (since < BEAT) return 0.07 + 0.62 * Math.exp(-since / 9);
   return 0.07 + 0.34 * Math.exp(-(since % BEAT) / 6);
 };

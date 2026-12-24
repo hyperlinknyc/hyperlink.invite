@@ -999,6 +999,21 @@ a.cta:active {
   mix-blend-mode: screen;
 }
 
+/* The opening's last light, receding off the first card. */
+.afterglow {
+  position: fixed;
+  inset: 0;
+  z-index: 51;
+  pointer-events: none;
+  background: radial-gradient(ellipse 85% 60% at 50% 50%, rgba(244, 244, 240, 0.47), transparent 100%);
+  animation: afterglow 1.4s ease-out forwards;
+}
+@keyframes afterglow {
+  to {
+    opacity: 0;
+  }
+}
+
 /* The gate shown before anything runs: the line is ringing, tap to pick up. */
 .gate {
   text-align: center;

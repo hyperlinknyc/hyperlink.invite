@@ -222,6 +222,9 @@ export default function Home() {
   const [intro, setIntro] = useState<'ready' | 'on' | 'over'>('ready');
   const [sound, setSound] = useState(false);
   const introDoneRef = useRef<() => void>(() => {});
+  /** The film's last light, left over the first card (not after a skip). */
+  const [afterglow, setAfterglow] = useState(false);
+  const drawnRef = useRef(false);
   // When the film began, so the tap that answered cannot also skip it.
   const filmAtRef = useRef(Infinity);
   // True once a prompt has waited a moment with no keyboard on screen, on a
@@ -666,7 +669,6 @@ export default function Home() {
           setIntro('on');
         });
         setIntro('over');
-        await new Promise<void>((r) => setTimeout(r, 350)); // a beat of black
       }
 
       const status = await statusP;
@@ -2687,9 +2689,13 @@ export default function Home() {
       {intro !== 'over' && (
         <Opening
           run={intro === 'on'}
-          onDone={() => introDoneRef.current()}
+          onDone={() => {
+            if (!drawnRef.current) setAfterglow(true);
+            introDoneRef.current();
+          }}
           onStart={(drawn) => {
             filmAtRef.current = performance.now();
+            drawnRef.current = drawn;
             void startSound(drawn);
           }}
         />
@@ -2697,6 +2703,9 @@ export default function Home() {
       {intro === 'on' && <div className="skip-cta">TAP TO SKIP</div>}
     </div>
     {sound && <SoundButton />}
+    {afterglow && (
+      <div className="afterglow" aria-hidden="true" onAnimationEnd={() => setAfterglow(false)} />
+    )}
     <Screen
       done={done}
       foot={foot}
