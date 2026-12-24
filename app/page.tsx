@@ -17,7 +17,7 @@ import {
 import { lineText } from '@/components/lines';
 import { Opening } from '@/components/Opening';
 import { SoundButton } from '@/components/SoundButton';
-import { preloadSound, startSound, unlockSound } from '@/components/soundtrack';
+import { preloadSound, soundReady, startSound, unlockSound } from '@/components/soundtrack';
 import {
   FALLBACK,
   reducedMotion,
@@ -658,6 +658,7 @@ export default function Home() {
         setIntro('over');
         void startSound(true);
       } else {
+        await soundReady();
         await new Promise<void>((r) => {
           introDoneRef.current = r;
           setIntro('on');

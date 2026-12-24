@@ -15,6 +15,11 @@ const BARS = TRACK ? 119 : 8;
 /** The club behind the door: our own effects, over the lead-in and the slam. */
 const DOOR_SRC = '/music/door-1.mp3';
 const BAR_S = 240 / 130;
+/** The longest the film waits for the sound. */
+const READY_WAIT_MS = 4000;
+/** The club behind the door, and how far the song sits back to leave it room. */
+const DOOR_LEVEL = 1.8;
+const LEAD_IN_LEVEL = 0.4;
 /** Seconds from the film's first frame to the slam (frame 51 at 30fps). */
 const SLAM_S = 1.7;
 /** How loud it all plays, of the file's full level. */
@@ -65,6 +70,13 @@ export function unlockSound() {
   document.addEventListener('pointerdown', resume);
 }
 
+/** Resolves once the sound can start, so the film does not run ahead of it
+ *  and cost the guest the club before the slam. Never holds longer than
+ *  READY_WAIT_MS. */
+export function soundReady(): Promise<unknown> {
+  return Promise.race([buffers, new Promise((r) => setTimeout(r, READY_WAIT_MS))]);
+}
+
 /** `fromSlam`: no film to build up through, so begin where the door opens. */
 export async function startSound(fromSlam = false) {
   if (started || !ctx) return;
@@ -95,7 +107,11 @@ export async function startSound(fromSlam = false) {
 
   const level = c.createGain();
   level.gain.setValueAtTime(0.0001, c.currentTime);
-  level.gain.linearRampToValueAtTime(1, c.currentTime + 0.25);
+  if (offset < SLAM_S) {
+    level.gain.linearRampToValueAtTime(LEAD_IN_LEVEL, at(0.25));
+    level.gain.setValueAtTime(LEAD_IN_LEVEL, at(SLAM_S - 0.006));
+    level.gain.linearRampToValueAtTime(1, at(SLAM_S));
+  } else level.gain.linearRampToValueAtTime(1, c.currentTime + 0.25);
   level.gain.setValueAtTime(1, at(DUCK_AT_S));
   level.gain.linearRampToValueAtTime(DUCK_TO, at(DUCK_AT_S + 1.5));
 
@@ -112,7 +128,9 @@ export async function startSound(fromSlam = false) {
   if (fx && !fromSlam) {
     const club = c.createBufferSource();
     club.buffer = fx;
-    club.connect(analyser);
+    const boost = c.createGain();
+    boost.gain.value = DOOR_LEVEL;
+    club.connect(boost).connect(analyser);
     club.start(0, offset);
   }
 }
