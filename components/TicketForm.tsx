@@ -180,6 +180,7 @@ function CameraAddon({
           buys this thinking it is the only way to take a photo. */}
       <span className="addon-blurb">HOUSE CAMERAS ARE FREE ALL NIGHT.</span>
       <span className="addon-blurb">THIS ONE GOES HOME WITH YOU.</span>
+      <span className="addon-blurb">YOU DEVELOP IT YOURSELF.</span>
     </button>
   );
 }
