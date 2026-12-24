@@ -14,7 +14,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/chain-9.bin';
+const SRC = '/opening/chain-10.bin';
 const FPS = 30;
 
 /** The drop's frame, and the beat in frames: the whole screen lights in the
