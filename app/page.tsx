@@ -2457,7 +2457,9 @@ export default function Home() {
     if (sess?.noInstagram) {
       return !(await showCard(noInstagramClosingLines(cfg, code)));
     }
-    return !(await showCard(instagramLines(cfg)));
+    // Demo sends no mail.
+    const mailed = !!sessionRef.current?.email && !demoRef.current;
+    return !(await showCard(instagramLines(cfg, mailed)));
   }
 
   /**

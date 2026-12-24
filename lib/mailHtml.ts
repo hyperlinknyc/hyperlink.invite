@@ -18,6 +18,8 @@ export type MailLook = {
   buttons?: Record<string, string>;
   /** A line to set large, such as the address. */
   big?: string;
+  /** Housekeeping lines, set small and grey. */
+  small?: string[];
   /** Their chain's colour, once they have seen it: the mark and the lit button. */
   chain?: { name: string; hex: string } | null;
 };
@@ -46,6 +48,7 @@ export function mailHtml(text: string, look: MailLook = {}): string {
       // The first line is the headline.
       if (i === 0) return `<div style="font-size:22px;line-height:1.3;font-weight:700;letter-spacing:1px">${escape(l)}</div>`;
       if (l === look.big) return `<div style="font-size:19px;line-height:1.4;font-weight:700">${escape(l)}</div>`;
+      if (look.small?.includes(l)) return `<div style="font-size:11px;line-height:1.8;color:#94948f">${escape(l)}</div>`;
       return `<div>${escape(l)}</div>`;
     })
     .join('');

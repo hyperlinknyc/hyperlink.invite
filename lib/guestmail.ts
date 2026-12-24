@@ -25,10 +25,18 @@ export function guestMailConfigured(): boolean {
   );
 }
 
-type Mail = { to: string; subject: string; text: string; offerWallet?: boolean } & MailLook;
+type Mail = {
+  to: string;
+  subject: string;
+  text: string;
+  offerWallet?: boolean;
+  /** Ask them to rescue it from spam: on the first mail a guest gets. */
+  spamNote?: boolean;
+} & MailLook;
 
 /** No mail can stop being forwarded, so each one asks. */
 export const NO_FORWARD = "DON'T FORWARD THIS. THE LINK IS YOURS ALONE.";
+export const SPAM_NOTE = ['IN SPAM OR JUNK? MOVE IT TO YOUR INBOX,', "SO YOU DON'T MISS THE NEXT ONE."];
 
 /**
  * Never throws. A guest has already taken their seat by the time anything here
@@ -40,9 +48,11 @@ async function send(mail: Mail): Promise<boolean> {
   if (!guestMailConfigured()) return false;
   const me = await personalFor(mail.text);
   const offered = mail.offerWallet ? me.wallet : [];
-  const text = [mail.text, ...(offered.length ? ['', ...offered.map(([url]) => url)] : []), '', NO_FORWARD].join('\n');
+  const note = mail.spamNote ? ['', ...SPAM_NOTE] : [];
+  const text = [mail.text, ...(offered.length ? ['', ...offered.map(([url]) => url)] : []), ...note, '', NO_FORWARD].join('\n');
   const html = mailHtml(text, {
     big: mail.big,
+    small: [...SPAM_NOTE, NO_FORWARD],
     chain: me.chain,
     buttons: { ...mail.buttons, ...Object.fromEntries(offered) },
   });
@@ -130,7 +140,7 @@ export function sendAcceptance(
   to: string,
   opts: Parameters<typeof acceptanceMail>[0]
 ): Promise<boolean> {
-  return send({ to, ...acceptanceMail(opts), offerWallet: true });
+  return send({ to, ...acceptanceMail(opts), offerWallet: true, spamNote: true });
 }
 
 /**

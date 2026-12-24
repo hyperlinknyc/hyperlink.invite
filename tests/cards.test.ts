@@ -433,6 +433,7 @@ const CARDS: [string, Line[], number][] = [
   ['ticket', C.ticketCardLines(TICKET, { name: 'Alexandria Rivera', chain: CHAIN }), BUDGET + 6],
   ['ticket, on its own', C.ticketCardLines(TICKET, { name: 'Sam', chain: CHAIN }, 'alone'), BUDGET + 4],
   ['instagram', C.instagramLines(s), BUDGET],
+  ['instagram, mailed', C.instagramLines({ ...s, guestMail: true, hasCalendar: true }, true), BUDGET],
   // A guest who chose no Instagram back when the handle was asked for.
   ['instagram, chosen none', C.handleSkippedLines(s), BUDGET],
   ['address, open', C.addressLines({ state: 'open', address: '123 MAIN ST\nBROOKLYN' }), BUDGET],
@@ -848,4 +849,12 @@ test('the calendar line says their code is in it only when it is', () => {
   // No code in the link, no code in the event: it only saves the date.
   assert.equal(text(C.calendarLink(cal))[0], 'SAVE THE DATE.');
   assert.ok(!text([...C.calendarLink(cal, 'ABC123'), ...C.calendarLink(cal, 'ABC123', true)]).some((l) => /GREEN/.test(l)));
+});
+
+test('the last card says to check spam only where a mail went', () => {
+  const said = (mailed: boolean, guestMail: boolean) =>
+    JSON.stringify(C.instagramLines({ ...SETTINGS.off, guestMail }, mailed)).includes('CHECK SPAM');
+  assert.equal(said(true, true), true);
+  assert.equal(said(false, true), false);
+  assert.equal(said(true, false), false);
 });

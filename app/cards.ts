@@ -1536,8 +1536,20 @@ export const SIGN_OFF: Line = L('SEE YOU IN THE DARK.');
  * asked: the account is public, so there are no follow requests to match a
  * handle against, and one more thing to type at the very end loses guests.
  */
-export function instagramLines(cfg: Settings): Line[] {
-  return [...instagramLink(cfg), BLANK, ...instagramNote(cfg), BLANK, SIGN_OFF];
+export function instagramLines(cfg: Settings, mailed = false): Line[] {
+  // The one screen every guest with a handle ends on, so the spam reminder
+  // is here; only where a mail really went.
+  const mail =
+    mailed && cfg.guestMail
+      ? [
+          ...(cfg.hasCalendar
+            ? [L('YOUR LINK IS IN YOUR EMAIL AND', 'dim'), L('CALENDAR INVITE. CHECK SPAM.', 'dim')]
+            : [L('YOUR LINK IS IN YOUR EMAIL.', 'dim'), L('CHECK SPAM OR JUNK.', 'dim')]),
+        ]
+      : [];
+  // With the note there, no blank before the sign-off: a small phone has no
+  // row to spare, and the sign-off is bright against the dim lines.
+  return [...instagramLink(cfg), BLANK, ...instagramNote(cfg), BLANK, ...mail, SIGN_OFF];
 }
 
 /** Leading and trailing blanks are the old log's paragraph breaks; a card
