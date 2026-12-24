@@ -1,22 +1,21 @@
 'use client';
 
 // The music under the invite. It is unlocked by the first tap (phones play
-// nothing without one). While the opening film closes the mark, the drop is
-// heard from outside the door, a low-pass lifting; on the slam it plays in the
-// clear, sits back under the cards and loops for as long as the guest stays.
+// nothing without one). While the opening film closes the mark, a kick is
+// heard from outside the door; on the slam the track drops in, sits back under
+// the cards and loops for as long as the guest stays.
 // The chain's analyzer reads it (see chainWave.ts).
 
 /** The licensed track is not committed (this repository is public): its
  *  address comes from the build's settings. Without one, an original stand-in
  *  loop plays. Both are cut the same way: SLAM_S of lead-in, then BARS that
- *  loop, at 130 BPM. The site makes its own lead-in from the loop, and starts
- *  the track at SLAM_S. */
+ *  loop, at 130 BPM. The site starts the track at SLAM_S. */
 const TRACK = process.env.NEXT_PUBLIC_MUSIC_URL;
 const SRC = TRACK || '/music/placeholder-1.mp3';
 const BARS = TRACK ? 119 : 8;
-/** The kick and bass alone, FILM_SLAM_S long, cut from the track's stems:
- *  what plays until the mark snaps shut. Also not committed. Without it the
- *  lead-in is made from the loop, behind a low-pass. */
+/** The kick and bass alone, FILM_SLAM_S long, cut from the track's stems, to
+ *  play until the mark snaps shut in place of the kicks made here. Also not
+ *  committed. */
 const INTRO = process.env.NEXT_PUBLIC_INTRO_URL;
 const BAR_S = 240 / 130;
 /** The longest the film waits for the sound. */
@@ -26,15 +25,11 @@ const SLAM_S = 1.7;
 /** The same hit in the film now showing, and how long it runs. */
 const FILM_SLAM_S = 60 / 30;
 const FILM_END_S = 226 / 30;
-/** Outside the door: the drop itself from a few bars in, so its kicks are on
- *  the beat when the door opens, under a low-pass that lifts from and to. */
-const OUTSIDE_AT_S = SLAM_S + 4 * BAR_S - FILM_SLAM_S;
-const OUTSIDE_HZ = [500, 2200] as const;
-const OUTSIDE_LEVEL = [0.4, 0.65] as const;
-/** A phone's speaker plays next to nothing under ~400 Hz, which is where a
- *  muffled club lives. Driving what gets through the walls adds harmonics
- *  higher up, so the thump is heard on a phone too. */
-const OUTSIDE_DRIVE = 3;
+/** Outside the door: a count of four on the kick, a beat apart, the last one
+ *  a beat before the drop. Made here, so it needs no file and cannot be late. */
+const KICKS = 4;
+const BEAT_S = BAR_S / 4;
+const KICK_LEVEL = 1.4;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
 /** Full level until the film is over, then back under the cards. */
@@ -83,6 +78,26 @@ const resume = () => {
   if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
 };
 
+/** A kick through a wall: a low drop in pitch for the thump, and a short knock
+ *  above it, which is what a small speaker can play. */
+function kickAt(c: AudioContext, out: AudioNode, t: number) {
+  for (const [from, to, level, len] of [
+    [140, 52, KICK_LEVEL, 0.36],
+    [320, 130, KICK_LEVEL * 0.35, 0.11],
+  ]) {
+    const o = c.createOscillator();
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + len * 0.4);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + len);
+  }
+}
+
 /** Call inside a tap. */
 export function unlockSound() {
   if (ctx || typeof AudioContext === 'undefined') return resume();
@@ -129,8 +144,13 @@ export async function startSound(fromSlam = false) {
   // The analyzer sits before the mute, so the chain keeps moving on silent.
   analyser.connect(muteGain).connect(c.destination);
 
-  // The intro does not wait for the long track to decode.
+  // Nothing here waits for the long track to decode.
   const kick = fromSlam ? null : await intro;
+  if (!fromSlam && !kick)
+    for (let n = KICKS; n > 0; n--) {
+      const t = slam - n * BEAT_S;
+      if (t >= c.currentTime - 0.02) kickAt(c, analyser, t);
+    }
   if (kick && c.currentTime < slam) {
     const k = c.createBufferSource();
     k.buffer = kick;
@@ -145,8 +165,6 @@ export async function startSound(fromSlam = false) {
   // A slow line: skip what has already gone by, so the music stays on the film.
   const now = c.currentTime;
   const behind = Math.max(0, now - slam);
-  const wait = Math.max(0, slam - now);
-  const late = FILM_SLAM_S - Math.min(FILM_SLAM_S, wait);
   // `at(s)`: when the track reaches `s` seconds.
   const at = (s: number) => Math.max(now, slam - SLAM_S + s);
 
@@ -162,35 +180,6 @@ export async function startSound(fromSlam = false) {
   levelGain = level;
   src.connect(level).connect(analyser);
   src.start(Math.max(now, slam), SLAM_S + behind);
-
-  if (kick || wait <= 0) return;
-  const out = c.createBufferSource();
-  out.buffer = b;
-  const gain = c.createGain();
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[0], now + Math.min(0.08, wait / 2));
-  gain.gain.linearRampToValueAtTime(OUTSIDE_LEVEL[1], Math.max(now + Math.min(0.08, wait / 2), slam - 0.012));
-  gain.gain.linearRampToValueAtTime(0.0001, slam);
-  // Two in a row: one low-pass alone lets too much of the room through.
-  const walls = [0, 1].map(() => {
-    const f = c.createBiquadFilter();
-    f.type = 'lowpass';
-    // The same curve from wherever a late start joins it.
-    const curve = Float32Array.from({ length: 64 }, (_, i) => {
-      const q = (late + (wait * i) / 63) / FILM_SLAM_S;
-      return OUTSIDE_HZ[0] * Math.pow(OUTSIDE_HZ[1] / OUTSIDE_HZ[0], Math.pow(q, 1.5));
-    });
-    f.frequency.setValueCurveAtTime(curve, now, wait);
-    return f;
-  });
-  const drive = c.createWaveShaper();
-  drive.curve = Float32Array.from({ length: 1025 }, (_, i) =>
-    Math.tanh(OUTSIDE_DRIVE * (i / 512 - 1)),
-  );
-  drive.oversample = '2x';
-  out.connect(walls[0]).connect(walls[1]).connect(drive).connect(gain).connect(analyser);
-  out.start(now, OUTSIDE_AT_S + late);
-  out.stop(slam);
 }
 
 /** The film was skipped: bring the music back under the cards now. */
