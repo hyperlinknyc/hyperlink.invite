@@ -28,7 +28,8 @@ export type MailLook = {
  *  A real border, which Outlook keeps (it drops gradients). Gmail would
  *  recolour it, so there it is hidden and a gradient behind shows instead. */
 function button(url: string, label: string, primary: boolean, accent: string): string {
-  const frame = primary ? accent : '#4a4a47';
+  // Light enough to show on the grey Outlook's dark mode paints behind it.
+  const frame = primary ? accent : '#8c8c86';
   const glow = primary ? `box-shadow:0 0 14px ${accent}4d;` : '';
   const ink = primary ? accent : '#e6e6e3';
   const link = `<a href="${escape(url)}"${primary ? ' class="ac"' : ''} style="display:block;padding:14px 12px;text-align:center;border:1px solid ${frame};border-radius:3px;font-family:${FONT};font-size:14px;letter-spacing:1px;color:${ink};text-decoration:none;${primary ? 'font-weight:700' : ''}">${escape(label)}</a>`;
@@ -49,9 +50,7 @@ const GMAIL_CSS =
   // the lit label is off-white; the mark, rule and frame still wear the colour.
   'u + .body .ac{color:#e6e6e3!important}' +
   'u + .body .fr{padding:1px!important}u + .body .fr a{border-color:transparent!important}' +
-  'u + .body .rl{border-top-color:transparent!important}' +
-  // Outlook marks what its dark mode recoloured; put the black back.
-  '[data-ogsb] .bg{background-color:#08090b!important}';
+  'u + .body .rl{border-top-color:transparent!important}';
 /** Times and dates, broken up unseen so mail apps do not make them links. */
 const unlinked = (s: string) => s.replace(/(\d)([.:])(?=\d)/g, '$1&#8204;$2&#8204;');
 const keep = (inner: string, style = '') =>
@@ -89,12 +88,9 @@ export function mailHtml(text: string, look: MailLook = {}): string {
       if (look.small?.includes(l)) return `<div style="font-size:11px;line-height:1.8;color:#94948f">${unlinked(escape(l))}</div>`;
       return `<div>${unlinked(escape(l))}</div>`;
   }
-  const bg = first ? `${new URL(first).origin}/mail-bg.png` : null;
-  const picture = bg ? ` background="${escape(bg)}"` : '';
-  const painted = bg ? `background:#08090b url('${escape(bg)}')` : DARK;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="dark"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><meta name="supported-color-schemes" content="dark"><style>${GMAIL_CSS}</style></head>
 <body class="body" style="margin:0;padding:0;${DARK}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08090b" class="bg"${picture} style="${painted}"><tr><td align="center" class="bg" style="padding:24px 20px;${DARK}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08090b" style="${DARK}"><tr><td align="center" style="padding:24px 20px;${DARK}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:400px">
 <tr><td style="padding-bottom:20px;font-family:${FONT};color:#e6e6e3;font-size:19px;font-weight:700;letter-spacing:6px">
 ${logo ? `<img src="${escape(logo)}" width="64" height="64" alt="" style="vertical-align:middle;margin-right:10px;border:0">` : ''}${keep('HYPERLINK', ' style="display:inline-block;vertical-align:middle"')}</td></tr>
