@@ -20,8 +20,8 @@ const READY_WAIT_MS = 4000;
 /** Seconds into the track file where the drop hits. */
 const SLAM_S = 1.7;
 /** The same hit in the film now showing, and how long it runs. */
-const FILM_SLAM_S = 55 / 30;
-const FILM_END_S = 221 / 30;
+const FILM_SLAM_S = 46 / 30;
+const FILM_END_S = 212 / 30;
 /** Outside the door: the drop itself from a few bars in, so its kicks are on
  *  the beat when the door opens, under a low-pass that lifts from and to. */
 const OUTSIDE_AT_S = SLAM_S + 4 * BAR_S - FILM_SLAM_S;
