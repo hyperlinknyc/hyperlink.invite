@@ -173,7 +173,6 @@ export function Opening({
         );
       }
     };
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#08090b';
     // The film's colour of the moment, read off the dash at its centre.
     const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const glow = (p: Pic, frame: number) => {
@@ -189,11 +188,11 @@ export function Opening({
     const paint = (p: Pic) => {
       if (!ctx) return;
       const { width: w, height: h } = canvas;
-      // The film's own black lifts to the page's, so no edge shows.
+      // The canvas is screened over the page (globals.css), so the film's
+      // black is the page and the glow, and no edge shows.
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = bg;
+      ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'screen';
       ctx.drawImage(p, 0, 0, w, h);
       // Top and bottom fade out; so do the sides where the screen is wider
       // than the film, or the chains would end in mid-air.
