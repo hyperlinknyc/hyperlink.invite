@@ -144,7 +144,6 @@ const QUIET_SEAT = /^(GUEST \d+) OF \d+ — \d+ SPOTS REMAIN BEHIND YOU$/;
  *  took its place under the welcome. No words changed. */
 const CHAIN_LINES = [
   'THE CHAIN IS THE GUEST LIST.',
-  'YOU ARE HOLDING A LINK.',
   'NOBODY CARES WHAT YOU DO OUT THERE',
   'NOBODY CARES WHAT YOU DO IN HERE.',
 ];
@@ -162,9 +161,13 @@ function eventDown(lines: string[]): string[] {
   return out;
 }
 
+/** Agreed since: who saved the spot and holding a link moved to the WHY YOU
+ *  GOT THIS card, so the invitation says neither. */
+const MOVED = ['YOU ARE HOLDING A LINK.', 'SOMEONE SAVED YOU A SPOT.'];
+
 /** The old copy with exactly the agreed changes applied. */
 function agreed(old: string[], tickets: boolean, emailInForm = false): string[] {
-  const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS]);
+  const gone = new Set([KEEP_READING, ...RULE_5, ...BANNER, ...NEXT_STEPS, ...MOVED]);
   const kept = words(old)
     .filter((t) => !gone.has(t))
     .map((t) => t.replace(QUIET_SEAT, '$1'))
@@ -388,7 +391,8 @@ const CARDS: [string, Line[], number][] = [
   ],
   ['invitation', C.invitationLines(null), BUDGET],
   ['invitation, named', C.invitationLines('Jo'), BUDGET],
-  ['invitation, named and sent by', C.invitationLines('Jo', 'ALEXANDRIA'), BUDGET],
+  ['invitation, named and sent by', C.invitationLines('Jo'), BUDGET],
+  ['pitch, sent by', C.pitchLines(s, 'ALEXANDRIA', true), BUDGET],
   ['pitch', C.pitchLines(s), BUDGET],
   ['pitch, no tickets', C.pitchLines(SETTINGS.off), BUDGET],
   ['pitch, sliding scale', C.pitchLines({ ...s, ticketTiers: true }), BUDGET],
@@ -559,24 +563,23 @@ test('nothing asks for a handle: the last card is the follow, live, and goodbye'
   assert.ok(!spans.some((sp) => sp.act || /\blocked\b/.test(sp.cls ?? '')));
 });
 
-test('the pitch says what the night is, and ends on the way in', () => {
+test('the pitch says who picked them, and ends on the chain', () => {
   for (const [key, cfg] of Object.entries(SETTINGS)) {
-    const t = text(C.pitchLines(cfg));
+    const t = text(C.pitchLines(cfg, 'alex', true));
     const last = t.filter(Boolean);
-    // What sets the night apart, then the way in: nothing on the music.
-    assert.equal(t[0], 'THE ROOM:', key);
-    assert.equal(t[2], cfg.tickets ? 'NO PUBLIC TICKETS.' : 'EVERYONE INSIDE WAS CHOSEN BY', key);
-    assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b/.test(l)), key);
-    assert.equal(last[last.length - 1], 'YOUR INVITE IS THE ONLY WAY IN.', key);
-    if (!cfg.tickets) assert.ok(!t.some((l) => /TICKET/.test(l)), key);
-    // No price, set or sliding: the plan card and the ticket card say it.
-    assert.ok(!t.some((l) => /COVER|PAY WHAT|\$/.test(l)), key);
-    // The disposables are cameras too: the pitch never says nobody films.
-    assert.ok(t.includes('THE ONLY CAMERAS ARE DISPOSABLES.'), key);
-    assert.ok(!t.some((l) => /FILMING|NO CAMERAS/.test(l)), key);
-    // No head count: the capacity is only said beside the spots left.
-    assert.ok(!t.some((l) => /\d/.test(l)), key);
+    assert.equal(t[0], 'WHY YOU GOT THIS:', key);
+    assert.equal(t[1], 'ALEX PICKED YOU.', key);
+    assert.equal(last[last.length - 1], "DON'T LET THE CHAIN END WITH YOU.", key);
+    assert.ok(t.includes('PHONE CAMERAS ARE SEALED.'), key);
+    assert.ok(t.includes('IT WILL NOT LAST.'), key);
+    assert.equal(t.includes('THERE ARE NO PUBLIC TICKETS.'), !!cfg.tickets, key);
+    // Nothing on the music, the price or the head count.
+    assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b|COVER|PAY WHAT|\$|\d/.test(l)), key);
   }
+  // A seed: nobody to name, and a code that never lapses.
+  const seed = text(C.pitchLines(s));
+  assert.ok(seed.includes('SOMEONE PICKED YOU.'));
+  assert.ok(!seed.includes('IT WILL NOT LAST.'));
   // A sliding scale changes nothing here.
   assert.deepEqual(text(C.pitchLines({ ...s, ticketTiers: true })), text(C.pitchLines(s)));
 });
@@ -838,7 +841,7 @@ test('the decision card holds the night itself, above the answer', () => {
     assert.ok(at >= 0 && at < answer, `${t} is above the answer`);
   }
   // And the welcome says what holding the link means, not where or when.
-  const welcome = C.invitationLines('Jo', 'KERA').map(lineText);
+  const welcome = C.invitationLines('Jo').map(lineText);
   assert.ok(welcome.includes('THE CHAIN IS THE GUEST LIST.'));
   assert.ok(!welcome.includes(SETTINGS.off.hood));
 });
