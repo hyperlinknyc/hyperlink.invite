@@ -40,6 +40,7 @@ let ctx: AudioContext | null = null;
 let data: Promise<(ArrayBuffer | null)[]> | null = null;
 let buffers: Promise<(AudioBuffer | null)[]> | null = null;
 let analyser: AnalyserNode | null = null;
+let levelGain: GainNode | null = null;
 let muteGain: GainNode | null = null;
 let muted = false;
 let started = false;
@@ -54,6 +55,14 @@ export function preloadSound() {
         .catch(() => null),
     ),
   );
+  // Decoding a few minutes of music takes a phone a moment, so it is done
+  // now, off line, rather than between the tap and the film. Where that
+  // cannot be done, the tap's own context does it.
+  if (typeof OfflineAudioContext === 'undefined') return;
+  const off = new OfflineAudioContext(2, 1, 48000);
+  buffers = data.then((all) =>
+    Promise.all(all.map((d) => (d ? off.decodeAudioData(d.slice(0)).catch(() => null) : null))),
+  );
 }
 
 const resume = () => {
@@ -67,7 +76,7 @@ export function unlockSound() {
   const c = new AudioContext();
   ctx = c;
   void c.resume().catch(() => {});
-  buffers = data!.then((all) =>
+  buffers ??= data!.then((all) =>
     Promise.all(all.map((d) => (d ? c.decodeAudioData(d).catch(() => null) : null))),
   );
   // Coming back from another app (sending the link) picks up where it left off.
@@ -124,6 +133,7 @@ export async function startSound(fromSlam = false) {
   level.gain.setValueAtTime(1, at(DUCK_AT_S));
   level.gain.linearRampToValueAtTime(DUCK_TO, at(DUCK_AT_S + 1.5));
 
+  levelGain = level;
   analyser = c.createAnalyser();
   analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0.5;
@@ -142,6 +152,15 @@ export async function startSound(fromSlam = false) {
     club.connect(boost).connect(analyser);
     club.start(0, offset);
   }
+}
+
+/** The film was skipped: bring the music back under the cards now. */
+export function duckSound() {
+  if (!ctx || !levelGain) return;
+  const g = levelGain.gain;
+  g.cancelScheduledValues(ctx.currentTime);
+  g.setValueAtTime(g.value, ctx.currentTime);
+  g.linearRampToValueAtTime(DUCK_TO, ctx.currentTime + 1.5);
 }
 
 export function setMuted(m: boolean) {

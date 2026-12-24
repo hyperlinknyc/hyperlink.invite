@@ -17,7 +17,7 @@ import {
 import { lineText } from '@/components/lines';
 import { Opening } from '@/components/Opening';
 import { SoundButton } from '@/components/SoundButton';
-import { preloadSound, soundReady, startSound, unlockSound } from '@/components/soundtrack';
+import { duckSound, preloadSound, soundReady, startSound, unlockSound } from '@/components/soundtrack';
 import {
   FALLBACK,
   reducedMotion,
@@ -2672,6 +2672,7 @@ export default function Home() {
             ? () => {
                 if (performance.now() - filmAtRef.current < 700) return;
                 inputRef.current?.focus({ preventScroll: true });
+                duckSound();
                 introDoneRef.current();
               }
             : undefined
