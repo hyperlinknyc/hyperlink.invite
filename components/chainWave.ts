@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { bandHz, grain, spectrum } from './chainMotion';
+import { liveSpectrum } from './soundtrack';
 
 // ── the analyzer ─────────────────────────────────────────────────────
 // After the ticket, the line between the links is drawn as the spectrum of
@@ -247,7 +248,8 @@ export function useChainWave({
 
     /** Read the song at `t` into the bars, `dt` ms after the last read. */
     const read = (t: number, dt: number, held: boolean) => {
-      spectrum(t, layout.hz, target);
+      // The music itself when it is playing; the drawn song when it is not.
+      if (held || !liveSpectrum(layout.hz, target)) spectrum(t, layout.hz, target);
       const tick = Math.floor(t / READ_MS);
       const rise = 1 - Math.exp(-dt / ATTACK_MS);
       const fall = Math.exp(-dt / RELEASE_MS);

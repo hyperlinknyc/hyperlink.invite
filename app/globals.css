@@ -987,6 +987,32 @@ a.cta:active {
 .opening.on {
   visibility: visible;
 }
+/* The screen lit by the film's colour (Opening.tsx sets it on each frame). */
+.opening-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 85% 60% at 50% 50%, currentColor, transparent 100%);
+}
+.opening {
+  mix-blend-mode: screen;
+}
+
+/* The opening's last light, receding off the first card. */
+.afterglow {
+  position: fixed;
+  inset: 0;
+  z-index: 51;
+  pointer-events: none;
+  background: radial-gradient(ellipse 85% 60% at 50% 50%, rgba(244, 244, 240, 0.47), transparent 100%);
+  animation: afterglow 1.4s ease-out forwards;
+}
+@keyframes afterglow {
+  to {
+    opacity: 0;
+  }
+}
 
 /* The gate shown before anything runs: the line is ringing, tap to pick up. */
 .gate {
@@ -2636,4 +2662,35 @@ a.ticket-btn:active {
 .contact-field:-webkit-autofill {
   -webkit-text-fill-color: #e6e6e1;
   transition: background-color 100000s 0s;
+}
+
+/* The music's off switch (SoundButton.tsx). */
+.sound-btn {
+  position: fixed;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: 60;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.55;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The way past the opening, faint, once it has had a moment to land. */
+.skip-cta {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 48px);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  opacity: 0;
+  cursor: pointer;
+  animation: skip-in 0.6s ease-out 2.2s forwards;
+}
+@keyframes skip-in {
+  to { opacity: 0.45; }
 }

@@ -16,6 +16,8 @@ import {
 } from '@/components/Terminal';
 import { lineText } from '@/components/lines';
 import { Opening } from '@/components/Opening';
+import { SoundButton } from '@/components/SoundButton';
+import { duckSound, preloadSound, soundReady, startSound, unlockSound } from '@/components/soundtrack';
 import {
   FALLBACK,
   reducedMotion,
@@ -218,7 +220,13 @@ export default function Home() {
   // 'ready' until it plays (the film is loading), 'on' while it does, 'over'
   // once it has, which takes it off the page.
   const [intro, setIntro] = useState<'ready' | 'on' | 'over'>('ready');
+  const [sound, setSound] = useState(false);
   const introDoneRef = useRef<() => void>(() => {});
+  /** The film's last light, left over the first card (not after a skip). */
+  const [afterglow, setAfterglow] = useState(false);
+  const drawnRef = useRef(false);
+  // When the film began, so the tap that answered cannot also skip it.
+  const filmAtRef = useRef(Infinity);
   // True once a prompt has waited a moment with no keyboard on screen, on a
   // touch device: the guest may not know the screen itself is the way in.
   const [hintReady, setHintReady] = useState(false);
@@ -634,20 +642,7 @@ export default function Home() {
         }
       }
 
-      // The mark comes first, alone and centred on the screen — it flickers
-      // up, steel chains slam onto it, it runs through every colour — so the page reads as
-      // a real, branded thing before anything is asked of the guest or any
-      // code starts to print.
-      if (reducedMotion()) {
-        setIntro('over');
-      } else {
-        await new Promise<void>((r) => {
-          introDoneRef.current = r;
-          setIntro('on');
-        });
-        setIntro('over');
-        await new Promise<void>((r) => setTimeout(r, 350)); // a beat of black
-      }
+      preloadSound();
 
       // /back is the link a guest who declined texts to whoever invited
       // them: the same terminal, opened to welcome the inviter back.
@@ -655,10 +650,27 @@ export default function Home() {
       onBackRef.current = onBack;
       setCameBack(onBack);
 
-      // Then the line rings, and the guest picks up (see `gate` above).
+      // First the line rings, and the guest picks up (see `gate` above). The
+      // tap is also what lets the phone play the music under the opening.
       setGate(true);
       await answered;
       setGate(false);
+      setSound(true);
+
+      // Then the mark, alone and centred on the screen:
+      // the halves slam shut, the chain locks in, every colour takes a beat.
+      if (reducedMotion()) {
+        setIntro('over');
+        void startSound(true);
+      } else {
+        await soundReady();
+        await new Promise<void>((r) => {
+          introDoneRef.current = r;
+          setIntro('on');
+        });
+        setIntro('over');
+      }
+
       const status = await statusP;
       if (status?.settings) settingsRef.current = status.settings;
 
@@ -2655,9 +2667,17 @@ export default function Home() {
               // Inside the tap: takes focus (no keyboard yet — see inputMode)
               // so the input can raise it later without another tap.
               inputRef.current?.focus({ preventScroll: true });
+              unlockSound();
               answerRef.current();
             }
-          : undefined
+          : intro === 'on'
+            ? () => {
+                if (performance.now() - filmAtRef.current < 700) return;
+                inputRef.current?.focus({ preventScroll: true });
+                duckSound();
+                introDoneRef.current();
+              }
+            : undefined
       }
     >
       {gate && (
@@ -2667,9 +2687,25 @@ export default function Home() {
         </div>
       )}
       {intro !== 'over' && (
-        <Opening run={intro === 'on'} onDone={() => introDoneRef.current()} />
+        <Opening
+          run={intro === 'on'}
+          onDone={() => {
+            if (!drawnRef.current) setAfterglow(true);
+            introDoneRef.current();
+          }}
+          onStart={(drawn) => {
+            filmAtRef.current = performance.now();
+            drawnRef.current = drawn;
+            void startSound(drawn);
+          }}
+        />
       )}
+      {intro === 'on' && <div className="skip-cta">TAP TO SKIP</div>}
     </div>
+    {sound && <SoundButton />}
+    {afterglow && (
+      <div className="afterglow" aria-hidden="true" onAnimationEnd={() => setAfterglow(false)} />
+    )}
     <Screen
       done={done}
       foot={foot}

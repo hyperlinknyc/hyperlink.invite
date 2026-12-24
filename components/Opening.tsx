@@ -3,17 +3,38 @@
 import { useEffect, useRef, useState } from 'react';
 import { INTRO_MS, Logo } from './Logo';
 
-/** The steel opening: the mark flickers up as it always has, two steel chains
- *  swing in and slam onto it, and the hit sets off every chain colour. Played
- *  whole every time: the slam is the point.
+/** The opening: the mark builds on a count of four (the dash, the left half,
+ *  the right half, a wind-up, then together on the drop), it bounces, the chain glides in
+ *  from both sides and locks, the whole chain pulses off white for a count of
+ *  four, takes five hits in the site's colours, a beat each, runs through all six
+ *  and lands one last off-white one that dissolves into the page. Timed to the track's 130 BPM (see soundtrack.ts:
+ *  FILM_SLAM_S and FILM_END_S). A tap skips it.
  *
  *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
  *  refuse, delay or hide videos that start by themselves, and each did it
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/steel-4.bin';
+const SRC = '/opening/chain-20.bin';
 const FPS = 30;
+
+/** The drop's frame, and the beat in frames: the whole screen lights in the
+ *  film's colour on each, so the hit is not held to the square of the film.
+ *  The screen takes a new colour on the beat only: the film is busier
+ *  than that, and a flashing full screen is a seizure risk. */
+const DROP = 60;
+const BEAT = (30 * 60) / 130;
+/** The last hit, two beats long: the screen holds its light, and the page
+ *  takes it over (.afterglow) so the first card comes up out of it. */
+const SLAM = DROP + 10 * BEAT;
+const light = (frame: number) => {
+  const since = frame - DROP;
+  if (since < 0) return 0;
+  if (frame >= SLAM) return 0.45 + 0.45 * Math.exp(-(frame - SLAM) / 10);
+  if (since < BEAT) return 0.07 + 0.62 * Math.exp(-since / 9);
+  // After the drop it pulses on the one of each four only: every beat was too much.
+  return 0.12 + 0.34 * Math.exp(-(since % (4 * BEAT)) / 8);
+};
 
 /** Frames in hand before it starts: enough to ride out a hiccup. */
 const LEAD = 24;
@@ -95,11 +116,23 @@ const drop = (p?: Pic) => {
  * when whatever played has finished. A line too slow for it gets the drawn
  * logo's opening, so nobody is left on a black screen.
  */
-export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
+export function Opening({
+  run,
+  onDone,
+  onStart,
+}: {
+  run: boolean;
+  onDone: () => void;
+  /** The first picture is up: `drawn` when the logo stood in for the film. */
+  onStart?: (drawn: boolean) => void;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const glowRef = useRef<HTMLDivElement>(null);
   const reelRef = useRef<Reel | null>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
+  const startRef = useRef(onStart);
+  startRef.current = onStart;
   const [show, setShow] = useState<'none' | 'film' | 'drawn'>('none');
 
   useEffect(() => {
@@ -134,6 +167,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
     const drawn = () => {
       cancelAnimationFrame(raf);
       setShow('drawn');
+      startRef.current?.(true);
       timer = setTimeout(finish, INTRO_MS);
     };
 
@@ -147,15 +181,29 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
         );
       }
     };
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#08090b';
+    // The film's colour of the moment, read off the dash at its centre.
+    const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    let lit = -1; // the beat whose colour the screen is wearing
+    const glow = (p: Pic, frame: number) => {
+      const el = glowRef.current;
+      const a = light(frame);
+      if (!el || !dot) return;
+      el.style.opacity = String(a);
+      const beat = Math.floor((frame - DROP) / BEAT);
+      if (!a || beat === lit) return;
+      lit = beat;
+      dot.drawImage(p, 480, 480, 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = dot.getImageData(0, 0, 1, 1).data;
+      el.style.color = `rgb(${r},${g},${b})`;
+    };
     const paint = (p: Pic) => {
       if (!ctx) return;
       const { width: w, height: h } = canvas;
-      // The film's own black lifts to the page's, so no edge shows.
+      // The canvas is screened over the page (globals.css), so the film's
+      // black is the page and the glow, and no edge shows.
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = bg;
+      ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'screen';
       ctx.drawImage(p, 0, 0, w, h);
       // Top and bottom fade out; so do the sides where the screen is wider
       // than the film, or the chains would end in mid-air.
@@ -194,6 +242,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
         if (lead && pics.has(0)) {
           clock = 0;
           setShow('film');
+          startRef.current?.(false);
         } else if (broken || reel.failed || waited > START_WAIT_MS) return drawn();
       } else {
         clock += dt;
@@ -211,6 +260,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
         if (next > shown) {
           held = 0;
           paint(pics.get(next)!);
+          glow(pics.get(next)!, next);
           for (let i = shown; i <= next; i++) {
             drop(pics.get(i));
             pics.delete(i);
@@ -239,6 +289,7 @@ export function Opening({ run, onDone }: { run: boolean; onDone: () => void }) {
         crossOrigin="anonymous"
         media="(prefers-reduced-motion: no-preference)"
       />
+      {show === 'film' && <div ref={glowRef} className="opening-glow" aria-hidden="true" />}
       <canvas
         ref={ref}
         className={`opening${show === 'film' ? ' on' : ''}`}
