@@ -25,14 +25,14 @@ export type MailLook = {
 };
 
 /** The first button is the action we want tapped (lit); the rest are framed.
- *  The frame is a gradient outside the Gmail layers, so it keeps its colour
- *  there; the label is inside them. */
+ *  A real border, which Outlook keeps (it drops gradients). Gmail would
+ *  recolour it, so there it is hidden and a gradient behind shows instead. */
 function button(url: string, label: string, primary: boolean, accent: string): string {
   const frame = primary ? accent : '#4a4a47';
   const glow = primary ? `box-shadow:0 0 14px ${accent}4d;` : '';
   const ink = primary ? accent : '#e6e6e3';
-  const link = `<a href="${escape(url)}"${primary ? ' class="ac"' : ''} style="display:block;padding:14px 12px;text-align:center;font-family:${FONT};font-size:14px;letter-spacing:1px;color:${ink};text-decoration:none;${primary ? 'font-weight:700' : ''}">${escape(label)}</a>`;
-  return `<div style="margin:8px 0;padding:1px;border-radius:3px;background:${frame} linear-gradient(${frame},${frame});${glow}"><div style="border-radius:2px;${DARK}">${keep(link)}</div></div>`;
+  const link = `<a href="${escape(url)}"${primary ? ' class="ac"' : ''} style="display:block;padding:14px 12px;text-align:center;border:1px solid ${frame};border-radius:3px;font-family:${FONT};font-size:14px;letter-spacing:1px;color:${ink};text-decoration:none;${primary ? 'font-weight:700' : ''}">${escape(label)}</a>`;
+  return `<div class="fr" style="margin:8px 0;border-radius:3px;background:${frame} linear-gradient(${frame},${frame});${glow}"><div style="border-radius:2px;${DARK}">${keep(link)}</div></div>`;
 }
 
 /*
@@ -47,7 +47,11 @@ const GMAIL_CSS =
   'u + .body .gs{background:#000;mix-blend-mode:screen}u + .body .gd{background:#000;mix-blend-mode:difference}' +
   // Flipping back would turn a chain colour into its opposite, so in Gmail
   // the lit label is off-white; the mark, rule and frame still wear the colour.
-  'u + .body .ac{color:#e6e6e3!important}';
+  'u + .body .ac{color:#e6e6e3!important}' +
+  'u + .body .fr{padding:1px!important}u + .body .fr a{border-color:transparent!important}' +
+  'u + .body .rl{border-top-color:transparent!important}' +
+  // Outlook marks what its dark mode recoloured; put the black back.
+  '[data-ogsb] .bg{background-color:#08090b!important}';
 /** Times and dates, broken up unseen so mail apps do not make them links. */
 const unlinked = (s: string) => s.replace(/(\d)([.:])(?=\d)/g, '$1&#8204;$2&#8204;');
 const keep = (inner: string, style = '') =>
@@ -85,13 +89,16 @@ export function mailHtml(text: string, look: MailLook = {}): string {
       if (look.small?.includes(l)) return `<div style="font-size:11px;line-height:1.8;color:#94948f">${unlinked(escape(l))}</div>`;
       return `<div>${unlinked(escape(l))}</div>`;
   }
+  const bg = first ? `${new URL(first).origin}/mail-bg.png` : null;
+  const picture = bg ? ` background="${escape(bg)}"` : '';
+  const painted = bg ? `background:#08090b url('${escape(bg)}')` : DARK;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="dark"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><meta name="supported-color-schemes" content="dark"><style>${GMAIL_CSS}</style></head>
 <body class="body" style="margin:0;padding:0;${DARK}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08090b" style="${DARK}"><tr><td align="center" style="padding:24px 20px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08090b" class="bg"${picture} style="${painted}"><tr><td align="center" class="bg" style="padding:24px 20px;${DARK}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:400px">
 <tr><td style="padding-bottom:20px;font-family:${FONT};color:#e6e6e3;font-size:19px;font-weight:700;letter-spacing:6px">
 ${logo ? `<img src="${escape(logo)}" width="64" height="64" alt="" style="vertical-align:middle;margin-right:10px;border:0">` : ''}${keep('HYPERLINK', ' style="display:inline-block;vertical-align:middle"')}</td></tr>
-<tr><td height="1" style="height:1px;line-height:1px;font-size:1px;background:${look.chain ? accent : '#3a3a38'} linear-gradient(${look.chain ? `${accent},${accent}` : '#3a3a38,#3a3a38'})">&nbsp;</td></tr>
+<tr><td height="1" class="rl" style="height:1px;line-height:1px;font-size:1px;border-top:1px solid ${look.chain ? accent : '#3a3a38'};background:${look.chain ? accent : '#3a3a38'} linear-gradient(${look.chain ? `${accent},${accent}` : '#3a3a38,#3a3a38'})">&nbsp;</td></tr>
 <tr><td style="font-family:${FONT};color:#e6e6e3;font-size:14px;line-height:1.6;padding-top:28px">${body}</td></tr>
 </table></td></tr></table>
 <div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#08090b">${randomUUID()}</div></body></html>`;
