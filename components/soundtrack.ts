@@ -17,6 +17,8 @@ const DOOR_SRC = '/music/door-1.mp3';
 const BAR_S = 240 / 130;
 /** Seconds from the film's first frame to the slam (frame 51 at 30fps). */
 const SLAM_S = 1.7;
+/** How loud it all plays, of the file's full level. */
+const VOLUME = 0.55;
 /** Full level until the film is over, then back under the cards. */
 const DUCK_AT_S = 4;
 const DUCK_TO = 0.45;
@@ -102,7 +104,7 @@ export async function startSound(fromSlam = false) {
   analyser.smoothingTimeConstant = 0.5;
   bins = new Uint8Array(analyser.frequencyBinCount);
   muteGain = c.createGain();
-  muteGain.gain.value = muted ? 0 : 1;
+  muteGain.gain.value = muted ? 0 : VOLUME;
 
   // The analyzer sits before the mute, so the chain keeps moving on silent.
   src.connect(door).connect(level).connect(analyser).connect(muteGain).connect(c.destination);
@@ -117,7 +119,7 @@ export async function startSound(fromSlam = false) {
 
 export function setMuted(m: boolean) {
   muted = m;
-  if (ctx && muteGain) muteGain.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.02);
+  if (ctx && muteGain) muteGain.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
   if (!m) resume();
 }
 
