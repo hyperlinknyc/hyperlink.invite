@@ -29,9 +29,27 @@ function button(url: string, label: string, primary: boolean, accent: string): s
   const frame = primary ? accent : '#4a4a47';
   const glow = primary ? `box-shadow:0 0 14px ${accent}4d;` : '';
   const ink = primary ? accent : '#e6e6e3';
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0"><tr><td align="center" style="border:1px solid ${frame};border-radius:3px;${glow}">
-<a href="${escape(url)}" style="display:block;padding:14px 12px;font-family:${FONT};font-size:14px;letter-spacing:1px;color:${ink};text-decoration:none;${primary ? 'font-weight:700' : ''}">${escape(label)}</a></td></tr></table>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0"><tr><td align="center"${primary ? ' class="ac"' : ''} style="border:1px solid ${frame};border-radius:3px;${glow}">
+<a href="${escape(url)}"${primary ? ' class="ac"' : ''} style="display:block;padding:14px 12px;font-family:${FONT};font-size:14px;letter-spacing:1px;color:${ink};text-decoration:none;${primary ? 'font-weight:700' : ''}">${escape(label)}</a></td></tr></table>`;
 }
+
+/*
+ * Gmail on iPhone, in dark mode, flips a dark mail to light whatever its meta
+ * tags say. A gradient is an image to it, so it leaves that background alone;
+ * the text it still flips is flipped back by the two blend layers. "u + .body"
+ * matches only inside Gmail, and where nothing was flipped the black layers
+ * change nothing.
+ */
+const DARK = 'background:#08090b linear-gradient(#08090b,#08090b)';
+const GMAIL_CSS =
+  'u + .body .gs{background:#000;mix-blend-mode:screen}u + .body .gd{background:#000;mix-blend-mode:difference}' +
+  // Flipping back would turn a chain colour into its opposite, so in Gmail
+  // the lit button is off-white; the mark and the rule still wear the colour.
+  'u + .body .ac{color:#e6e6e3!important;border-color:#e6e6e3!important}';
+/** Times and dates, broken up unseen so mail apps do not make them links. */
+const unlinked = (s: string) => s.replace(/(\d)([.:])(?=\d)/g, '$1&#8204;$2&#8204;');
+const keep = (inner: string, style = '') =>
+  `<div class="gs"${style}><div class="gd">${inner}</div></div>`;
 
 export function mailHtml(text: string, look: MailLook = {}): string {
   const lines = text.split('\n');
@@ -46,19 +64,20 @@ export function mailHtml(text: string, look: MailLook = {}): string {
       if (!l) return '<div style="height:16px;line-height:16px">&nbsp;</div>';
       if (URL_LINE.test(l)) return button(l, look.buttons?.[l] ?? 'OPEN', buttons++ === 0, accent);
       // The first line is the headline.
-      if (i === 0) return `<div style="font-size:22px;line-height:1.3;font-weight:700;letter-spacing:1px">${escape(l)}</div>`;
-      if (l === look.big) return `<div style="font-size:19px;line-height:1.4;font-weight:700">${escape(l)}</div>`;
-      if (look.small?.includes(l)) return `<div style="font-size:11px;line-height:1.8;color:#94948f">${escape(l)}</div>`;
-      return `<div>${escape(l)}</div>`;
+      if (i === 0) return `<div style="font-size:22px;line-height:1.3;font-weight:700;letter-spacing:1px">${unlinked(escape(l))}</div>`;
+      if (l === look.big) return `<div style="font-size:19px;line-height:1.4;font-weight:700">${unlinked(escape(l))}</div>`;
+      if (look.small?.includes(l)) return `<div style="font-size:11px;line-height:1.8;color:#94948f">${unlinked(escape(l))}</div>`;
+      return `<div>${unlinked(escape(l))}</div>`;
     })
     .join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"></head>
-<body style="margin:0;padding:0;background:#08090b">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08090b"><tr><td align="center" style="padding:24px 20px">
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="dark"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><meta name="supported-color-schemes" content="dark"><style>${GMAIL_CSS}</style></head>
+<body class="body" style="margin:0;padding:0;${DARK}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08090b" style="${DARK}"><tr><td align="center" style="padding:24px 20px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:400px">
-<tr><td style="padding-bottom:20px;border-bottom:1px solid ${look.chain ? accent : '#3a3a38'};font-family:${FONT};color:#e6e6e3;font-size:19px;font-weight:700;letter-spacing:6px">
-${logo ? `<img src="${escape(logo)}" width="64" height="64" alt="" style="vertical-align:middle;margin-right:10px;border:0">` : ''}<span style="vertical-align:middle">HYPERLINK</span></td></tr>
-<tr><td style="font-family:${FONT};color:#e6e6e3;font-size:14px;line-height:1.6;padding-top:28px">${body}</td></tr>
+<tr><td style="padding-bottom:20px;font-family:${FONT};color:#e6e6e3;font-size:19px;font-weight:700;letter-spacing:6px">
+${logo ? `<img src="${escape(logo)}" width="64" height="64" alt="" style="vertical-align:middle;margin-right:10px;border:0">` : ''}${keep('HYPERLINK', ' style="display:inline-block;vertical-align:middle"')}</td></tr>
+<tr><td height="1" style="height:1px;line-height:1px;font-size:1px;background:${look.chain ? accent : '#3a3a38'} linear-gradient(${look.chain ? `${accent},${accent}` : '#3a3a38,#3a3a38'})">&nbsp;</td></tr>
+<tr><td style="font-family:${FONT};color:#e6e6e3;font-size:14px;line-height:1.6;padding-top:28px">${keep(body)}</td></tr>
 </table></td></tr></table>
 <div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#08090b">${randomUUID()}</div></body></html>`;
 }
