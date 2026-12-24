@@ -5,11 +5,13 @@
 // door, opens up on the slam, sits back under the cards and loops for as long
 // as the guest stays. The chain's analyzer reads it (see chainWave.ts).
 
-/** PREVIEW: an original stand-in loop at 130 BPM. The licensed track is not
- *  committed here (this repository is public): it gets its own URL. Both
- *  files are cut the same way: SLAM_S of lead-in, then BARS that loop. */
-const SRC = '/music/placeholder-1.mp3';
-const BARS = 8;
+/** The licensed track is not committed (this repository is public): its
+ *  address comes from the build's settings. Without one, an original stand-in
+ *  loop plays. Both are cut the same way: SLAM_S of lead-in, then BARS that
+ *  loop, at 130 BPM. */
+const TRACK = process.env.NEXT_PUBLIC_MUSIC_URL;
+const SRC = TRACK || '/music/placeholder-1.mp3';
+const BARS = TRACK ? 119 : 8;
 /** The club behind the door: our own effects, over the lead-in and the slam. */
 const DOOR_SRC = '/music/door-1.mp3';
 const BAR_S = 240 / 130;
