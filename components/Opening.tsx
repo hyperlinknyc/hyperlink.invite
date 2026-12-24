@@ -3,38 +3,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { INTRO_MS, Logo } from './Logo';
 
-/** The opening: the mark builds on a count of four (the dash, the left half,
- *  the right half, a wind-up, then together on the drop), it bounces, the chain glides in
- *  from both sides and locks, the whole chain pulses off white for a count of
- *  four, takes five hits in the site's colours, a beat each, runs through all six
- *  and lands one last off-white one that dissolves into the page. Timed to the track's 130 BPM (see soundtrack.ts:
- *  FILM_SLAM_S and FILM_END_S). A tap skips it.
+/** The opening: the mark builds a piece at a time (the dash, the left half,
+ *  the right half), slams together on the track's drop, the chain slides in
+ *  from both sides and takes a colour a beat, and it ends on a white hit that
+ *  dissolves into the first card. Timed to the track's 135 BPM (see
+ *  soundtrack.ts: FILM_SLAM_S and FILM_END_S). A tap skips it.
  *
  *  It is a pack of pictures drawn onto a canvas here, not a <video>: browsers
  *  refuse, delay or hide videos that start by themselves, and each did it
  *  differently. The pack is a count, that many sizes (all uint32, little
- *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
- *  a new cut needs a new file name. */
-const SRC = '/opening/chain-20.bin';
+ *  endian), then that many WebP pictures, each a tall phone screen. Cached for
+ *  a year (next.config.mjs): a new cut needs a new file name. */
+const SRC = '/opening/chain-21.bin';
 const FPS = 30;
-
-/** The drop's frame, and the beat in frames: the whole screen lights in the
- *  film's colour on each, so the hit is not held to the square of the film.
- *  The screen takes a new colour on the beat only: the film is busier
- *  than that, and a flashing full screen is a seizure risk. */
-const DROP = 60;
-const BEAT = (30 * 60) / 130;
-/** The last hit, two beats long: the screen holds its light, and the page
- *  takes it over (.afterglow) so the first card comes up out of it. */
-const SLAM = DROP + 10 * BEAT;
-const light = (frame: number) => {
-  const since = frame - DROP;
-  if (since < 0) return 0;
-  if (frame >= SLAM) return 0.45 + 0.45 * Math.exp(-(frame - SLAM) / 10);
-  if (since < BEAT) return 0.07 + 0.62 * Math.exp(-since / 9);
-  // After the drop it pulses on the one of each four only: every beat was too much.
-  return 0.12 + 0.34 * Math.exp(-(since % (4 * BEAT)) / 8);
-};
 
 /** Frames in hand before it starts: enough to ride out a hiccup. */
 const LEAD = 24;
@@ -127,7 +108,6 @@ export function Opening({
   onStart?: (drawn: boolean) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const glowRef = useRef<HTMLDivElement>(null);
   const reelRef = useRef<Reel | null>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -181,32 +161,17 @@ export function Opening({
         );
       }
     };
-    // The film's colour of the moment, read off the dash at its centre.
-    const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    let lit = -1; // the beat whose colour the screen is wearing
-    const glow = (p: Pic, frame: number) => {
-      const el = glowRef.current;
-      const a = light(frame);
-      if (!el || !dot) return;
-      el.style.opacity = String(a);
-      const beat = Math.floor((frame - DROP) / BEAT);
-      if (!a || beat === lit) return;
-      lit = beat;
-      dot.drawImage(p, 480, 480, 1, 1, 0, 0, 1, 1);
-      const [r, g, b] = dot.getImageData(0, 0, 1, 1).data;
-      el.style.color = `rgb(${r},${g},${b})`;
-    };
     const paint = (p: Pic) => {
       if (!ctx) return;
       const { width: w, height: h } = canvas;
       // The canvas is screened over the page (globals.css), so the film's
-      // black is the page and the glow, and no edge shows.
+      // black is the page, and no edge shows.
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, w, h);
       ctx.drawImage(p, 0, 0, w, h);
-      // Top and bottom fade out; so do the sides where the screen is wider
-      // than the film, or the chains would end in mid-air.
+      // The sides fade where the screen is wider than the film, or the
+      // chains would end in mid-air.
       ctx.globalCompositeOperation = 'destination-out';
       const fade = (x1: number, y1: number, edge: number) => {
         const g = ctx.createLinearGradient(0, 0, x1, y1);
@@ -217,7 +182,6 @@ export function Opening({
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, w, h);
       };
-      fade(0, h, 0.12);
       if (window.innerWidth > canvas.clientWidth) fade(w, 0, 0.16);
     };
 
@@ -260,7 +224,6 @@ export function Opening({
         if (next > shown) {
           held = 0;
           paint(pics.get(next)!);
-          glow(pics.get(next)!, next);
           for (let i = shown; i <= next; i++) {
             drop(pics.get(i));
             pics.delete(i);
@@ -289,12 +252,11 @@ export function Opening({
         crossOrigin="anonymous"
         media="(prefers-reduced-motion: no-preference)"
       />
-      {show === 'film' && <div ref={glowRef} className="opening-glow" aria-hidden="true" />}
       <canvas
         ref={ref}
         className={`opening${show === 'film' ? ' on' : ''}`}
-        width={960}
-        height={960}
+        width={720}
+        height={1560}
         aria-hidden="true"
       />
       {show === 'drawn' && <Logo glitch />}

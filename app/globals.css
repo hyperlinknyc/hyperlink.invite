@@ -976,27 +976,20 @@ a.cta:active {
   transition: none;
 }
 
-/* The steel opening (Opening.tsx), which paints its own edges and black. */
+/* The opening film (Opening.tsx): a tall phone picture that fills the screen,
+   screened over the page so its black is the page's. */
 .opening {
   position: absolute;
   width: 100%;
+  height: 100%;
   max-width: 560px;
+  object-fit: cover;
+  mix-blend-mode: screen;
   visibility: hidden;
   pointer-events: none;
 }
 .opening.on {
   visibility: visible;
-}
-/* The screen lit by the film's colour (Opening.tsx sets it on each frame). */
-.opening-glow {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  background: radial-gradient(ellipse 85% 60% at 50% 50%, currentColor, transparent 100%);
-}
-.opening {
-  mix-blend-mode: screen;
 }
 
 /* The opening's last light, receding off the first card. */
