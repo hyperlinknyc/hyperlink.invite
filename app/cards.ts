@@ -1239,14 +1239,32 @@ export function alreadySentLines(slot: number): Line[] {
   ];
 }
 
+/** The top of an invitation's card. */
+function inviteHead(inv: Invite, total: number): Line[] {
+  // The extra one says where it came from, whenever it comes up — straight
+  // after paying, or on a visit days later — so it never reads as a glitch
+  // in a flow that has told them two is every one they get. A ticket that
+  // came with two extras says "AN", so neither reads as the only one.
+  const extras = total - INVITES_PER_GUEST;
+  return [
+    L(`INVITE ${inv.slot} OF ${total}`),
+    ...(isExtraInvite(inv)
+      ? [L(`${extras > 1 ? 'AN' : 'THE'} EXTRA ONE YOUR TICKET EARNED.`, 'dim')]
+      : []),
+  ];
+}
+
 /**
  * After [COPY IT]. A copy is not a send: the card holds until they say it
- * went. `byHand` is the message itself, for when the clipboard refused.
+ * went. It takes the send card's place, under the same heading, with
+ * [I SENT IT] where the send button was. `byHand` is the message itself, for when the clipboard refused.
  */
 export function copiedLines(inv: Invite, total: number, byHand?: string): Line[] {
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : 'THEM';
   return [
-    L(`INVITE ${inv.slot} OF ${total}`),
+    ...inviteHead(inv, total),
+    L(`ADDRESSED TO ${who}.`),
+    BLANK,
     ...(byHand
       ? [
           L('CLIPBOARD REFUSED — SEND THIS BY HAND:', 'warn'),
@@ -1272,17 +1290,7 @@ export const isExtraInvite = (inv: { slot: number }) => inv.slot > INVITES_PER_G
 
 export function inviteStep(inv: Invite, total: number): Line[] {
   const who = inv.invitedName ? inv.invitedName.toUpperCase() : null;
-  // The extra one says where it came from, whenever it comes up — straight
-  // after paying, or on a visit days later — so it never reads as a glitch
-  // in a flow that has told them two is every one they get. A ticket that
-  // came with two extras says "AN", so neither reads as the only one.
-  const extras = total - INVITES_PER_GUEST;
-  const head: Line[] = [
-    L(`INVITE ${inv.slot} OF ${total}`),
-    ...(isExtraInvite(inv)
-      ? [L(`${extras > 1 ? 'AN' : 'THE'} EXTRA ONE YOUR TICKET EARNED.`, 'dim')]
-      : []),
-  ];
+  const head = inviteHead(inv, total);
 
   if (inv.status === 'declined') {
     return [

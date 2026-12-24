@@ -14,6 +14,7 @@ import {
   type ExitDir,
   type TicketView,
 } from '@/components/Terminal';
+import { lineText } from '@/components/lines';
 import { Opening } from '@/components/Opening';
 import {
   FALLBACK,
@@ -1851,7 +1852,16 @@ export default function Home() {
       byHand = text;
     }
     setPhase('end');
-    await showCard(copiedLines(inv, held(sess), byHand), { flash: false, instant: !!byHand });
+    const card = copiedLines(inv, held(sess), byHand);
+    // Changed where it stands, from the card's own heading down: whatever is
+    // above it stays put, and nothing fades or types out again.
+    const at = done.findIndex((l) => lineText(l) === lineText(card[0]));
+    if (at < 0) {
+      await showCard(card, { flash: false, instant: true });
+      return;
+    }
+    truncate(at);
+    print(card[card.length - 1] === BLANK ? card.slice(0, -1) : card);
   }
 
   /**
