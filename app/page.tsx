@@ -2683,6 +2683,7 @@ export default function Home() {
         <div className="gate">
           <div className="line">{cameBack ? 'AN INVITE CAME BACK TO YOU.' : 'YOU HAVE AN INVITATION.'}</div>
           <div className="line gate-cta">{cameBack ? '[ TAP TO OPEN ]' : '[ TAP TO ANSWER ]'}</div>
+          <div className="line gate-sound">BEST WITH SOUND ON</div>
         </div>
       )}
       {intro !== 'over' && (

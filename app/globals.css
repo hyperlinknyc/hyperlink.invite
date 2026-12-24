@@ -1021,6 +1021,14 @@ a.cta:active {
   .gate-cta { animation: none; }
 }
 
+/* A nudge to switch the ringer on: silent mode is left alone. */
+.gate-sound {
+  margin-top: 1.8em;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  opacity: 0.55;
+}
+
 /* Opening sequence, three beats on the wrapper (the svg keeps the colour):
    flash up, glitch through every chain colour, go away. --g1/--g2 are the
    ghost-edge colours, set from the chain palette as it cycles. */
