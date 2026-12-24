@@ -14,6 +14,10 @@
 const TRACK = process.env.NEXT_PUBLIC_MUSIC_URL;
 const SRC = TRACK || '/music/placeholder-1.mp3';
 const BARS = TRACK ? 119 : 8;
+/** The kick and bass alone, FILM_SLAM_S long, cut from the track's stems:
+ *  what plays until the mark snaps shut. Also not committed. Without it the
+ *  lead-in is made from the loop, behind a low-pass. */
+const INTRO = process.env.NEXT_PUBLIC_INTRO_URL;
 const BAR_S = 240 / 130;
 /** The longest the film waits for the sound. */
 const READY_WAIT_MS = 4000;
@@ -40,6 +44,7 @@ const DUCK_TO = 0.65;
 let ctx: AudioContext | null = null;
 let data: Promise<(ArrayBuffer | null)[]> | null = null;
 let buffers: Promise<(AudioBuffer | null)[]> | null = null;
+let intro: Promise<AudioBuffer | null> | null = null;
 let analyser: AnalyserNode | null = null;
 let levelGain: GainNode | null = null;
 let muteGain: GainNode | null = null;
@@ -64,7 +69,15 @@ export function preloadSound() {
   buffers = data.then((all) =>
     Promise.all(all.map((d) => (d ? off.decodeAudioData(d.slice(0)).catch(() => null) : null))),
   );
+  if (INTRO) intro ??= fetchIntro(off);
 }
+
+/** Its own small file, so it is ready long before the whole track is. */
+const fetchIntro = (c: BaseAudioContext) =>
+  fetch(INTRO!)
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .then((d) => (d ? c.decodeAudioData(d) : null))
+    .catch(() => null);
 
 const resume = () => {
   if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
@@ -80,6 +93,7 @@ export function unlockSound() {
   buffers ??= data!.then((all) =>
     Promise.all(all.map((d) => (d ? c.decodeAudioData(d).catch(() => null) : null))),
   );
+  if (INTRO) intro ??= fetchIntro(c);
   // Coming back from another app (sending the link) picks up where it left off.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) void c.suspend().catch(() => {});
@@ -92,7 +106,10 @@ export function unlockSound() {
  *  and cost the guest the club before the slam. Never holds longer than
  *  READY_WAIT_MS. */
 export function soundReady(): Promise<unknown> {
-  return Promise.race([buffers, new Promise((r) => setTimeout(r, READY_WAIT_MS))]);
+  return Promise.race([
+    Promise.all([buffers, intro]),
+    new Promise((r) => setTimeout(r, READY_WAIT_MS)),
+  ]);
 }
 
 /** `fromSlam`: no film to build up through, so begin where the door opens. */
@@ -100,16 +117,8 @@ export async function startSound(fromSlam = false) {
   if (started || !ctx) return;
   started = true;
   const c = ctx;
-  const asked = performance.now();
-  const [b] = (await buffers) ?? [];
-  if (!b) return;
-  // A slow line: skip what has already gone by, so the slam still lines up.
-  const late = Math.min(FILM_SLAM_S, (performance.now() - asked) / 1000);
-  const now = c.currentTime;
-  const wait = fromSlam ? 0 : FILM_SLAM_S - late;
-  const slam = now + wait;
-  // `at(s)`: when the track reaches `s` seconds.
-  const at = (s: number) => Math.max(now, slam - SLAM_S + s);
+  const asked = c.currentTime;
+  const slam = asked + (fromSlam ? 0 : FILM_SLAM_S);
 
   analyser = c.createAnalyser();
   analyser.fftSize = 2048;
@@ -119,6 +128,27 @@ export async function startSound(fromSlam = false) {
   muteGain.gain.value = muted ? 0 : VOLUME;
   // The analyzer sits before the mute, so the chain keeps moving on silent.
   analyser.connect(muteGain).connect(c.destination);
+
+  // The intro does not wait for the long track to decode.
+  const kick = fromSlam ? null : await intro;
+  if (kick && c.currentTime < slam) {
+    const k = c.createBufferSource();
+    k.buffer = kick;
+    k.connect(analyser);
+    // A late start joins it where it would have been.
+    k.start(c.currentTime, c.currentTime - asked);
+    k.stop(slam);
+  }
+
+  const [b] = (await buffers) ?? [];
+  if (!b) return;
+  // A slow line: skip what has already gone by, so the music stays on the film.
+  const now = c.currentTime;
+  const behind = Math.max(0, now - slam);
+  const wait = Math.max(0, slam - now);
+  const late = FILM_SLAM_S - Math.min(FILM_SLAM_S, wait);
+  // `at(s)`: when the track reaches `s` seconds.
+  const at = (s: number) => Math.max(now, slam - SLAM_S + s);
 
   const src = c.createBufferSource();
   src.buffer = b;
@@ -131,9 +161,9 @@ export async function startSound(fromSlam = false) {
   level.gain.linearRampToValueAtTime(DUCK_TO, at(DUCK_AT_S + 1.5));
   levelGain = level;
   src.connect(level).connect(analyser);
-  src.start(slam, SLAM_S);
+  src.start(Math.max(now, slam), SLAM_S + behind);
 
-  if (wait <= 0) return;
+  if (kick || wait <= 0) return;
   const out = c.createBufferSource();
   out.buffer = b;
   const gain = c.createGain();
