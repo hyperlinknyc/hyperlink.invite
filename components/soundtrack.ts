@@ -11,6 +11,9 @@
  *  loop, at 130 BPM. */
 const TRACK = process.env.NEXT_PUBLIC_MUSIC_URL;
 const SRC = TRACK || '/music/placeholder-1.mp3';
+/** The licensed file comes with the club outside the door already mixed into
+ *  its lead-in, so it plays as it is. The stand-in gets it added here. */
+const BAKED = !!TRACK;
 const BARS = TRACK ? 119 : 8;
 /** The club behind the door: our own effects, over the lead-in and the slam. */
 const DOOR_SRC = '/music/door-1.mp3';
@@ -23,10 +26,10 @@ const LEAD_IN_LEVEL = 0.4;
 /** Seconds from the film's first frame to the slam (frame 51 at 30fps). */
 const SLAM_S = 1.7;
 /** How loud it all plays, of the file's full level. */
-const VOLUME = 0.55;
+const VOLUME = 0.4;
 /** Full level until the film is over, then back under the cards. */
 const DUCK_AT_S = 4;
-const DUCK_TO = 0.45;
+const DUCK_TO = 0.65;
 
 let ctx: AudioContext | null = null;
 let data: Promise<(ArrayBuffer | null)[]> | null = null;
@@ -40,8 +43,8 @@ let bins = new Float32Array(0);
 /** Fetch early, so the film does not wait on it. */
 export function preloadSound() {
   data ??= Promise.all(
-    [SRC, DOOR_SRC].map((url) =>
-      fetch(url)
+    [SRC, BAKED ? null : DOOR_SRC].map((url) =>
+      (url ? fetch(url) : Promise.reject())
         .then((r) => (r.ok ? r.arrayBuffer() : null))
         .catch(() => null),
     ),
@@ -97,9 +100,10 @@ export async function startSound(fromSlam = false) {
   src.loopStart = SLAM_S;
   src.loopEnd = SLAM_S + BARS * BAR_S;
 
+  const outside = !BAKED && offset < SLAM_S;
   const door = c.createBiquadFilter();
   door.type = 'lowpass';
-  if (offset < SLAM_S) {
+  if (outside) {
     door.frequency.setValueAtTime(750, c.currentTime);
     door.frequency.setValueAtTime(750, at(SLAM_S - 0.006));
     door.frequency.exponentialRampToValueAtTime(20000, at(SLAM_S));
@@ -107,7 +111,7 @@ export async function startSound(fromSlam = false) {
 
   const level = c.createGain();
   level.gain.setValueAtTime(0.0001, c.currentTime);
-  if (offset < SLAM_S) {
+  if (outside) {
     level.gain.linearRampToValueAtTime(LEAD_IN_LEVEL, at(0.25));
     level.gain.setValueAtTime(LEAD_IN_LEVEL, at(SLAM_S - 0.006));
     level.gain.linearRampToValueAtTime(1, at(SLAM_S));
