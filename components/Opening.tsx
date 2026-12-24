@@ -15,7 +15,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/chain-18.bin';
+const SRC = '/opening/chain-19.bin';
 const FPS = 30;
 
 /** The drop's frame, and the beat in frames: the whole screen lights in the
@@ -32,7 +32,8 @@ const light = (frame: number) => {
   if (since < 0) return 0;
   if (frame >= SLAM) return 0.45 + 0.45 * Math.exp(-(frame - SLAM) / 10);
   if (since < BEAT) return 0.07 + 0.62 * Math.exp(-since / 9);
-  return 0.07 + 0.34 * Math.exp(-(since % BEAT) / 6);
+  // After the drop it pulses on the one of each four only: every beat was too much.
+  return 0.12 + 0.34 * Math.exp(-(since % (4 * BEAT)) / 8);
 };
 
 /** Frames in hand before it starts: enough to ride out a hiccup. */
