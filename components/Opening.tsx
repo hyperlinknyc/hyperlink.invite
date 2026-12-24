@@ -14,8 +14,19 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures. Cached for a year (next.config.mjs):
  *  a new cut needs a new file name. */
-const SRC = '/opening/chain-8.bin';
+const SRC = '/opening/chain-9.bin';
 const FPS = 30;
+
+/** The drop's frame, and the beat in frames: the whole screen lights in the
+ *  film's colour on each, so the hit is not held to the square of the film. */
+const DROP = 46;
+const BEAT = (30 * 60) / 130;
+const light = (frame: number) => {
+  const since = frame - DROP;
+  if (since < 0) return 0;
+  if (since < BEAT) return 0.07 + 0.62 * Math.exp(-since / 9);
+  return 0.07 + 0.34 * Math.exp(-(since % BEAT) / 6);
+};
 
 /** Frames in hand before it starts: enough to ride out a hiccup. */
 const LEAD = 24;
@@ -108,6 +119,7 @@ export function Opening({
   onStart?: (drawn: boolean) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const glowRef = useRef<HTMLDivElement>(null);
   const reelRef = useRef<Reel | null>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -162,6 +174,18 @@ export function Opening({
       }
     };
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#08090b';
+    // The film's colour of the moment, read off the dash at its centre.
+    const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const glow = (p: Pic, frame: number) => {
+      const el = glowRef.current;
+      const a = light(frame);
+      if (!el || !dot) return;
+      el.style.opacity = String(a);
+      if (!a) return;
+      dot.drawImage(p, 480, 480, 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = dot.getImageData(0, 0, 1, 1).data;
+      el.style.color = `rgb(${r},${g},${b})`;
+    };
     const paint = (p: Pic) => {
       if (!ctx) return;
       const { width: w, height: h } = canvas;
@@ -226,6 +250,7 @@ export function Opening({
         if (next > shown) {
           held = 0;
           paint(pics.get(next)!);
+          glow(pics.get(next)!, next);
           for (let i = shown; i <= next; i++) {
             drop(pics.get(i));
             pics.delete(i);
@@ -254,6 +279,7 @@ export function Opening({
         crossOrigin="anonymous"
         media="(prefers-reduced-motion: no-preference)"
       />
+      {show === 'film' && <div ref={glowRef} className="opening-glow" aria-hidden="true" />}
       <canvas
         ref={ref}
         className={`opening${show === 'film' ? ' on' : ''}`}
