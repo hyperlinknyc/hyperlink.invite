@@ -19,6 +19,7 @@ import { Opening } from '@/components/Opening';
 import { SoundButton } from '@/components/SoundButton';
 import { acceptSlam } from '@/components/slam';
 import {
+  chainSound,
   hasTicketDrop,
   msToBeat,
   playAccent,
@@ -27,7 +28,6 @@ import {
   settleSound,
   soundReady,
   startSound,
-  ticketSound,
   unlockSound,
   warmTicketSound,
 } from '@/components/soundtrack';
@@ -431,7 +431,7 @@ export default function Home() {
     // The music follows where they are: each card brings in what the steps
     // behind it have earned, a returning guest's included.
     const at = sessionRef.current;
-    if (at) setLayers(at.ticketPaid ? 3 : at.inviteSent ? 2 : 1);
+    if (at) setLayers(at.chainRevealed ? 3 : at.inviteSent ? 2 : 1);
     const me = ++cardSeqRef.current;
     const stale = () => cardSeqRef.current !== me;
     tapAheadRef.current = !!o.tapAhead;
@@ -710,18 +710,42 @@ export default function Home() {
         setLayers(2);
         await check('DRUMS + BASS + SYNTHS', 'SEND SECOND INVITE');
         playAccent('second-send');
-        await check('BOTH INVITES SENT', 'TEST TICKET DROP');
+        await check('BOTH INVITES SENT', 'REVEAL CHAIN');
+        const { chainColor } = await import('@/lib/config');
+        const chain = chainColor('BLUE');
+        setProgress({ step: 6, total: 6 });
+        setChainBar({
+          above: [
+            { name: 'RYAN', position: 4 },
+            { name: 'KERA', position: 9 },
+          ],
+          more: true,
+          you: 23,
+          deadline: null,
+          picks: ['Maya', 'Jordan'],
+          open: 38,
+          capacity: 120,
+          lit: null,
+          paid: true,
+        });
         const fullDrop = hasTicketDrop();
-        const ms = ticketSound();
-        if (ms === null) {
+        const ms = chain ? chainSound() : null;
+        if (!chain || ms === null) {
+          setLayers(3);
           await check('SOUND NOT READY OR MUTED.', 'REPLAY');
         } else {
-          const drop = sleep(ms);
-          await showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L('VOCALS')], { instant: true });
-          await drop;
-          print([BLANK, L(fullDrop ? 'TICKET DROP · 1:41' : 'TICKET DROP · STEM FALLBACK')]);
-          setContinueLabel('REPLAY');
-          await waitTap();
+          const sign = signOff(chain, !reducedMotion(), undefined, 'YOUR FULL NAME');
+          const logo = sign.find((l) => l.logo);
+          if (logo) {
+            const settled = logo.onSettled;
+            logo.onSettled = () => {
+              settled?.();
+              setChainBar((c) => c && { ...c, lit: chain });
+              setLitHex(chain.hex);
+            };
+          }
+          if (!(await showCard(sign, { advance: 'tap', tapAhead: true, label: 'REPLAY' }))) return;
+          print([BLANK, L(fullDrop ? 'CHAIN REVEAL · 1:41' : 'CHAIN REVEAL · STEM FALLBACK')]);
         }
         window.location.reload();
         return;
@@ -2400,33 +2424,11 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
-    // Save payment first. The music and QR fetch start together, independently
-    // of the extra-invite lookup. A free ticket keeps the ordinary path.
-    const free = paid?.tier && !paid.tier.price && !paid.camera;
-    const ms = free ? null : ticketSound();
-    const drop = ms === null ? null : sleep(ms);
-    const pass = drop && !addressAfterPayRef.current ? fetchTicket(sess?.code) : null;
     // A tier that comes with an extra invitation: the node minted it as the
     // payment settled, whichever way the news came. Read before the paid
     // card, so the card mentions it only when it is really there (a room
     // that sealed in the meantime has nobody left to invite).
-    const extraPending = sess && !addressAfterPayRef.current ? unsentExtraInvites() : 0;
-    if (drop && pass) {
-      // Show confirmation immediately. Append the actual ticket on the
-      // downbeat, without a card transition. A slow pass gets another
-      // chance on the closing cards; never hold up the receipt for it.
-      const ready = Promise.race([pass, drop.then(() => null)]);
-      if (!(await showCard([L('> PAYMENT CONFIRMED', 'dim')], { instant: true }))) return;
-      const ticket = await ready;
-      if (ticket) {
-        await drop;
-        ticketShownRef.current = true;
-        print([BLANK, ...ticketCardLines(ticket.view, { name: ticket.name }, 'alone')]);
-        setContinueLabel('VIEW RECEIPT');
-        await waitTap();
-      }
-    }
-    const extra = await extraPending;
+    const extra = sess && !addressAfterPayRef.current ? await unsentExtraInvites() : 0;
     const ok = await showCard(
       paidLines({
         position: sess?.seat ?? sess?.position,
@@ -2492,8 +2494,6 @@ export default function Home() {
     cfg: Settings,
     o: { lead?: Line[]; final?: boolean } = {}
   ): Promise<boolean> {
-    // In: with or without a ticket to buy, this is the whole track.
-    setLayers(3);
     // The guest's own code rides along into the calendar event, so the
     // reminder on their phone is also the way back in.
     const code = sessionRef.current?.code;
@@ -2517,6 +2517,11 @@ export default function Home() {
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return true;
     const ticket = await Promise.race([ticketP, sleep(TICKET_WAIT_MS).then(() => null)]);
     const animate = claimChainReveal();
+    // The question and the 1:41 drop belong to this reveal, not to payment.
+    // A restored or silent visit takes the whole track without the cue.
+    if (animate) {
+      if (chainSound() === null) setLayers(3);
+    } else setLayers(3);
     // The bar lights up in the chain's colour as the mark arrives at it, and
     // their name types under the chain's.
     const name = ticket?.name ?? sessionRef.current?.name;

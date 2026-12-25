@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { CHAIN_PALETTE, type ChainColor } from '@/lib/config';
 import { cssColorToOklch, hexToOklch, hexToRgb, oklchToRgb } from '@/lib/oklch';
 import { SLAM_WIND_EASING, SLAM_WIND_MS, flash, jolt, sendReveal, thud } from './slam';
+import { msToDrop } from './soundtrack';
 
 /** How long it holds the accent once it appears, so the guest sees where
  *  the colour starts. Counted, like everything in the reveal, in time the
@@ -218,6 +219,12 @@ export function Logo({
       thud();
     };
 
+    // Keep the colour run at CHAIN_CYCLE_MS. When the reveal drop is
+    // scheduled, hold the current colour until that run will land on it.
+    const dropWait = msToDrop();
+    const holdMs =
+      dropWait !== null && dropWait > CHAIN_CYCLE_MS ? dropWait - CHAIN_CYCLE_MS : hold;
+
     // Time only counts while the page is on screen. Frames stop in a hidden
     // tab, so the first one back reports a huge gap; capping each step keeps a
     // guest who tapped away to Instagram from returning to a finished change.
@@ -228,7 +235,7 @@ export function Logo({
     const frame = (now: number) => {
       elapsed += last < 0 ? 0 : Math.min(now - last, 100);
       last = now;
-      const t = elapsed - hold;
+      const t = elapsed - holdMs;
       // Still holding: the subdued accent painted above stays as it is.
       if (t < 0) {
         raf = requestAnimationFrame(frame);

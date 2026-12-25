@@ -7,7 +7,7 @@ import {
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
 // first tap (phones play nothing without one). The track starts with the
 // opening film, its drop lands as the mark slams shut, and guests unlock
-// the layers as they go. A new payment gets its own cut before the loop.
+// the layers as they go. The chain's colour reveal gets its own cut.
 // The chain's analyzer reads it (see chainWave.ts).
 
 /** The track is not committed (this repository is public): its address comes
@@ -239,28 +239,12 @@ export async function startSound(fromSlam = false) {
   // skips what has already gone by, so the music stays on the film.
   const now = c.currentTime;
   const zero = slam - SLAM_S;
-  if (STEMS && !PACK) leadIn(c, b, slam);
-  const start = STEMS ? Math.max(now, slam) : Math.max(now, zero);
+  const start = Math.max(now, zero);
   play(c, b, start, start - zero);
   dropAt = slam;
   onTime = now - zero < 0.1;
   if (settled) mix(BAR_S);
   pulse();
-}
-
-/** Replace the opening dialogue with a rising instrumental pickup. The
- *  original drop still hits the film at 1.92s, even with no intro clip. */
-function leadIn(c: AudioContext, b: AudioBuffer, slam: number) {
-  const now = c.currentTime;
-  if (now >= slam) return;
-  const src = c.createBufferSource();
-  src.buffer = b;
-  const level = c.createGain();
-  level.gain.setValueAtTime(0, now);
-  level.gain.linearRampToValueAtTime(0.65, slam - Math.min(0.03, (slam - now) / 2));
-  level.gain.linearRampToValueAtTime(0, slam);
-  src.connect(level).connect(analyser!);
-  src.start(now, SLAM_S + 2 * BAR_S - (slam - now), slam - now);
 }
 
 /** The clip now, with the film, and the stems in its place once they land. */
@@ -276,11 +260,7 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   src.loopEnd = SLAM_S + CLIP_BARS * BAR_S;
   const level = c.createGain();
   src.connect(level).connect(analyser!);
-  if (PACK) src.start(Math.max(now, zero), Math.max(0, now - zero));
-  else {
-    leadIn(c, b, slam);
-    src.start(Math.max(now, slam), SLAM_S + Math.max(0, now - slam));
-  }
+  src.start(Math.max(now, zero), Math.max(0, now - zero));
   dropAt = slam;
   onTime = now - zero < 0.1;
   pulse();
@@ -420,9 +400,9 @@ function endAccent(now: number, end: number) {
   accent = null;
 }
 
-/** A new payment, never a restored session. Return the time to the drop as
- *  heard at the speaker, or null to keep the ordinary, immediate card flow. */
-export function ticketSound(): number | null {
+/** The chain's colour reveal, never a restored session. Return the time to
+ *  the drop as heard at the speaker, or null to keep the ordinary reveal. */
+export function chainSound(): number | null {
   const c = ctx;
   const stems = sources[0]?.buffer;
   if (layers >= 3) return null;
@@ -430,7 +410,7 @@ export function ticketSound(): number | null {
     try {
       const now = c.currentTime;
       // Start pulling the mix back immediately. Give it at least a quarter
-      // beat to soften, even when payment lands right before a kick.
+      // beat to soften, even when the reveal lands right before a kick.
       const grid = dropAt ?? now;
       const at = grid + Math.ceil((now + BEAT_S / 4 - grid) / BEAT_S) * BEAT_S;
       if (PACK) playTicketEdit(c, stems, at);
@@ -438,12 +418,17 @@ export function ticketSound(): number | null {
       dropAt = at + BUILD_S;
       return (dropAt - c.currentTime + (c.outputLatency || 0)) * 1000;
     } catch {
-      // The browser may interrupt audio during checkout. Keep the receipt
-      // and ticket available even if it won't start another source.
+      // Keep the colour reveal available even if another source won't start.
     }
   }
   setLayers(3);
   return null;
+}
+
+/** Milliseconds until the scheduled reveal drop, as heard at the speaker. */
+export function msToDrop(): number | null {
+  if (!ctx || dropAt === null || ctx.state !== 'running') return null;
+  return (dropAt - ctx.currentTime + (ctx.outputLatency || 0)) * 1000;
 }
 
 /** No fetch or seek between the question and the drop. Only the sixteen

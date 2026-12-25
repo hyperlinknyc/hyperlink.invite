@@ -129,7 +129,7 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   near(fades.at(-1)!.end, starts[6].at + RISE_S);
   assert.deepEqual(ramps.slice(-2), [0.8, 0]);
   music.warmTicketSound();
-  const ms = music.ticketSound()!;
+  const ms = music.chainSound()!;
   near(starts[7].offset, QUESTION_AT);
   near(starts[7].offset, RISE_AT + RISE_S + 1.92);
   near(starts[7].loopStart! - starts[7].offset, 2 * bar);
@@ -137,17 +137,17 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   near(starts[7].loopEnd!, END_AT);
   near(ms / 1000, starts[7].at - clock.currentTime + 2 * bar + clock.outputLatency);
   music.setLayers(3);
-  assert.equal(music.ticketSound(), null);
+  assert.equal(music.chainSound(), null);
   assert.equal(starts.length, 8);
   assert.deepEqual(requests, ['intro', 'pack']);
 });
 
-test('payment ducks on the beat, then drums and synth trail under the first words', async () => {
+test('chain reveal ducks on the beat, then drums and synth trail under the first words', async () => {
   for (const phase of [0.02, 0.5, 0.98]) {
     const { music, clock, starts, stops, ramps } = await guest(true);
     music.setLayers(2);
     clock.currentTime = 1.92 + (32 + phase) * beat;
-    const ms = music.ticketSound()!;
+    const ms = music.chainSound()!;
     const voice = starts[5].at;
     near(voice, 1.92 + (phase > 0.75 ? 34 : 33) * beat);
     near(stops[1], voice + beat / 2);
@@ -159,10 +159,10 @@ test('payment ducks on the beat, then drums and synth trail under the first word
   }
 });
 
-test('payment never fades in an unearned synth', async () => {
+test('chain reveal never fades in an unearned synth', async () => {
   const { music, ramps } = await guest(true);
   music.setLayers(1);
-  music.ticketSound();
+  music.chainSound();
   assert.deepEqual(ramps.slice(-6), [0.15, 0, 0, 0, 0, 0]);
 });
 
@@ -176,12 +176,10 @@ test('mobile: closing or restoring a ticket fades into the song without replayin
   assert.ok(starts[4].offset >= DROP_AT);
 });
 
-test('opening skips dialogue, then a paid ticket cuts to the same question, answer and drop', async () => {
+test('opening keeps the vocal pickup, then the chain reveal cuts to the question, answer and drop', async () => {
   const { music, clock, starts, stops, ramps, cut } = await guest();
-  assert.ok(starts[0].offset >= 1.92);
-  near(starts[1].at, 1.92);
-  near(starts[1].offset, 1.92);
-  assert.deepEqual(ramps.slice(-4), [0.65, 0, 0, 0]);
+  near(starts[0].offset, 0);
+  near(starts[0].at, 0);
   music.setLayers(1);
   assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
   music.setLayers(2);
@@ -189,9 +187,9 @@ test('opening skips dialogue, then a paid ticket cuts to the same question, answ
   await music.warmTicketSound();
   near(cut(), 101.476);
   clock.currentTime = 83.27;
-  const ms = music.ticketSound();
+  const ms = music.chainSound();
   assert.notEqual(ms, null);
-  const [drums, bass, mids, dialogue, drop, ...loop] = starts.slice(6);
+  const [drums, bass, mids, dialogue, drop, ...loop] = starts.slice(5);
   const hit = dialogue.at + 2 * bar;
   near(ms! / 1000, hit - clock.currentTime + clock.outputLatency);
   near(dialogue.offset, 3 * part + 1.92 + 6 * bar);
@@ -203,13 +201,13 @@ test('opening skips dialogue, then a paid ticket cuts to the same question, answ
     near(s.offset, i * part + 1.92 + 20 * bar);
     near(stops[i + 1], dialogue.at + [0.5, 0, 1.5, 0][i] * beat);
   });
-  assert.equal(music.ticketSound(), null);
-  assert.equal(starts.length, 15);
+  assert.equal(music.chainSound(), null);
+  assert.equal(starts.length, 14);
 });
 
 test('a late full mix uses the stems on the downbeat without waiting', async () => {
   const { music, clock, starts } = await guest();
-  const ms = music.ticketSound()!;
+  const ms = music.chainSound()!;
   const loop = starts.slice(-4);
   loop.forEach((s, i) => {
     near(s.at, clock.currentTime + ms / 1000 - clock.outputLatency);
@@ -217,13 +215,13 @@ test('a late full mix uses the stems on the downbeat without waiting', async () 
   });
 });
 
-test('mute and restored tickets never replay the cue or delay the cards', async () => {
+test('mute and restored reveals never replay the cue or delay the cards', async () => {
   for (const muted of [true, false]) {
     const { music, starts, ramps } = await guest();
     if (muted) music.setMuted(true);
     else music.setLayers(3);
-    assert.equal(music.ticketSound(), null);
+    assert.equal(music.chainSound(), null);
     assert.deepEqual(ramps.slice(-4), [1, 1, 1, 1]);
-    assert.equal(starts.length, 6);
+    assert.equal(starts.length, 5);
   }
 });

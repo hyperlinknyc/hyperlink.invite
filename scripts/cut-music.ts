@@ -40,10 +40,11 @@ function add(out: Float32Array, at: number, source: Float32Array, from: number,
   }
 }
 
-// Instrumental pickup under the film. Keep its full hit at 1.92s.
-add(intro, 0, synth, bar(54) - SLAM_S, SLAM_S, 1.2, 1.2);
-add(intro, 0, drums, bar(56) - SLAM_S, SLAM_S, 0.48, 1.4);
-for (const stem of [drums, bass, synth]) add(intro, SLAM_S, stem, bar(0), 4 * BAR_S, 0.68);
+// Original full mix from the aligned stems, including the vocal pickup.
+// Gain 0.67, starting at zero; the drop stays at 1.92s. Keep four bars
+// after the hit (9.03111s) so the later vocal at 12.587s is out of the
+// handoff, even when the pack is late.
+for (const stem of [drums, bass, synth, voice]) add(intro, 0, stem, 0, bar(4), 0.67, 0);
 
 // Three phase-locked loops. Use the rhythm section from the same eight
 // bars and the sustained synth from 1:20 instead of the sparse accents.
