@@ -2701,3 +2701,19 @@ a.ticket-btn:active {
 @keyframes skip-in {
   to { opacity: 0.45; }
 }
+
+/* The music's beat, through the cards (--beat, set by soundtrack.ts): the
+   chain brightens and the card's edge glows, softly, on each one. */
+.chainbar {
+  filter: brightness(calc(1 + var(--beat, 0) * 0.5));
+}
+.card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid color-mix(in srgb, var(--card-edge, #e6e6e3) 45%, transparent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--card-edge, #e6e6e3) 16%, transparent);
+  opacity: var(--beat, 0);
+  pointer-events: none;
+}

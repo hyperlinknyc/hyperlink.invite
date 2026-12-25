@@ -88,3 +88,36 @@ export function onReveal(fn: (beat: RevealBeat) => void): () => void {
   window.addEventListener(REVEAL, h);
   return () => window.removeEventListener(REVEAL, h);
 }
+
+/** The yes: the screen flashes, a ring goes out and everything on it jolts,
+ *  `delay` ms from now (the music's next beat). Takes itself away. */
+export function acceptSlam(delay: number): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const tint = '#e6e6e3';
+  const x = window.innerWidth / 2;
+  const y = window.innerHeight / 2;
+  const gone = (el: HTMLElement, anim: Animation) => {
+    const off = () => el.remove();
+    anim.finished.then(off, off);
+  };
+  const f = flash(x, y, tint, delay);
+  gone(f.el, f.anim);
+  const ring = document.createElement('span');
+  ring.className = 'logo-shock';
+  ring.style.left = `${x}px`;
+  ring.style.top = `${y}px`;
+  ring.style.color = tint;
+  document.body.appendChild(ring);
+  gone(
+    ring,
+    ring.animate(
+      [
+        { transform: 'translate(-50%, -50%) scale(0.5)', opacity: 1 },
+        { transform: 'translate(-50%, -50%) scale(9)', opacity: 0 },
+      ],
+      { duration: 760, delay, easing: 'cubic-bezier(0.1, 0.7, 0.3, 1)', fill: 'backwards' }
+    )
+  );
+  jolt(document.querySelector('.log'), delay);
+  setTimeout(thud, delay);
+}

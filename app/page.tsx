@@ -17,7 +17,8 @@ import {
 import { lineText } from '@/components/lines';
 import { Opening } from '@/components/Opening';
 import { SoundButton } from '@/components/SoundButton';
-import { preloadSound, soundReady, startSound, unlockSound } from '@/components/soundtrack';
+import { acceptSlam } from '@/components/slam';
+import { msToBeat, preloadSound, soundReady, startSound, unlockSound } from '@/components/soundtrack';
 import {
   FALLBACK,
   reducedMotion,
@@ -1155,6 +1156,7 @@ export default function Home() {
     const v = value.toUpperCase();
     print([L(`> ${v}`, 'dim')]);
     if (['ACCEPT', 'A', 'YES', 'Y'].includes(v)) {
+      acceptSlam(msToBeat());
       goStep('name');
       await showCard(namePromptLines(settingsRef.current, invitedNameRef.current), {
         input: true,
@@ -1172,6 +1174,7 @@ export default function Home() {
     const v = value.toUpperCase();
     print([L(`> ${v}`, 'dim')]);
     if (['ACCEPT', 'A', 'YES', 'Y'].includes(v)) {
+      acceptSlam(msToBeat());
       goStep('name');
       await showCard(
         [

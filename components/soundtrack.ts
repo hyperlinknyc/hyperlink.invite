@@ -12,6 +12,7 @@
 const SRC = process.env.NEXT_PUBLIC_MUSIC_URL;
 const BARS = 88;
 const BAR_S = 240 / 135;
+const BEAT_S = BAR_S / 4;
 /** The longest the film waits for the sound. */
 const READY_WAIT_MS = 4000;
 /** Seconds into the track file where the drop hits. */
@@ -30,6 +31,8 @@ let analyser: AnalyserNode | null = null;
 let muteGain: GainNode | null = null;
 let muted = false;
 let started = false;
+/** When the drop plays, or played, on the context's clock. */
+let dropAt: number | null = null;
 let bins = new Float32Array(0);
 
 /** Fetch early, so the film does not wait on it. */
@@ -129,6 +132,39 @@ export async function startSound(fromSlam = false) {
   src.loopEnd = SLAM_S + BARS * BAR_S;
   src.connect(analyser);
   src.start(Math.max(now, zero), Math.max(0, now - zero));
+  dropAt = slam;
+  pulse();
+}
+
+/** Beats since the drop as the guest hears it, or null when nothing is heard.
+ *  The loop is a whole number of bars, so it stays true round and round. */
+function beats(): number | null {
+  if (!ctx || dropAt === null || muted || ctx.state !== 'running') return null;
+  return (ctx.currentTime - (ctx.outputLatency || 0) - dropAt) / BEAT_S;
+}
+
+/** How long until the next beat lands, so a hit can be put on it. */
+export function msToBeat(): number {
+  const n = beats();
+  return n === null ? 0 : (Math.ceil(n) - n) * BEAT_S * 1000;
+}
+
+/** Sets --beat on the screen, 1 as a beat lands and dying away after it, for
+ *  the chain and the card's edge to glow with (globals.css). */
+function pulse() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let last = '';
+  const frame = () => {
+    const n = beats();
+    const v = n === null || n < 0 ? '0' : Math.exp(-(n % 1) * 4).toFixed(2);
+    const screen = document.querySelector<HTMLElement>('.crt');
+    if (screen && v !== last) {
+      screen.style.setProperty('--beat', v);
+      last = v;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 
 export function setMuted(m: boolean) {
