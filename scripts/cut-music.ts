@@ -5,7 +5,7 @@ import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  PHRASE_S, SLAM_S, VOCAL_AT, VOCAL_BARS,
+  SLAM_S, VOCAL_AT, VOCAL_CUTS,
 } from '../components/musicCuts';
 
 const dir = process.argv[2];
@@ -64,11 +64,11 @@ add(pack, QUESTION_AT, drums, bar(54), BUILD_S, 0.59);
 for (const stem of [drums, bass, synth, voice])
   add(pack, DROP_AT, stem, bar(56), END_AT - DROP_AT, 0.7, 0.001);
 
-// Receipt: keep each “melatonin” pass with its own backing, tapering
-// both the four-bar splice and the eight-bar loop seam.
-for (const [i, start] of VOCAL_BARS.entries())
+// Keep the sale pickup through the first hook continuous. Only splice
+// when skipping ahead to the second “melatonin” pass.
+for (const { bar: start, at, end } of VOCAL_CUTS)
   for (const stem of [drums, bass, synth, voice])
-    add(pack, VOCAL_AT + i * PHRASE_S, stem, bar(start), PHRASE_S, 0.7, 0.004, 0.008);
+    add(pack, VOCAL_AT + at, stem, bar(start), end - at, 0.7, 0.004, 0.008);
 
 // For a self-contained preview, render into an ignored checkout of the
 // staging index. Neither mode writes to the repository's public directory.

@@ -9,7 +9,7 @@ const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} 
 
 // Exercise the actual scheduler with an audio clock, without a browser,
 // private assets or a real-time wait. Each case starts a new guest.
-async function guest(mobile = false, seconds = 236) {
+async function guest(mobile = false, seconds = mobile ? PACK_END : 236) {
   const starts: { at: number; offset: number; duration?: number; loopStart?: number; loopEnd?: number }[] = [];
   const requests: string[] = [];
   const stops: number[] = [];
@@ -19,6 +19,7 @@ async function guest(mobile = false, seconds = 236) {
   let receipt: Float32Array;
   const playing: Node[] = [];
   class Node {
+    loop = false;
     loopStart?: number;
     loopEnd?: number;
     outputs: Node[] = [];
@@ -67,9 +68,10 @@ async function guest(mobile = false, seconds = 236) {
           : Float32Array.from({ length: seconds * 1000 }, (_, i) => i / 1000),
       });
     }
-    createBuffer(_channels: number, length: number) {
+    createBuffer(numberOfChannels: number, length: number, sampleRate: number) {
       const pcm = new Float32Array(length);
       return {
+        numberOfChannels, length, sampleRate, duration: length / sampleRate,
         getChannelData: () => { receipt = pcm; return pcm; },
         copyToChannel: (samples: Float32Array) => { cutAt = samples.byteOffset / 4 / 1000; },
       };
@@ -234,37 +236,59 @@ test('a late full mix uses the stems on the downbeat without waiting', async () 
   });
 });
 
-test('after payment the vocal build loops from the appended pack, then the reveal still asks Why', async () => {
-  const { music, clock, starts, stops } = await guest(true);
+test('one half-beat start plays the sale vocal once, then loops only melatonin until a late reveal', async () => {
+  const { music, clock, starts, stops, playing } = await guest(true);
   music.setLayers(2);
+  clock.currentTime = 1.92 + 32.1 * beat;
   assert.equal(music.ticketBuild(), true);
   const loop = starts.at(-1)!;
+  near(loop.at, 1.92 + 32.5 * beat);
+  assert.equal(playing.at(-1)!.loop, true);
   near(loop.offset, VOCAL_AT);
-  near(loop.loopStart!, VOCAL_AT);
+  near(loop.loopStart! - loop.offset, 9 * bar);
   near(loop.loopEnd!, PACK_END);
   near(loop.loopEnd! - loop.loopStart!, 8 * bar);
-  clock.currentTime = loop.at + 17 * bar;
+  clock.currentTime = loop.at + 26 * bar;
   assert.equal(music.ticketBuild(), false);
+  assert.equal(starts.length, 6);
   const ms = music.chainSound()!;
+  near(starts.at(-1)!.at, clock.currentTime + beat / 2);
   near(stops[1], starts.at(-1)!.at);
+  near(stops[3], starts.at(-1)!.at);
+  near(clock.delays[0].outputs[0].gain.ramps[1].at, starts.at(-1)!.at);
   near(starts.at(-1)!.offset, QUESTION_AT);
   near(starts.at(-1)!.loopStart!, DROP_AT);
   near(starts.at(-1)!.loopEnd!, END_AT);
-  assert.ok(ms > 0);
+  near(ms / 1000, beat / 2 + 2 * bar + clock.outputLatency);
 });
 
-test('a short old pack keeps the instrumental bed and still plays the chain reveal', async () => {
-  const { music, starts } = await guest(true, END_AT);
-  music.setLayers(2);
-  const before = starts.length;
-  assert.equal(music.ticketBuild(), false);
-  assert.equal(starts.length, before);
-  const ms = music.chainSound()!;
-  near(starts.at(-1)!.offset, QUESTION_AT);
-  assert.ok(ms > 0);
+test('previous eight-bar packs loop at the original offset, never past decoded audio', async () => {
+  const oldEnd = END_AT + 8 * bar;
+  for (const seconds of [oldEnd, oldEnd - 0.001, oldEnd + 0.025]) {
+    const { music, starts } = await guest(true, seconds);
+    assert.equal(music.ticketBuild(), true);
+    const loop = starts.at(-1)!;
+    near(loop.offset, END_AT);
+    near(loop.loopStart!, END_AT);
+    near(loop.loopEnd!, Math.min(seconds, oldEnd));
+    assert.ok(loop.loopEnd! <= seconds);
+  }
 });
 
-test('receipt echo is one filtered repeat, fading under Why without moving the drop', async () => {
+test('short and partial packs keep the instrumental bed and still play the chain reveal', async () => {
+  for (const seconds of [END_AT, END_AT + 7 * bar, PACK_END - bar]) {
+    const { music, starts } = await guest(true, seconds);
+    music.setLayers(2);
+    const before = starts.length;
+    assert.equal(music.ticketBuild(), false);
+    assert.equal(starts.length, before);
+    const ms = music.chainSound()!;
+    near(starts.at(-1)!.offset, QUESTION_AT);
+    assert.ok(ms > 0);
+  }
+});
+
+test('an early reveal during the sale vocal echoes once without waiting for the hook or moving the drop', async () => {
   for (const mobile of [true, false]) {
     const { music, clock, starts, stops, playing } = await guest(mobile);
     music.setLayers(2);
@@ -337,21 +361,25 @@ test('fast reveal before the loop starts skips the echo but not Why', async () =
   assert.ok(ms > 0);
 });
 
-test('stems: both melatonin passes loop with tapered edges, then the reveal still asks Why', async () => {
+test('stems: keep the full sale pickup and transition, looping only the two melatonin passes', async () => {
   const { music, starts, receipt } = await guest();
   music.setLayers(2);
   await music.warmTicketSound();
   await Promise.resolve();
   assert.equal(music.ticketBuild(), true);
   const pcm = receipt();
-  const splice = Math.round(4 * bar * 1000);
-  near(pcm.length / 1000, 8 * bar);
-  near(pcm[100], 73.031 + 0.1);
+  const hook = Math.round(9 * bar * 1000);
+  const splice = Math.round(13 * bar * 1000);
+  near(pcm.length / 1000, 17 * bar);
+  near(pcm[100], 57.031 + 0.1);
+  near(pcm[hook - 100], 73.031 - 0.1);
+  near(pcm[hook + 100], 73.031 + 0.1);
   near(pcm[splice + 100], 87.253 + 0.1);
-  assert.deepEqual([pcm[0], pcm[splice - 1], pcm[splice], pcm.at(-1)], [0, 0, 0, 0]);
+  assert.deepEqual([pcm[0], pcm[hook], pcm[splice - 1], pcm[splice], pcm.at(-1)], [0, 0, 0, 0, 0]);
   const loop = starts.at(-1)!;
   near(loop.offset, 0);
-  assert.equal(loop.loopStart, undefined);
+  near(loop.loopStart!, 9 * bar);
+  near(loop.loopEnd!, pcm.length / 1000);
   const ms = music.chainSound()!;
   near(starts.at(-6)!.offset, 3 * part + 1.92 + 6 * bar);
   assert.ok(ms > 0);

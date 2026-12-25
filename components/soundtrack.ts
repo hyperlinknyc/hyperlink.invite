@@ -2,13 +2,13 @@
 
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  PHRASE_S, SLAM_S, VOCAL_AT, VOCAL_BARS, VOCAL_S,
+  HOOK_S, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
 } from './musicCuts';
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
 // first tap (phones play nothing without one). The track starts with the
 // opening film, its drop lands as the mark slams shut, and guests unlock
-// the layers as they go. After payment a vocal build loops under the
+// the layers as they go. After payment a vocal leads into a hook under the
 // receipt; the chain's colour reveal gets the question and the 1:41 drop.
 // The chain's analyzer reads it (see chainWave.ts).
 
@@ -116,16 +116,21 @@ async function decode(c: BaseAudioContext) {
   if (!b || !PACK) return b;
   // MP3 pre-echo can put a small click back at the start even when the
   // original cut starts on zero. Taper the actual decoded loop edges.
-  const width = Math.round(b.sampleRate * 0.002);
+  const loop = receiptLoop(b);
+  const edges = new Set([0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT]);
+  if (loop) edges.add(loop.start).add(loop.end);
   for (let ch = 0; ch < b.numberOfChannels; ch++) {
     const pcm = b.getChannelData(ch);
-    for (const seconds of [0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT, PACK_END]) {
-      const edge = Math.round(seconds * b.sampleRate);
-      for (let i = Math.max(0, edge - width); i < Math.min(pcm.length, edge + width); i++)
-        pcm[i] *= Math.abs(i - edge) / width;
-    }
+    for (const seconds of edges) taperEdge(pcm, b.sampleRate, seconds);
   }
   return b;
+}
+
+function taperEdge(pcm: Float32Array, rate: number, seconds: number) {
+  const width = Math.round(rate * 0.002);
+  const edge = Math.round(seconds * rate);
+  for (let i = Math.max(0, edge - width); i < Math.min(pcm.length, edge + width); i++)
+    pcm[i] *= Math.abs(i - edge) / width;
 }
 
 /** After acceptance, keep the receipt loop and four bars of the drop
@@ -140,11 +145,11 @@ export function warmTicketSound() {
       const full = await c.decodeAudioData(await r.arrayBuffer());
       const rate = full.sampleRate;
       const cut = c.createBuffer(full.numberOfChannels, Math.round(VOCAL_S * rate), rate);
-      for (const [i, bar] of VOCAL_BARS.entries()) {
+      for (const { bar, at: from, end: to } of VOCAL_CUTS) {
         const start = Math.round((SLAM_S + bar * BAR_S) * rate);
         // Round absolute positions so the splice cannot shift the loop end.
-        const at = Math.round(i * PHRASE_S * rate);
-        const end = Math.round((i + 1) * PHRASE_S * rate);
+        const at = Math.round(from * rate);
+        const end = Math.round(to * rate);
         if (full.length < start + end - at) return false;
         for (let ch = 0; ch < full.numberOfChannels; ch++) {
           const pcm = cut.getChannelData(ch);
@@ -153,6 +158,7 @@ export function warmTicketSound() {
           for (let j = 0; j < rate * 0.008; j++) pcm[end - 1 - j] *= j / (rate * 0.008);
         }
       }
+      for (let ch = 0; ch < cut.numberOfChannels; ch++) taperEdge(cut.getChannelData(ch), rate, SALE_LEAD_S);
       vocalClip = cut;
       return true;
     })
@@ -397,12 +403,16 @@ export function setLayers(n: number) {
   if (settled) mix(n === 1 ? BEAT_S / 2 : n === 2 ? BEAT_S : 2 * BEAT_S);
 }
 
-function packSeconds(b: AudioBuffer) {
-  return b.duration || b.length / b.sampleRate;
-}
-
-function hasVocalBuild(b: AudioBuffer) {
-  return packSeconds(b) >= PACK_END - 0.05;
+function receiptLoop(b: AudioBuffer) {
+  const duration = b.duration || b.length / b.sampleRate;
+  if (!PACK) return { start: SALE_LEAD_S, end: duration };
+  // Allow decoder padding, but never read past the actual buffer. Only
+  // the old eight-bar layout can loop straight from the receipt offset.
+  const oldEnd = VOCAL_AT + HOOK_S;
+  if (Math.abs(duration - oldEnd) <= 0.05)
+    return { start: VOCAL_AT, end: Math.min(duration, oldEnd) };
+  if (duration < PACK_END - 0.05) return null;
+  return { start: VOCAL_AT + SALE_LEAD_S, end: Math.min(duration, PACK_END) };
 }
 
 /** Prime a single half-beat repeat while the receipt plays. Take it after
@@ -439,14 +449,17 @@ function endVocal(now: number, end: number, reveal = false) {
   vocal = null;
 }
 
-/** After a ticket sale, never a restored reveal. Loop the “melatonin” build
- *  under the receipt. Older short packs keep the instrumental layers. */
+/** Start before loopStart so the sale vocal plays once, then only
+ *  “melatonin” repeats. Older short packs keep the instrumental layers. */
 export function ticketBuild() {
   const c = ctx;
   const pack = sources[0]?.buffer;
   if (vocal || layers >= 3 || !c || !pack || !analyser || muted || document.hidden || c.state !== 'running')
     return false;
-  if (PACK ? !hasVocalBuild(pack) : !vocalClip) return false;
+  const clip = PACK ? pack : vocalClip;
+  if (!clip) return false;
+  const loop = receiptLoop(clip);
+  if (!loop) return false;
   try {
     const now = c.currentTime;
     const at = nextHalfBeat(c);
@@ -455,17 +468,11 @@ export function ticketBuild() {
     src.connect(gain).connect(analyser);
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(1, at + BEAT_S);
-    if (PACK) {
-      src.buffer = pack;
-      src.loop = true;
-      src.loopStart = VOCAL_AT;
-      src.loopEnd = PACK_END;
-      src.start(at, VOCAL_AT);
-    } else {
-      src.buffer = vocalClip;
-      src.loop = true;
-      src.start(at, 0);
-    }
+    src.buffer = clip;
+    src.loop = true;
+    src.loopStart = loop.start;
+    src.loopEnd = loop.end;
+    src.start(at, PACK ? VOCAL_AT : 0);
     parts.forEach((part, i) => {
       const g = part.gain;
       const level = hold(g, now);

@@ -13,10 +13,17 @@ export const RISE_AT = FILL_AT + FILL_S;
 export const QUESTION_AT = RISE_AT + RISE_S + SLAM_S;
 export const DROP_AT = QUESTION_AT + BUILD_S;
 export const END_AT = DROP_AT + 16 * BAR_S;
-// Two passes of “melatonin” under the receipt. Skip the lyric change
-// in bars 46–47 and leave the dialogue and drop for the chain.
-export const VOCAL_BARS = [40, 48] as const;
-export const PHRASE_S = 4 * BAR_S;
-export const VOCAL_S = VOCAL_BARS.length * PHRASE_S;
+// Start in the gap before the 0:57 pickup. Keep the original transition
+// into bar 40, then loop just the two four-bar “melatonin” passes.
+const SALE_BAR = 31;
+const HOOK_BAR = 40;
+export const SALE_LEAD_S = (HOOK_BAR - SALE_BAR) * BAR_S;
+export const HOOK_S = 8 * BAR_S;
+export const VOCAL_S = SALE_LEAD_S + HOOK_S;
+const splice = SALE_LEAD_S + 4 * BAR_S;
+export const VOCAL_CUTS = [
+  { bar: SALE_BAR, at: 0, end: splice },
+  { bar: 48, at: splice, end: VOCAL_S },
+] as const;
 export const VOCAL_AT = END_AT;
 export const PACK_END = VOCAL_AT + VOCAL_S;
