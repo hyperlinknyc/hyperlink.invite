@@ -17,7 +17,7 @@ const SRC = STEMS || process.env.NEXT_PUBLIC_MUSIC_URL;
  *  one in (setLayers). Shorter, to spare a phone's memory: BARS after the
  *  drop, looping from LOOP_BAR, past the bars where only drums and bass play. */
 const PARTS = STEMS ? 4 : 1;
-const PART_S = 60;
+const PART_S = 58.81;
 const BARS = STEMS ? 32 : 88;
 const LOOP_BAR = STEMS ? 4 : 0;
 /** The drums alone, under the cards before the yes. */
@@ -28,7 +28,7 @@ const BEAT_S = BAR_S / 4;
  *  eye on a phone. */
 const LEAD_S = 0.04;
 /** The longest the film waits for the sound. */
-const READY_WAIT_MS = 12000;
+const READY_WAIT_MS = 4000;
 /** Seconds into the track file where the drop hits. */
 const SLAM_S = 1.92;
 /** The same hit in the film: the track and the film start together. */
@@ -51,8 +51,6 @@ let dropAt: number | null = null;
 let parts: GainNode[] = [];
 /** The film is over: from here only what has been earned plays. */
 let settled = false;
-/** The sound was there as the film began, so the film may follow it. */
-let onTime = false;
 let layers = 0;
 let bins = new Float32Array(0);
 
@@ -169,7 +167,6 @@ export async function startSound(fromSlam = false) {
     src.start(Math.max(now, zero), i * PART_S + Math.max(0, now - zero));
   }
   dropAt = slam;
-  onTime = now - zero < 0.3;
   if (settled) mix(BAR_S);
   pulse();
 }
@@ -201,13 +198,6 @@ export function setLayers(n: number) {
   if (n <= layers) return;
   layers = n;
   if (settled) mix(0.05);
-}
-
-/** How far into the track the guest is, in ms, from when the film was due to
- *  start with it. Null when there is no sound to follow. */
-export function soundMs(): number | null {
-  if (!ctx || dropAt === null || !onTime || ctx.state !== 'running') return null;
-  return (ctx.currentTime - (ctx.outputLatency || 0) - (dropAt - FILM_SLAM_S)) * 1000;
 }
 
 /** Beats since the drop as the guest hears it, or null when nothing is heard.
