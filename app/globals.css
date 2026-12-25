@@ -2665,27 +2665,39 @@ a.ticket-btn:active {
   transition: background-color 100000s 0s;
 }
 
-/* The music's off switch (SoundButton.tsx): outlined, so it is found at a
-   glance, and filled in once the sound is off. */
+/* The music's off switch (SoundButton.tsx): says what a tap does, filled in so
+   it is found at a glance, and only outlined once the sound is off. */
 .sound-btn {
   position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   right: 12px;
   bottom: calc(12px + env(safe-area-inset-bottom));
   z-index: 60;
   padding: 11px 14px;
   border: 1px solid var(--text);
   border-radius: 8px;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--text);
+  color: var(--bg);
   font: inherit;
   font-size: 13px;
   letter-spacing: 0.08em;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.sound-btn[aria-pressed='true'] {
-  background: var(--text);
-  color: var(--bg);
+.sound-btn[data-off='true'] {
+  background: var(--bg);
+  color: var(--text);
+}
+.sound-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* The way past the opening, faint, once it has had a moment to land. */
