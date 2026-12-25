@@ -54,6 +54,11 @@ const resume = () => {
 export function unlockSound() {
   if (ctx || typeof AudioContext === 'undefined') return resume();
   preloadSound();
+  // Most phones sit on silent, so an iPhone is told this is music being
+  // played, which sounds through the ring switch. It also stops whatever else
+  // was playing. Browsers without the setting are left as they are.
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = 'playback';
   const c = new AudioContext();
   ctx = c;
   void c.resume().catch(() => {});

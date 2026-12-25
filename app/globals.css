@@ -1021,7 +1021,7 @@ a.cta:active {
   .gate-cta { animation: none; }
 }
 
-/* A nudge to switch the ringer on: silent mode is left alone. */
+/* A word before the tap that there is music. */
 .gate-sound {
   margin-top: 1.8em;
   font-size: 11px;
@@ -2677,7 +2677,7 @@ a.ticket-btn:active {
   color: inherit;
   font: inherit;
   font-size: 11px;
-  opacity: 0.55;
+  opacity: 0.85;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
