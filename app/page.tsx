@@ -30,6 +30,7 @@ import {
   soundReady,
   startSound,
   ticketBuild,
+  unlockReading,
   unlockSound,
   warmTicketSound,
 } from '@/components/soundtrack';
@@ -712,7 +713,23 @@ export default function Home() {
         void warmTicketSound();
         const check = (text: string, label: string, onShown?: () => void) =>
           showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label, instant: true, onShown });
-        await check('DRUMS', 'ACCEPT');
+        // Walk the reading cards so the bass-first handoff and the
+        // mid-reading win can be heard. Later mixer steps stay as they were.
+        const reading: Line[][] = [
+          invitationLines(null),
+          pitchLines(),
+          planLines(12, 40, FALLBACK),
+          rulesLines(),
+          acceptLines(FALLBACK).filter((line) => !line.spans.some((span) => span.act)),
+        ];
+        for (let i = 0; i < reading.length; i++) {
+          if (i === 2) unlockReading();
+          const last = i === reading.length - 1;
+          await showCard(
+            [L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, ...reading[i]],
+            { advance: 'tap', label: last ? 'ACCEPT' : 'CONTINUE', instant: true }
+          );
+        }
         setLayers(1);
         await check('DRUMS + BASS', 'CONFIRM NAME');
         playAccent('name');
@@ -1433,7 +1450,12 @@ export default function Home() {
         // The night itself, beside the answer.
         acceptLines(cfg),
       ],
-      (i) => setBanner(!!res.demo && i === 0)
+      (i) => {
+        setBanner(!!res.demo && i === 0);
+        // Plan is the middle reading card. Drums join the bass there so
+        // the stretch is not one unchanging bed. No extra visual hit.
+        if (i === 2) unlockReading();
+      }
     );
   }
 

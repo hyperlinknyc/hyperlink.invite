@@ -18,6 +18,9 @@ export const END_AT = DROP_AT + 16 * BAR_S;
 const SALE_BAR = 31;
 export const SALE_LEAD_S = (40 - SALE_BAR) * BAR_S;
 export const HOOK_S = 2 * BAR_S;
+// Checkout opens on the downbeat of bar 32. The sung “melatonin”
+// starts one count later, on count 2 of the receipt loop.
+export const HOOK_PHRASE_S = BAR_S / 4;
 export const VOCAL_S = SALE_LEAD_S + HOOK_S;
 // The next line picks up before bar 54. Keep the last half beat
 // instrumental, fading the vocal out just after the final syllable.
