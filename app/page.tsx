@@ -19,13 +19,17 @@ import { Opening } from '@/components/Opening';
 import { SoundButton } from '@/components/SoundButton';
 import { acceptSlam } from '@/components/slam';
 import {
+  hasTicketDrop,
   msToBeat,
+  playAccent,
   preloadSound,
   setLayers,
   settleSound,
   soundReady,
   startSound,
+  ticketSound,
   unlockSound,
+  warmTicketSound,
 } from '@/components/soundtrack';
 import {
   FALLBACK,
@@ -208,7 +212,10 @@ export default function Home() {
    *  that is not going to open here. */
   const warmDesk = () => {
     const s = cfgNow();
-    if (s.ticketMode !== 'link') warmTicketDesk(codeRef.current, !!s.ticketTiers);
+    if (s.ticketMode !== 'link') {
+      warmTicketDesk(codeRef.current, !!s.ticketTiers);
+      void warmTicketSound();
+    }
   };
   // The strip is for a first pass only; a returning guest never sees it,
   // even when the steps they are dealt carry on from where they left off.
@@ -498,6 +505,7 @@ export default function Home() {
   const closingBoardRef = useRef<Line[]>([]);
   /** Link-mode ticket: opened once, so the cards move on once. */
   const ticketOpenedRef = useRef(false);
+  const ticketShownRef = useRef(false);
 
   /**
    * Cards 3–6, the only stretch with a way back. Nothing here calls the
@@ -545,7 +553,12 @@ export default function Home() {
     if (bootedRef.current) return;
     bootedRef.current = true;
     (async () => {
-      const statusP = fetch('/api/status').then((r) => r.json()).catch(() => null);
+      // Listen through the real mixer on a preview, without touching a
+      // session, an invitation, Stripe or even the status endpoint.
+      const soundcheck =
+        (process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview' || process.env.NODE_ENV === 'development') &&
+        new URLSearchParams(window.location.search).get('soundcheck') === '1';
+      const statusP = soundcheck ? null : fetch('/api/status').then((r) => r.json()).catch(() => null);
       const answered = new Promise<void>((r) => {
         answerRef.current = r;
       });
@@ -684,6 +697,35 @@ export default function Home() {
         setIntro('over');
       }
       settleSound();
+
+      if (soundcheck) {
+        void warmTicketSound();
+        const check = (text: string, label: string) =>
+          showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label, instant: true });
+        await check('DRUMS', 'ACCEPT');
+        setLayers(1);
+        await check('DRUMS + BASS', 'CONFIRM NAME');
+        playAccent('name');
+        await check('NAME CONFIRMED', 'I SENT IT');
+        setLayers(2);
+        await check('DRUMS + BASS + SYNTHS', 'SEND SECOND INVITE');
+        playAccent('second-send');
+        await check('BOTH INVITES SENT', 'TEST TICKET DROP');
+        const fullDrop = hasTicketDrop();
+        const ms = ticketSound();
+        if (ms === null) {
+          await check('SOUND NOT READY OR MUTED.', 'REPLAY');
+        } else {
+          const drop = sleep(ms);
+          await showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L('VOCALS')], { instant: true });
+          await drop;
+          print([BLANK, L(fullDrop ? 'TICKET DROP · 1:41' : 'TICKET DROP · STEM FALLBACK')]);
+          setContinueLabel('REPLAY');
+          await waitTap();
+        }
+        window.location.reload();
+        return;
+      }
 
       const status = await statusP;
       if (status?.settings) settingsRef.current = status.settings;
@@ -1847,9 +1889,6 @@ export default function Home() {
         // The link already sits inside `text`; passing `url` as well makes
         // some targets append it a second time.
         await nav.share({ text });
-        inv.shared = true;
-        sess.inviteSent = true;
-        saveSession();
       } catch {
         // Dismissing the sheet lands here too, so stay neutral. Nothing is
         // marked sent, so the same invitation stays in front of them.
@@ -1857,12 +1896,29 @@ export default function Home() {
         print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
         return;
       }
-      // Said on the next card rather than this one, which is about to go.
-      await advance([L(`INVITE ${slot} SENT.`, 'dim'), BLANK]);
+      await confirmSent(sess, inv);
     } else {
       // No share sheet (desktop, some in-app browsers) — fall back to copy.
       await copyAndHold(slot);
     }
+  }
+
+  /** Native share and I SENT IT are the same win. Copying or dismissing
+   *  the sheet earns nothing, and a replacement isn't a second guest. */
+  async function confirmSent(sess: Session, inv: Invite) {
+    if (inv.shared) return;
+    const first = !sess.inviteSent;
+    inv.shared = true;
+    sess.inviteSent = true;
+    saveSession();
+    if (first) setLayers(2);
+    else if (
+      !inv.returned && !isExtraInvite(inv) && !nudgeRef.current &&
+      sess.invites.some(i => i !== inv && !isExtraInvite(i) && (i.shared || i.status === 'accepted'))
+    ) {
+      playAccent('second-send');
+    }
+    await advance([L(`INVITE ${inv.slot} SENT.`, 'dim'), BLANK]);
   }
 
   /**
@@ -2031,6 +2087,8 @@ export default function Home() {
       };
       sessionRef.current = session;
       saveSession();
+      playAccent('name');
+      if (ticketsOn() && cfgNow().ticketMode !== 'link') void warmTicketSound();
       // In: the clock on their code stops, and their number takes its place.
       setChainBar((c) =>
         c && {
@@ -2271,11 +2329,7 @@ export default function Home() {
       inputRef.current?.focus({ preventScroll: true });
       const sess = sessionRef.current;
       const inv = sess?.invites.find((i) => i.slot === slot);
-      if (!sess || !inv || inv.shared) return;
-      inv.shared = true;
-      sess.inviteSent = true;
-      saveSession();
-      await advance([L(`INVITE ${slot} SENT.`, 'dim'), BLANK]);
+      if (sess && inv) await confirmSent(sess, inv);
     }
   }
 
@@ -2346,11 +2400,33 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
+    // Save payment first. The music and QR fetch start together, independently
+    // of the extra-invite lookup. A free ticket keeps the ordinary path.
+    const free = paid?.tier && !paid.tier.price && !paid.camera;
+    const ms = free ? null : ticketSound();
+    const drop = ms === null ? null : sleep(ms);
+    const pass = drop && !addressAfterPayRef.current ? fetchTicket(sess?.code) : null;
     // A tier that comes with an extra invitation: the node minted it as the
     // payment settled, whichever way the news came. Read before the paid
     // card, so the card mentions it only when it is really there (a room
     // that sealed in the meantime has nobody left to invite).
-    const extra = sess && !addressAfterPayRef.current ? await unsentExtraInvites() : 0;
+    const extraPending = sess && !addressAfterPayRef.current ? unsentExtraInvites() : 0;
+    if (drop && pass) {
+      // Show confirmation immediately. Append the actual ticket on the
+      // downbeat, without a card transition. A slow pass gets another
+      // chance on the closing cards; never hold up the receipt for it.
+      const ready = Promise.race([pass, drop.then(() => null)]);
+      if (!(await showCard([L('> PAYMENT CONFIRMED', 'dim')], { instant: true }))) return;
+      const ticket = await ready;
+      if (ticket) {
+        await drop;
+        ticketShownRef.current = true;
+        print([BLANK, ...ticketCardLines(ticket.view, { name: ticket.name }, 'alone')]);
+        setContinueLabel('VIEW RECEIPT');
+        await waitTap();
+      }
+    }
+    const extra = await extraPending;
     const ok = await showCard(
       paidLines({
         position: sess?.seat ?? sess?.position,
@@ -2437,7 +2513,7 @@ export default function Home() {
       : doneLines(cfg, code, held || undefined, noInstagram, head);
     // The ticket is fetched while the Done card is read, so it is in hand by
     // the time the colour lands.
-    const ticketP = fetchTicket(code);
+    const ticketP = ticketShownRef.current ? null : fetchTicket(code);
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return true;
     const ticket = await Promise.race([ticketP, sleep(TICKET_WAIT_MS).then(() => null)]);
     const animate = claimChainReveal();

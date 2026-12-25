@@ -1,0 +1,82 @@
+// node --import tsx scripts/cut-music.ts <folder of four FLACs>
+// Local mastering only. Needs ffmpeg; no source or rendered audio in Git.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S, SLAM_S,
+} from '../components/musicCuts';
+
+const dir = process.argv[2];
+if (!dir) throw new Error('Supply the folder containing the four stems');
+const rate = 44100;
+const samples = (seconds: number) => 2 * Math.round(rate * seconds);
+const bar = (n: number) => SLAM_S + n * BAR_S;
+function read(name: string) {
+  const files = readdirSync(dir).filter(f => f.endsWith(`(${name}).flac`));
+  if (files.length !== 1) throw new Error(`Expected one ${name} stem`);
+  const pcm = execFileSync('ffmpeg', [
+    '-v', 'error', '-i', join(dir, files[0]), '-ac', '2', '-ar', String(rate), '-f', 'f32le', '-',
+  ], { maxBuffer: 80 << 20 });
+  return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
+}
+const [drums, bass, synth, voice] = ['Drums', 'Bass', 'Other', 'Vocals'].map(read);
+if ([drums, bass, synth, voice].some(w => w.length !== drums.length || w.length < samples(bar(72))))
+  throw new Error('Stems must be aligned and include the full second drop');
+
+const intro = new Float32Array(samples(bar(4)));
+const pack = new Float32Array(samples(END_AT));
+// Work in stereo frames. Taper exposed edges, never the downbeat inside
+// the continuous question → answer → drop cut.
+function add(out: Float32Array, at: number, source: Float32Array, from: number,
+  duration: number, gain: number, fadeIn = 0.002, fadeOut = 0.006) {
+  const start = samples(at), offset = samples(from), n = samples(duration);
+  if (start + n > out.length || offset + n > source.length) throw new Error('Cut outside track');
+  for (let i = 0; i < n; i += 2) {
+    const g = gain * Math.min(1, fadeIn ? i / (2 * rate * fadeIn) : 1,
+      fadeOut ? (n - i - 2) / (2 * rate * fadeOut) : 1);
+    out[start + i] += source[offset + i] * g;
+    out[start + i + 1] += source[offset + i + 1] * g;
+  }
+}
+
+// Instrumental pickup under the film. Keep its full hit at 1.92s.
+add(intro, 0, synth, bar(54) - SLAM_S, SLAM_S, 1.2, 1.2);
+add(intro, 0, drums, bar(56) - SLAM_S, SLAM_S, 0.48, 1.4);
+for (const stem of [drums, bass, synth]) add(intro, SLAM_S, stem, bar(0), 4 * BAR_S, 0.68);
+
+// Three phase-locked loops. Use the rhythm section from the same eight
+// bars and the sustained synth from 1:20 instead of the sparse accents.
+add(pack, 0, drums, bar(16), BED_S, 0.68, 0.004, 0.01);
+add(pack, BED_S, bass, bar(16), BED_S, 0.76);
+add(pack, 2 * BED_S, synth, bar(44), BED_S, 1.35, 0.012, 0.035);
+add(pack, FILL_AT, drums, bar(56) - FILL_S, FILL_S, 0.49);
+add(pack, RISE_AT, synth, bar(52), RISE_S, 1.35, 0.06, 0.12);
+add(pack, RISE_AT + BAR_S, drums, bar(55), BAR_S, 0.5, 0.12);
+
+// Leave the old pickup slot silent. Start on the dialogue, with space for
+// the outgoing synth tail before the drums build into the drop.
+add(pack, QUESTION_AT, voice, bar(6), BUILD_S, 1.02);
+add(pack, QUESTION_AT, synth, bar(6), BUILD_S, 0.66, BAR_S / 4);
+add(pack, QUESTION_AT, drums, bar(54), BUILD_S, 0.59);
+for (const stem of [drums, bass, synth, voice])
+  add(pack, DROP_AT, stem, bar(56), END_AT - DROP_AT, 0.7, 0.001);
+
+// For a self-contained preview, render into an ignored checkout of the
+// staging index. Neither mode writes to the repository's public directory.
+const output = process.argv.includes('--preview') ? '.data/music-preview/public' : '.data/music';
+mkdirSync(output, { recursive: true });
+for (const [name, pcm] of [['intro', intro], ['pack', pack]] as const) {
+  const path = join(output, `${name}.mp3`);
+  for (let i = 0; i < pcm.length; i++) {
+    const x = pcm[i];
+    if (!Number.isFinite(x)) throw new Error('Invalid sample');
+    if (Math.abs(x) > 0.8) pcm[i] = Math.sign(x) * (0.8 + 0.14 * Math.tanh((Math.abs(x) - 0.8) / 0.14));
+  }
+  // Seekable output so the encoder writes the gapless trim metadata.
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'f32le', '-ar', String(rate), '-ac', '2',
+    '-i', '-', '-c:a', 'libmp3lame', '-b:a', '128k', '-y', path], { input: pcm });
+  const decoded = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-f', 'f32le', '-'], { maxBuffer: 40 << 20 });
+  if (decoded.length !== pcm.byteLength) throw new Error(`Wrong decoded length: ${name}`);
+  console.log(name, pcm.length / (rate * 2), 'seconds,', statSync(path).size, 'bytes');
+}
