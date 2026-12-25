@@ -200,6 +200,13 @@ export function setLayers(n: number) {
   if (settled) mix(0.05);
 }
 
+/** How far into the track the guest is, in ms, from when the film was due to
+ *  start with it. Null when there is no sound to follow. */
+export function soundMs(): number | null {
+  if (!ctx || dropAt === null || ctx.state !== 'running') return null;
+  return (ctx.currentTime - (ctx.outputLatency || 0) - (dropAt - FILM_SLAM_S)) * 1000;
+}
+
 /** Beats since the drop as the guest hears it, or null when nothing is heard.
  *  The loop is a whole number of bars, so it stays true round and round. */
 function beats(): number | null {

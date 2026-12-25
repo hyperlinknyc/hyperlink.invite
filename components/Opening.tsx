@@ -1,5 +1,6 @@
 'use client';
 
+import { soundMs } from './soundtrack';
 import { useEffect, useRef, useState } from 'react';
 import { INTRO_MS, Logo } from './Logo';
 
@@ -209,10 +210,12 @@ export function Opening({
           startRef.current?.(false);
         } else if (broken || reel.failed || waited > START_WAIT_MS) return drawn();
       } else {
-        clock += dt;
+        // With music, its clock leads: a slow phone drops frames to catch up
+        // rather than running late for the rest of the film.
+        clock = Math.max(clock + dt, soundMs() ?? 0);
         const want = Math.floor((clock * FPS) / 1000);
         if (want >= reel.count) return finish();
-        ask(shown + 1, reel);
+        ask(Math.max(shown + 1, want), reel);
         // The newest frame that is both due and ready.
         let next = want;
         while (next > shown && !pics.has(next)) next--;
