@@ -9,7 +9,7 @@ const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} 
 
 // Exercise the actual scheduler with an audio clock, without a browser,
 // private assets or a real-time wait. Each case starts a new guest.
-async function guest(mobile = false, seconds = mobile ? PACK_END : 236) {
+async function guest(mobile = false, seconds = mobile ? PACK_END : 236, settle = true) {
   const starts: { at: number; offset: number; duration?: number; loopStart?: number; loopEnd?: number }[] = [];
   const requests: string[] = [];
   const stops: number[] = [];
@@ -103,8 +103,10 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236) {
   const music: typeof import('../components/soundtrack') = require('../components/soundtrack');
   music.unlockSound();
   await music.startSound();
-  clock.currentTime = 8;
-  music.settleSound();
+  if (settle) {
+    clock.currentTime = 8;
+    music.settleSound();
+  }
   return { music, clock, starts, stops, ramps, fades, playing, requests, cut: () => cutAt, receipt: () => receipt };
 }
 
@@ -126,6 +128,15 @@ test('intro crossfades once, then unlocks take half, one and two beats without d
     assert.ok(fade.start >= clock.currentTime && fade.start - clock.currentTime < 0.24);
     clock.currentTime += 2;
   }
+});
+
+test('opening hand-off lands on the drum entrance, with the bass already in', async () => {
+  const { music, clock, starts, ramps } = await guest(true, PACK_END, false);
+  // The pack cannot take over before the first bar, which is when the drums enter.
+  near(starts[1].at, 1.92 + bar);
+  clock.currentTime = 1.92 + bar + 0.05;
+  music.settleSound();
+  assert.deepEqual(ramps.slice(-4), [0.65, 0, 0, 0]);
 });
 
 test('mobile: unlocks and both accents use the same preloaded edit, never the full song', async () => {

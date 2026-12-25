@@ -301,8 +301,8 @@ export async function startSound(fromSlam = false) {
   const now = c.currentTime;
   const zero = slam - SLAM_S;
   const start = Math.max(now, zero);
-  play(c, b, start, start - zero);
   dropAt = slam;
+  play(c, b, start, start - zero);
   onTime = now - zero < 0.1;
   if (settled) mix(BAR_S);
   syncTicketSound();
@@ -369,7 +369,12 @@ function play(c: AudioContext, b: AudioBuffer, when: number, offset: number, out
       sources[i] = src;
       parts[i] = c.createGain();
       // A very late hand-off may be in the middle of the dialogue.
-      if (PACK) parts[i].gain.value = settled ? levelFor(i) : Number(i < 2);
+      if (PACK) parts[i].gain.value = settled ? levelFor(i) : openingLevel(i, when);
+      // Hand-off landed in the bass bar: bring the drums in on the next downbeat.
+      if (PACK && !settled && i === 0 && when < drumsIn()) {
+        parts[i].gain.setValueAtTime(0, when);
+        parts[i].gain.setValueAtTime(1, drumsIn());
+      }
       else if (i === 3 && settled && layers < 3) parts[i].gain.value = 0;
       src.connect(parts[i]).connect(output);
     } else src.connect(output);
@@ -378,6 +383,19 @@ function play(c: AudioContext, b: AudioBuffer, when: number, offset: number, out
       : i * PART_S + offset;
     src.start(when, position);
   }
+}
+
+/** The last four counts of the opening: one bar after the hit. Drums
+ *  stay out until then so the bass has the drop, and they are in before
+ *  the reading cards settle onto the drum bed. */
+function drumsIn() {
+  return (dropAt ?? 0) + BAR_S;
+}
+
+function openingLevel(i: number, when: number) {
+  if (i === 1) return 1;
+  if (i !== 0) return 0;
+  return when >= drumsIn() ? 1 : 0;
 }
 
 function levelFor(i: number) {

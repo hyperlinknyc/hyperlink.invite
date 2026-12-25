@@ -41,11 +41,14 @@ function add(out: Float32Array, at: number, source: Float32Array, from: number,
   }
 }
 
-// Original full mix from the aligned stems, including the vocal pickup.
-// Gain 0.67, starting at zero; the drop stays at 1.92s. Keep four bars
-// after the hit (9.03111s) so the later vocal at 12.587s is out of the
-// handoff, even when the pack is late.
-for (const stem of [drums, bass, synth, voice]) add(intro, 0, stem, 0, bar(4), 0.67, 0);
+// Bass, synths and the vocal pickup from the aligned stems, gain 0.67,
+// starting at zero; the drop stays at 1.92s. Drums wait until one bar
+// after the hit, the last four counts before the reading cards settle,
+// so the opening breathes and the drums are already in when the bass
+// steps back. Keep four bars after the hit (9.03111s) so the later
+// vocal at 12.587s is out of the handoff, even when the pack is late.
+for (const stem of [bass, synth, voice]) add(intro, 0, stem, 0, bar(4), 0.67, 0);
+add(intro, bar(1), drums, bar(1), bar(4) - bar(1), 0.67, 0.002, 0);
 
 // Three phase-locked loops. Use the rhythm section from the same eight
 // bars and the sustained synth from 1:20 instead of the sparse accents.
