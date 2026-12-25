@@ -390,11 +390,11 @@ export function playAccent(kind: 'name' | 'second-send') {
   src.onended = () => { if (accent?.source === src) accent = null; };
 }
 
-function endAccent(now: number) {
+function endAccent(now: number, end = now + FADE_OUT_S) {
   if (!accent) return;
   accent.gain.gain.setValueAtTime(1, now);
-  accent.gain.gain.linearRampToValueAtTime(0, now + FADE_OUT_S);
-  accent.source.stop(now + FADE_OUT_S);
+  accent.gain.gain.linearRampToValueAtTime(0, end);
+  accent.source.stop(end);
   accent = null;
 }
 
@@ -406,7 +406,15 @@ export function ticketSound(): number | null {
   if (layers >= 3) return null;
   if (c && stems && analyser && !muted && !document.hidden && c.state === 'running') {
     try {
-      return PACK ? playTicketEdit(c, stems) : scheduleTicket(c, stems);
+      const now = c.currentTime;
+      // Start pulling the mix back immediately. Give it at least a quarter
+      // beat to soften, even when payment lands right before a kick.
+      const grid = dropAt ?? now;
+      const at = grid + Math.ceil((now + BEAT_S / 4 - grid) / BEAT_S) * BEAT_S;
+      if (PACK) playTicketEdit(c, stems, at);
+      else scheduleTicket(c, stems, at);
+      dropAt = at + BUILD_S;
+      return (dropAt - c.currentTime + (c.outputLatency || 0)) * 1000;
     } catch {
       // The browser may interrupt audio during checkout. Keep the receipt
       // and ticket available even if it won't start another source.
@@ -418,9 +426,7 @@ export function ticketSound(): number | null {
 
 /** No fetch or seek between the question and the drop. Only the sixteen
  *  bars after the hit repeat, so the dialogue plays exactly once. */
-function playTicketEdit(c: AudioContext, pack: AudioBuffer) {
-  const now = c.currentTime;
-  const at = now + FADE_OUT_S;
+function playTicketEdit(c: AudioContext, pack: AudioBuffer, at: number) {
   const src = c.createBufferSource();
   src.buffer = pack;
   src.loop = true;
@@ -428,29 +434,32 @@ function playTicketEdit(c: AudioContext, pack: AudioBuffer) {
   src.loopEnd = END_AT;
   src.connect(analyser!);
   src.start(at, QUESTION_AT);
-  endAccent(now);
+  endAccent(c.currentTime, at);
   if (opener && at < bedStarts) opener.stop(at);
-  fadeBed(now, at);
-  layers = 3;
-  dropAt = at + BUILD_S;
-  return (dropAt - now + (c.outputLatency || 0)) * 1000;
+  finishBed(c.currentTime, at);
 }
 
-function fadeBed(now: number, at: number) {
+/** Bass is gone on “Why”. Let a soft kick and then the synth tail carry
+ *  across the first words. Only fade what's already audible. */
+function finishBed(now: number, voiceAt: number) {
   parts.forEach((part, i) => {
     const g = part.gain;
+    const level = g.value;
+    const underVoice = i === 0 ? 0.15 : i === 2 ? 0.55 : 0;
+    const tailBeats = i === 0 ? 0.5 : i === 2 ? 1.5 : 0;
+    const end = voiceAt + tailBeats * BEAT_S;
     g.cancelScheduledValues(now);
-    g.setValueAtTime(g.value, now);
-    g.linearRampToValueAtTime(0, at);
-    sources[i].stop(at);
+    g.setValueAtTime(level, now);
+    g.linearRampToValueAtTime(level * underVoice, voiceAt);
+    if (tailBeats) g.linearRampToValueAtTime(0, end);
+    sources[i].stop(end);
   });
+  layers = 3;
 }
 
-function scheduleTicket(c: AudioContext, stems: AudioBuffer): number {
+function scheduleTicket(c: AudioContext, stems: AudioBuffer, at: number) {
   // The question, the two-bar answer, then the kick. Schedule everything
   // on one clock so a busy Stripe teardown can't stretch either cut.
-  const now = c.currentTime;
-  const at = now + FADE_OUT_S;
   const hit = at + BUILD_S;
   const shot = (b: AudioBuffer, offset: number, when: number, duration: number) => {
     const src = c.createBufferSource();
@@ -471,14 +480,11 @@ function scheduleTicket(c: AudioContext, stems: AudioBuffer): number {
     shot(stems, i * PART_S + SLAM_S + bar * BAR_S, at + SLAM_S, 2 * BAR_S);
   }
   if (dropClip) shot(dropClip, 0, hit, DROP_BARS * BAR_S);
-  fadeBed(now, at);
-  layers = 3;
-  dropAt = hit;
+  finishBed(c.currentTime, at);
   // If the long mix isn't ready, the stems have a matching downbeat at
   // bar 16. Either path continues with all four layers in phase.
   const bars = dropClip ? DROP_BARS : 0;
   play(c, stems, hit + bars * BAR_S, SLAM_S + (16 + bars) * BAR_S);
-  return (hit - now + (c.outputLatency || 0)) * 1000;
 }
 
 /** Where the film should be, in ms, to sit on what the guest is hearing: the

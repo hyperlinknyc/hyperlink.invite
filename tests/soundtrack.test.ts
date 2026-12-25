@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S } from '../components/musicCuts';
 
 const bar = 240 / 135;
+const beat = bar / 4;
 const part = 58.81;
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} != ${b}`);
 
@@ -21,7 +22,10 @@ async function guest(mobile = false) {
       value: 1,
       cancelScheduledValues() {},
       setValueAtTime() {},
-      linearRampToValueAtTime(value: number) { ramps.push(value); },
+      linearRampToValueAtTime(value: number) {
+        ramps.push(value);
+        this.value = value;
+      },
     };
     connect(to: Node) { return to; }
     start(at: number, offset: number, duration?: number) {
@@ -99,11 +103,35 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   near(starts[7].offset, QUESTION_AT);
   near(starts[7].loopStart!, DROP_AT);
   near(starts[7].loopEnd!, END_AT);
-  near(ms / 1000, 0.04 + 1.92 + 2 * bar + clock.outputLatency);
+  near(ms / 1000, starts[7].at - clock.currentTime + 1.92 + 2 * bar + clock.outputLatency);
   music.setLayers(3);
   assert.equal(music.ticketSound(), null);
   assert.equal(starts.length, 8);
   assert.deepEqual(requests, ['intro', 'pack']);
+});
+
+test('payment ducks on the beat, then drums and synth trail under the first words', async () => {
+  for (const phase of [0.02, 0.5, 0.98]) {
+    const { music, clock, starts, stops, ramps } = await guest(true);
+    music.setLayers(2);
+    clock.currentTime = 1.92 + (32 + phase) * beat;
+    const ms = music.ticketSound()!;
+    const voice = starts[5].at;
+    near(voice, 1.92 + (phase > 0.75 ? 34 : 33) * beat);
+    near(stops[1], voice + beat / 2);
+    near(stops[2], voice);
+    near(stops[3], voice + beat * 1.5);
+    near(stops[4], voice);
+    assert.deepEqual(ramps.slice(-6), [0.15, 0, 0, 0.55, 0, 0]);
+    near(clock.currentTime + ms / 1000, voice + DROP_AT - QUESTION_AT + clock.outputLatency);
+  }
+});
+
+test('payment never fades in an unearned synth', async () => {
+  const { music, ramps } = await guest(true);
+  music.setLayers(1);
+  music.ticketSound();
+  assert.deepEqual(ramps.slice(-6), [0.15, 0, 0, 0, 0, 0]);
 });
 
 test('mobile: closing or restoring a ticket fades into the song without replaying the question', async () => {
@@ -129,11 +157,11 @@ test('opening skips dialogue, then a paid ticket cuts to the same question, answ
   await music.warmTicketSound();
   near(cut(), 101.476);
   clock.currentTime = 83.27;
-  const hit = clock.currentTime + 0.04 + 1.92 + 2 * bar;
   const ms = music.ticketSound();
   assert.notEqual(ms, null);
-  near(ms! / 1000, hit - clock.currentTime + clock.outputLatency);
   const [question, drums, bass, mids, answer, drop, ...loop] = starts.slice(6);
+  const hit = question.at + 1.92 + 2 * bar;
+  near(ms! / 1000, hit - clock.currentTime + clock.outputLatency);
   near(question.offset, 3 * part);
   near(question.at + question.duration!, answer.at);
   near(answer.offset, 3 * part + 1.92 + 6 * bar);
@@ -143,7 +171,7 @@ test('opening skips dialogue, then a paid ticket cuts to the same question, answ
   loop.forEach((s, i) => {
     near(s.at, hit + 4 * bar);
     near(s.offset, i * part + 1.92 + 20 * bar);
-    near(stops[i + 1], question.at);
+    near(stops[i + 1], question.at + [0.5, 0, 1.5, 0][i] * beat);
   });
   assert.equal(music.ticketSound(), null);
   assert.equal(starts.length, 16);
