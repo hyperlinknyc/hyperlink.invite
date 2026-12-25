@@ -2712,10 +2712,10 @@ a.ticket-btn:active {
   filter: brightness(calc(1 + var(--beat, 0) * 0.5));
 }
 /* One pulse at a time: the chain's own, which keeps no beat, is for silence. */
-.crt[data-beat] .cb-link,
-.crt[data-beat] .cb-dots,
-.crt[data-beat] .cb-node::before,
-.crt[data-beat] .cb-node::after {
+.chainbar[data-beat] .cb-link,
+.chainbar[data-beat] .cb-dots,
+.chainbar[data-beat] .cb-node::before,
+.chainbar[data-beat] .cb-node::after {
   animation: none !important;
 }
 

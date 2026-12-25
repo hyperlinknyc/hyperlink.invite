@@ -291,19 +291,26 @@ export function msToBeat(): number {
   return n === null ? 0 : (Math.ceil(n) - n) * BEAT_S * 1000;
 }
 
-/** Sets --beat on the screen, 1 as a beat lands and dying away after it, for
+/** Sets --beat on the chain, 1 as a beat lands and dying away after it, for
  *  the chain to glow with (globals.css). */
 function pulse() {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   let last = '';
+  let on: Element | null = null;
   const frame = () => {
     const n = beats();
-    const v = n === null || n < 0 ? '0' : Math.exp(-(n % 1) * 4).toFixed(2);
-    const screen = document.querySelector<HTMLElement>('.crt');
-    if (screen && v !== last) {
-      screen.style.setProperty('--beat', v);
-      screen.toggleAttribute('data-beat', n !== null);
+    // Still while the card form is up: the phone has enough to do, and so has
+    // the guest.
+    const paying = !!document.querySelector('.pay-email');
+    const v = n === null || n < 0 || paying ? '0' : Math.exp(-(n % 1) * 4).toFixed(2);
+    // On the chain alone: set any higher, every element on the screen would be
+    // styled again on every frame.
+    const bar = document.querySelector<HTMLElement>('.chainbar');
+    if (bar && (v !== last || bar !== on)) {
+      bar.style.setProperty('--beat', v);
+      bar.toggleAttribute('data-beat', n !== null);
       last = v;
+      on = bar;
     }
     requestAnimationFrame(frame);
   };

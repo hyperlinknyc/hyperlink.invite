@@ -705,14 +705,13 @@ export function pitchLines(
   lapses?: boolean
 ): Line[] {
   return [
-    // Two breaks fewer than the copy was drafted with: the card has 12 rows
-    // on a phone.
+    // The card has 12 rows on a phone, and this fills them.
     L('WHY YOU GOT THIS:', 'pitch-head'),
+    BLANK,
     L(`${sender ? sender.toUpperCase().slice(0, 20) : 'SOMEONE'} PICKED YOU.`),
     // A free night has no tickets to speak of, public or not.
     ...(s.tickets ? [L('THERE ARE NO PUBLIC TICKETS.')] : []),
-    L('THIS IS YOUR WAY INTO'),
-    L('A NIGHT UNLIKE ANY OTHER.'),
+    L('THIS IS YOUR WAY IN.'),
     BLANK,
     // The camera seal is said here only: the rules card leaves it to this
     // one, which is also on screen before the tap.

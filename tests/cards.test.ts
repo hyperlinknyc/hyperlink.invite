@@ -568,7 +568,9 @@ test('the pitch says who picked them, and ends on the chain', () => {
     const t = text(C.pitchLines(cfg, 'alex', true));
     const last = t.filter(Boolean);
     assert.equal(t[0], 'WHY YOU GOT THIS:', key);
-    assert.equal(t[1], 'ALEX PICKED YOU.', key);
+    assert.equal(t[1], '', key);
+    assert.equal(t[2], 'ALEX PICKED YOU.', key);
+    assert.ok(t.includes('THIS IS YOUR WAY IN.'), key);
     assert.equal(last[last.length - 1], "DON'T LET THE CHAIN END WITH YOU.", key);
     assert.ok(t.includes('PHONE CAMERAS ARE SEALED.'), key);
     assert.ok(t.includes('IT WILL NOT LAST.'), key);
