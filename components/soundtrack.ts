@@ -16,9 +16,9 @@ const BEAT_S = BAR_S / 4;
 /** The longest the film waits for the sound. */
 const READY_WAIT_MS = 4000;
 /** Seconds into the track file where the drop hits. */
-const SLAM_S = 2.013;
-/** The same hit in the film. */
-const FILM_SLAM_S = 60 / 30;
+const SLAM_S = 1.92;
+/** The same hit in the film: the track and the film start together. */
+const FILM_SLAM_S = SLAM_S;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
 const FADE_OUT_S = 0.04;
