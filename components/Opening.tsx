@@ -14,7 +14,7 @@ import { INTRO_MS, Logo } from './Logo';
  *  differently. The pack is a count, that many sizes (all uint32, little
  *  endian), then that many WebP pictures, each a tall phone screen. Cached for
  *  a year (next.config.mjs): a new cut needs a new file name. */
-const SRC = '/opening/chain-21.bin';
+const SRC = '/opening/chain-22.bin';
 const FPS = 30;
 
 /** Frames in hand before it starts: enough to ride out a hiccup. */
