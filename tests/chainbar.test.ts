@@ -130,7 +130,8 @@ test('the trace card draws the chain with names, and still fits a card', () => {
 test('the pitch names who picked them', () => {
   const text = (ls: ReturnType<typeof C.pitchLines>) => ls.map(lineText);
   assert.ok(text(C.pitchLines('Kera')).includes('KERA PICKED YOU.'));
-  // A seed's invitation came from nobody.
+  // A seed's came from the host; a sender we cannot name is just someone.
+  assert.ok(text(C.pitchLines(null, true)).includes('RYAN PICKED YOU.'));
   assert.ok(text(C.pitchLines(null)).includes('SOMEONE PICKED YOU.'));
 });
 

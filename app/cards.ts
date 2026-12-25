@@ -673,7 +673,8 @@ export function addressLines(a: { state: string; address?: string; at?: string }
  * this, about forty lines that scrolled past before [ACCEPT]; nothing in it
  * changed, it was only cut where a reader would draw breath.
  *
- * Card 3: the invitation itself — who it is for and what the chain is. The event itself (edition, date, place) waits for
+ * Card 3: the invitation itself — who it is for. What the chain is waits for
+ * the pitch, right after it, so it is said once. The event itself (edition, date, place) waits for
  * the decision card, so it is on screen when they answer.
  */
 export function invitationLines(invitedName?: string | null): Line[] {
@@ -683,13 +684,15 @@ export function invitationLines(invitedName?: string | null): Line[] {
     // Named by whoever sent it, so the recipient can tell at a glance
     // whether this was meant for them or reached them by accident.
     ...(invitedName ? [L(`WELCOME, ${invitedName.toUpperCase()}`), BLANK] : []),
-    L('THE CHAIN IS THE GUEST LIST.'),
     // A norm, not a rule, so it sits outside the numbered block. Matched
     // construction so the pair reads as a single statement.
     L('NOBODY CARES WHAT YOU DO OUT THERE'),
     L('NOBODY CARES WHAT YOU DO IN HERE.'),
   ];
 }
+
+/** Who a seed's invitation is from: seeds are sent by the host himself. */
+const SEED_SENDER = 'RYAN';
 
 /**
  * Card 3b: the pitch. Straight after the invitation, before any terms: who
@@ -700,11 +703,14 @@ export function invitationLines(invitedName?: string | null): Line[] {
  */
 export function pitchLines(
   /** The first name of whoever sent it, when known. */
-  sender?: string | null
+  sender?: string | null,
+  /** A seed: the first link of a chain, sent by the host rather than a guest. */
+  seed = false
 ): Line[] {
+  const who = sender ? sender.toUpperCase().slice(0, 20) : seed ? SEED_SENDER : 'SOMEONE';
   return [
     // The card has 12 rows on a phone, and this fills them.
-    L(`${sender ? sender.toUpperCase().slice(0, 20) : 'SOMEONE'} PICKED YOU.`, 'pitch-head'),
+    L(`${who} PICKED YOU.`, 'pitch-head'),
     L('HYPERLINK.'),
     L('AN INVITE-ONLY PARTY IN NYC.'),
     BLANK,
