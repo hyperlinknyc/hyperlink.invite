@@ -19,6 +19,7 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236) {
   let receipt: Float32Array;
   const playing: Node[] = [];
   class Node {
+    buffer?: { getChannelData(ch: number): Float32Array };
     loop = false;
     onended?: () => void;
     loopStart?: number;
@@ -62,11 +63,13 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236) {
     createDelay() { const delay = new Node(); this.delays.push(delay); return delay; }
     createBufferSource() { return new Node(); }
     decodeAudioData() {
+      // Nonzero pack samples expose edge tapers. Encode source time in
+      // the full mix to check which phrase the fallback plays.
+      const pcm = mobile ? new Float32Array(seconds * 1000).fill(1)
+        : Float32Array.from({ length: seconds * 1000 }, (_, i) => i / 1000);
       return Promise.resolve({
         sampleRate: 1000, length: seconds * 1000, duration: seconds, numberOfChannels: 1,
-        // Encode source time in the full mix to check the receipt edit.
-        getChannelData: () => mobile ? new Float32Array(seconds * 1000)
-          : Float32Array.from({ length: seconds * 1000 }, (_, i) => i / 1000),
+        getChannelData: () => pcm,
       });
     }
     createBuffer(numberOfChannels: number, length: number, sampleRate: number) {
@@ -237,17 +240,26 @@ test('a late full mix uses the stems on the downbeat without waiting', async () 
   });
 });
 
-test('checkout loops only the verse through retries; payment changes to the hook until reveal', async () => {
-  const { music, clock, starts, stops, playing } = await guest(true);
+test('checkout skips the pickup on entry and every wrap; payment changes to the hook until reveal', async () => {
+  const { music, clock, starts, stops, playing, fades } = await guest(true);
   music.setLayers(2);
   clock.currentTime = 1.92 + 32.1 * beat;
   assert.equal(music.ticketBuild('checkout'), true);
   const verse = starts.at(-1)!;
   near(verse.at, 1.92 + 33 * beat);
   assert.equal(playing.at(-1)!.loop, true);
-  near(verse.offset, VOCAL_AT);
-  near(verse.loopStart!, verse.offset);
+  near(verse.offset, VOCAL_AT + bar);
+  near(verse.loopStart!, VOCAL_AT + bar);
   near(verse.loopEnd!, VOCAL_AT + 9 * bar);
+  near(verse.loopEnd! - verse.loopStart!, 8 * bar);
+  const edge = Math.round(verse.offset * 1000);
+  const pcm = playing.at(-1)!.buffer!.getChannelData(0);
+  assert.deepEqual([...pcm.slice(edge, edge + 3)], [0, 0.5, 1]);
+  const [incoming, outgoing] = fades.slice(-5);
+  near(incoming.start, verse.at);
+  near(incoming.end, verse.at + 0.02);
+  near(outgoing.start, incoming.start);
+  near(outgoing.end, incoming.end);
   clock.currentTime = verse.at + 37 * bar + beat / 2;
   assert.equal(music.ticketBuild('checkout'), false);
   assert.equal(starts.length, 6);
@@ -282,6 +294,7 @@ test('instant settlement cancels the scheduled checkout before its first note', 
   const { music, clock, starts, stops } = await guest(true);
   music.ticketBuild('checkout');
   const verse = starts.at(-1)!;
+  near(verse.offset, VOCAL_AT + bar);
   clock.currentTime += 0.02;
   assert.equal(music.ticketBuild('receipt'), true);
   assert.ok(stops[1] < verse.at);
@@ -315,7 +328,7 @@ test('a return to checkout can restart the verse; payment during mute resumes on
   music.setMuted(true);
   assert.equal(music.ticketBuild('checkout'), false);
   music.setMuted(false);
-  near(starts.at(-1)!.offset, VOCAL_AT);
+  near(starts.at(-1)!.offset, VOCAL_AT + bar);
   clock.currentTime += 2;
   music.leaveTicket('checkout');
   assert.ok(stops[1] < clock.currentTime + beat);
@@ -357,20 +370,22 @@ test('a late full mix follows only the latest screen, never an abandoned checkou
     if (stage === 'receipt') music.ticketBuild('receipt');
     await ready;
     assert.equal(starts.length, stage === 'left' ? 5 : 6);
-    if (stage !== 'left') near(starts.at(-1)!.offset, stage === 'checkout' ? 0 : 9 * bar);
+    if (stage !== 'left') near(starts.at(-1)!.offset, stage === 'checkout' ? bar : 9 * bar);
   }
 });
 
 test('previous eight-bar packs loop at the original offset, never past decoded audio', async () => {
   const oldEnd = END_AT + 8 * bar;
   for (const seconds of [oldEnd, oldEnd - 0.001, oldEnd + 0.025]) {
-    const { music, starts } = await guest(true, seconds);
+    const { music, starts, playing } = await guest(true, seconds);
     assert.equal(music.ticketBuild('checkout'), false);
     assert.equal(starts.length, 5);
     assert.equal(music.ticketBuild('receipt'), true);
     const loop = starts.at(-1)!;
     near(loop.offset, END_AT);
     near(loop.loopStart!, END_AT);
+    // This is all hook: there must be no new checkout taper inside it.
+    assert.equal(playing.at(-1)!.buffer!.getChannelData(0)[Math.round((VOCAL_AT + bar) * 1000)], 1);
     near(loop.loopEnd!, Math.min(seconds, oldEnd));
     assert.ok(loop.loopEnd! <= seconds);
   }
@@ -471,16 +486,19 @@ test('stems: an early sale moves from the verse to the two melatonin passes on t
   await Promise.resolve();
   assert.equal(music.ticketBuild('checkout'), true);
   const verse = starts.at(-1)!;
-  near(verse.offset, 0);
-  near(verse.loopStart!, 0);
+  near(verse.offset, bar);
+  near(verse.loopStart!, bar);
   near(verse.loopEnd!, 9 * bar);
+  near(verse.loopEnd! - verse.loopStart!, 8 * bar);
   clock.currentTime = verse.at + 2.25 * beat;
   assert.equal(music.ticketBuild('receipt'), true);
   const pcm = receipt();
   const hook = Math.round(9 * bar * 1000);
   const splice = Math.round(13 * bar * 1000);
   near(pcm.length / 1000, 17 * bar);
-  near(pcm[100], 57.031 + 0.1);
+  const edge = Math.round(verse.offset * 1000);
+  assert.equal(pcm[edge], 0);
+  near(pcm[edge + 20], 58.809 + 0.02);
   near(pcm[hook - 100], 73.031 - 0.1);
   near(pcm[hook + 100], 73.031 + 0.1);
   near(pcm[splice + 100], 87.253 + 0.1);

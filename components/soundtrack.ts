@@ -18,6 +18,9 @@ import {
 // The mobile pack and the older 58.81s stems have different layouts.
 // Never read one with the other's offsets.
 const PACK = process.env.NEXT_PUBLIC_MUSIC_PACK_URL;
+// Both edits retain bar 31's repeated pickup. Start and wrap at bar 32,
+// leaving the hook at bar 40 and all stored pack offsets unchanged.
+const CHECKOUT_START = (PACK ? VOCAL_AT : 0) + BAR_S;
 const STEMS = PACK || process.env.NEXT_PUBLIC_MUSIC_STEMS_URL;
 const FULL = process.env.NEXT_PUBLIC_MUSIC_URL;
 const SRC = STEMS || FULL;
@@ -121,7 +124,10 @@ async function decode(c: BaseAudioContext) {
   // original cut starts on zero. Taper the actual decoded loop edges.
   const loop = receiptLoop(b);
   const edges = new Set([0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT]);
-  if (loop) edges.add(loop.start).add(loop.end);
+  if (loop) {
+    edges.add(loop.start).add(loop.end);
+    if (CHECKOUT_START < loop.start) edges.add(CHECKOUT_START);
+  }
   for (let ch = 0; ch < b.numberOfChannels; ch++) {
     const pcm = b.getChannelData(ch);
     for (const seconds of edges) taperEdge(pcm, b.sampleRate, seconds);
@@ -161,7 +167,11 @@ export function warmTicketSound() {
           for (let j = 0; j < rate * 0.008; j++) pcm[end - 1 - j] *= j / (rate * 0.008);
         }
       }
-      for (let ch = 0; ch < cut.numberOfChannels; ch++) taperEdge(cut.getChannelData(ch), rate, SALE_LEAD_S);
+      for (let ch = 0; ch < cut.numberOfChannels; ch++) {
+        const pcm = cut.getChannelData(ch);
+        taperEdge(pcm, rate, CHECKOUT_START);
+        taperEdge(pcm, rate, SALE_LEAD_S);
+      }
       vocalClip = cut;
       syncTicketSound();
       return true;
@@ -503,7 +513,7 @@ function syncTicketSound() {
   if (!clip) return false;
   const hook = receiptLoop(clip);
   if (!hook) return false;
-  const start = stage === 'receipt' ? hook.start : PACK ? VOCAL_AT : 0;
+  const start = stage === 'receipt' ? hook.start : CHECKOUT_START;
   const end = stage === 'receipt' ? hook.end : hook.start;
   if (end <= start) return false; // Older eight-bar packs have no checkout verse.
   try {
@@ -513,8 +523,11 @@ function syncTicketSound() {
     const src = c.createBufferSource();
     const gain = c.createGain();
     src.connect(gain).connect(analyser);
+    // The verse now opens directly on the phrase. Crossfade the bed
+    // over the downbeat instead of fading through the first word.
+    const fadeIn = stage === 'checkout' ? 0.02 : vocal ? BEAT_S / 8 : BEAT_S / 2;
     gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(1, at + (vocal ? BEAT_S / 8 : BEAT_S / 2));
+    gain.gain.linearRampToValueAtTime(1, at + fadeIn);
     src.buffer = clip;
     src.loop = true;
     src.loopStart = start;
@@ -527,8 +540,9 @@ function syncTicketSound() {
       endAccent(now, at);
       parts.forEach((part, i) => {
         const g = part.gain;
-        hold(g, now);
-        g.linearRampToValueAtTime(levelFor(i) * (i === 0 ? 0.2 : 0.08), at + BEAT_S / 2);
+        const level = hold(g, now);
+        if (stage === 'checkout') g.setValueAtTime(level, at);
+        g.linearRampToValueAtTime(levelFor(i) * (i === 0 ? 0.2 : 0.08), at + fadeIn);
       });
     }
     vocal = { stage, source: src, gain, at, echo: stage === 'receipt' ? receiptEcho(c, gain) : undefined };
