@@ -2,7 +2,7 @@
 
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  HOOK_S, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
+  HOOK_FADE_S, HOOK_S, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
 } from './musicCuts';
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
@@ -18,9 +18,10 @@ import {
 // The mobile pack and the older 58.81s stems have different layouts.
 // Never read one with the other's offsets.
 const PACK = process.env.NEXT_PUBLIC_MUSIC_PACK_URL;
-// Both edits retain bar 31's repeated pickup. Start and wrap at bar 32,
-// leaving the hook at bar 40 and all stored pack offsets unchanged.
+// Skip the stored pickup. Checkout always spans bars 32–39, even when
+// the best available receipt phrase is later in an older pack.
 const CHECKOUT_START = (PACK ? VOCAL_AT : 0) + BAR_S;
+const CHECKOUT_END = (PACK ? VOCAL_AT : 0) + SALE_LEAD_S;
 const STEMS = PACK || process.env.NEXT_PUBLIC_MUSIC_STEMS_URL;
 const FULL = process.env.NEXT_PUBLIC_MUSIC_URL;
 const SRC = STEMS || FULL;
@@ -126,7 +127,7 @@ async function decode(c: BaseAudioContext) {
   const edges = new Set([0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT]);
   if (loop) {
     edges.add(loop.start).add(loop.end);
-    if (CHECKOUT_START < loop.start) edges.add(CHECKOUT_START);
+    if (CHECKOUT_START < loop.start) edges.add(CHECKOUT_START).add(CHECKOUT_END);
   }
   for (let ch = 0; ch < b.numberOfChannels; ch++) {
     const pcm = b.getChannelData(ch);
@@ -154,7 +155,7 @@ export function warmTicketSound() {
       const full = await c.decodeAudioData(await r.arrayBuffer());
       const rate = full.sampleRate;
       const cut = c.createBuffer(full.numberOfChannels, Math.round(VOCAL_S * rate), rate);
-      for (const { bar, at: from, end: to } of VOCAL_CUTS) {
+      for (const { bar, at: from, end: to, instrumentalTail } of VOCAL_CUTS) {
         const start = Math.round((SLAM_S + bar * BAR_S) * rate);
         // Round absolute positions so the splice cannot shift the loop end.
         const at = Math.round(from * rate);
@@ -163,6 +164,17 @@ export function warmTicketSound() {
         for (let ch = 0; ch < full.numberOfChannels; ch++) {
           const pcm = cut.getChannelData(ch);
           pcm.set(full.getChannelData(ch).subarray(start, start + end - at), at);
+          if (instrumentalTail) {
+            // No separate vocal here. Crossfade to the same half beat
+            // one bar earlier, before the next line's pickup.
+            const tail = end - Math.round(instrumentalTail * rate);
+            const fade = Math.round(HOOK_FADE_S * rate);
+            const back = Math.round(BAR_S * rate);
+            for (let j = tail - fade; j < end; j++) {
+              const keep = Math.max(0, (tail - j) / fade);
+              pcm[j] = pcm[j] * keep + pcm[j - back] * (1 - keep);
+            }
+          }
           for (let j = 0; j < rate * 0.004; j++) pcm[at + j] *= j / (rate * 0.004);
           for (let j = 0; j < rate * 0.008; j++) pcm[end - 1 - j] *= j / (rate * 0.008);
         }
@@ -426,13 +438,17 @@ export function setLayers(n: number) {
 function receiptLoop(b: AudioBuffer) {
   const duration = b.duration || b.length / b.sampleRate;
   if (!PACK) return { start: SALE_LEAD_S, end: duration };
-  // Allow decoder padding, but never read past the actual buffer. Only
-  // the old eight-bar layout can loop straight from the receipt offset.
-  const oldEnd = VOCAL_AT + HOOK_S;
+  // Allow decoder padding only around known layouts. The oldest pack
+  // has a receipt alone; the previous checkout pack ends at bar 52,
+  // so use its last available pair (50–51), not its first refrain.
+  const oldEnd = VOCAL_AT + 8 * BAR_S;
   if (Math.abs(duration - oldEnd) <= 0.05)
     return { start: VOCAL_AT, end: Math.min(duration, oldEnd) };
-  if (duration < PACK_END - 0.05) return null;
-  return { start: VOCAL_AT + SALE_LEAD_S, end: Math.min(duration, PACK_END) };
+  const previousEnd = oldEnd + SALE_LEAD_S;
+  if (Math.abs(duration - previousEnd) <= 0.05)
+    return { start: previousEnd - HOOK_S, end: Math.min(duration, previousEnd) };
+  if (Math.abs(duration - PACK_END) > 0.05) return null;
+  return { start: CHECKOUT_END, end: Math.min(duration, PACK_END) };
 }
 
 /** Prime a single half-beat repeat while the receipt plays. Take it after
@@ -514,7 +530,7 @@ function syncTicketSound() {
   const hook = receiptLoop(clip);
   if (!hook) return false;
   const start = stage === 'receipt' ? hook.start : CHECKOUT_START;
-  const end = stage === 'receipt' ? hook.end : hook.start;
+  const end = stage === 'receipt' ? hook.end : Math.min(CHECKOUT_END, hook.start);
   if (end <= start) return false; // Older eight-bar packs have no checkout verse.
   try {
     const now = c.currentTime;

@@ -271,7 +271,8 @@ test('checkout skips the pickup on entry and every wrap; payment changes to the 
   near(loop.offset, verse.loopEnd!);
   near(loop.loopStart!, loop.offset);
   near(loop.loopEnd!, PACK_END);
-  near(loop.loopEnd! - loop.loopStart!, 8 * bar);
+  near(loop.loopEnd! - loop.loopStart!, 2 * bar);
+  assert.equal(pcm[Math.round(loop.loopStart! * 1000)], 0);
   // Late form cleanup and the old source's ended event can't kill the receipt.
   music.leaveTicket('checkout');
   playing[5].onended?.();
@@ -374,6 +375,25 @@ test('a late full mix follows only the latest screen, never an abandoned checkou
   }
 });
 
+test('previous checkout pack keeps the eight-bar verse but uses only its last two hook bars', async () => {
+  const previousEnd = VOCAL_AT + 17 * bar;
+  for (const seconds of [previousEnd, previousEnd - 0.001, previousEnd + 0.025]) {
+    const { music, starts, playing } = await guest(true, seconds);
+    assert.equal(music.ticketBuild('checkout'), true);
+    const verse = starts.at(-1)!;
+    near(verse.offset, VOCAL_AT + bar);
+    near(verse.loopEnd!, VOCAL_AT + 9 * bar);
+    assert.equal(music.ticketBuild('receipt'), true);
+    const hook = starts.at(-1)!;
+    near(hook.offset, previousEnd - 2 * bar);
+    near(hook.loopStart!, hook.offset);
+    near(hook.loopEnd!, Math.min(seconds, previousEnd));
+    const pcm = playing.at(-1)!.buffer!.getChannelData(0);
+    for (const edge of [verse.loopStart!, verse.loopEnd!, hook.loopStart!])
+      assert.equal(pcm[Math.round(edge * 1000)], 0);
+  }
+});
+
 test('previous eight-bar packs loop at the original offset, never past decoded audio', async () => {
   const oldEnd = END_AT + 8 * bar;
   for (const seconds of [oldEnd, oldEnd - 0.001, oldEnd + 0.025]) {
@@ -392,7 +412,7 @@ test('previous eight-bar packs loop at the original offset, never past decoded a
 });
 
 test('short and partial packs keep the instrumental bed and still play the chain reveal', async () => {
-  for (const seconds of [END_AT, END_AT + 7 * bar, PACK_END - bar]) {
+  for (const seconds of [END_AT, END_AT + 7 * bar, PACK_END - bar, PACK_END + bar]) {
     const { music, starts } = await guest(true, seconds);
     music.setLayers(2);
     const before = starts.length;
@@ -479,7 +499,7 @@ test('fast reveal before the loop starts skips the echo but not Why', async () =
   assert.ok(ms > 0);
 });
 
-test('stems: an early sale moves from the verse to the two melatonin passes on the next beat', async () => {
+test('stems: receipt uses bars 52–53 and excludes the pickup into bar 54', async () => {
   const { music, clock, starts, stops, receipt } = await guest();
   music.setLayers(2);
   await music.warmTicketSound();
@@ -494,15 +514,15 @@ test('stems: an early sale moves from the verse to the two melatonin passes on t
   assert.equal(music.ticketBuild('receipt'), true);
   const pcm = receipt();
   const hook = Math.round(9 * bar * 1000);
-  const splice = Math.round(13 * bar * 1000);
-  near(pcm.length / 1000, 17 * bar);
+  near(pcm.length / 1000, 11 * bar);
   const edge = Math.round(verse.offset * 1000);
   assert.equal(pcm[edge], 0);
   near(pcm[edge + 20], 58.809 + 0.02);
   near(pcm[hook - 100], 73.031 - 0.1);
-  near(pcm[hook + 100], 73.031 + 0.1);
-  near(pcm[splice + 100], 87.253 + 0.1);
-  assert.deepEqual([pcm[0], pcm[hook], pcm[splice - 1], pcm[splice], pcm.at(-1)], [0, 0, 0, 0, 0]);
+  near(pcm[hook + 100], 94.364 + 0.1);
+  near(pcm.at(-300)!, 97.92 - 0.3);
+  near(pcm.at(-100)!, 97.92 - 0.1 - bar);
+  assert.deepEqual([pcm[0], pcm[hook - 1], pcm[hook], pcm.at(-1)], [0, 0, 0, 0]);
   const loop = starts.at(-1)!;
   near(loop.at, verse.at + 3 * beat);
   near(stops[1], loop.at);

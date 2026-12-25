@@ -13,17 +13,18 @@ export const RISE_AT = FILL_AT + FILL_S;
 export const QUESTION_AT = RISE_AT + RISE_S + SLAM_S;
 export const DROP_AT = QUESTION_AT + BUILD_S;
 export const END_AT = DROP_AT + 16 * BAR_S;
-// Start in the gap before the 0:57 pickup. Keep the original transition
-// into bar 40, then loop just the two four-bar “melatonin” passes.
+// Keep the checkout layout (bar 31 stored, bars 32–39 played). The
+// receipt jumps to the last two “melatonin” bars before the dialogue.
 const SALE_BAR = 31;
-const HOOK_BAR = 40;
-export const SALE_LEAD_S = (HOOK_BAR - SALE_BAR) * BAR_S;
-export const HOOK_S = 8 * BAR_S;
+export const SALE_LEAD_S = (40 - SALE_BAR) * BAR_S;
+export const HOOK_S = 2 * BAR_S;
 export const VOCAL_S = SALE_LEAD_S + HOOK_S;
-const splice = SALE_LEAD_S + 4 * BAR_S;
+// The next line picks up before bar 54. Keep the last half beat
+// instrumental, fading the vocal out just after the final syllable.
+export const HOOK_FADE_S = 0.03;
 export const VOCAL_CUTS = [
-  { bar: SALE_BAR, at: 0, end: splice },
-  { bar: 48, at: splice, end: VOCAL_S },
+  { bar: SALE_BAR, at: 0, end: SALE_LEAD_S, instrumentalTail: 0 },
+  { bar: 52, at: SALE_LEAD_S, end: VOCAL_S, instrumentalTail: BAR_S / 8 },
 ] as const;
 export const VOCAL_AT = END_AT;
 export const PACK_END = VOCAL_AT + VOCAL_S;
