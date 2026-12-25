@@ -41,11 +41,19 @@ function add(out: Float32Array, at: number, source: Float32Array, from: number,
   }
 }
 
-// Original full mix from the aligned stems, including the vocal pickup.
+// Opening: pickup, bass, and the slam stay. After the drop hit, drums
+// leave so the bass can breathe, then return on the last heard bar
+// (bar 2 after the slam). A normal pack handoff is the next bar line,
+// about 7.253s, so those last four counts are the ones the guest hears.
 // Gain 0.67, starting at zero; the drop stays at 1.92s. Keep four bars
-// after the hit (9.03111s) so the later vocal at 12.587s is out of the
-// handoff, even when the pack is late.
-for (const stem of [drums, bass, synth, voice]) add(intro, 0, stem, 0, bar(4), 0.67, 0);
+// after the hit (9.03111s) so a late pack can loop the last half with
+// the drums already in, and the later vocal at 12.587s stays out.
+const INTRO_GAIN = 0.67;
+const DRUM_RETURN = bar(2);
+const DROP_HOLD = SLAM_S + BAR_S / 4;
+for (const stem of [bass, synth, voice]) add(intro, 0, stem, 0, bar(4), INTRO_GAIN, 0);
+add(intro, 0, drums, 0, DROP_HOLD + BAR_S / 8, INTRO_GAIN, 0, BAR_S / 8);
+add(intro, DRUM_RETURN, drums, DRUM_RETURN, bar(4) - DRUM_RETURN, INTRO_GAIN, BAR_S / 4, 0);
 
 // Three phase-locked loops. Use the rhythm section from the same eight
 // bars and the sustained synth from 1:20 instead of the sparse accents.
