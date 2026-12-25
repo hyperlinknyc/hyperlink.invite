@@ -392,10 +392,9 @@ const CARDS: [string, Line[], number][] = [
   ['invitation', C.invitationLines(null), BUDGET],
   ['invitation, named', C.invitationLines('Jo'), BUDGET],
   ['invitation, named and sent by', C.invitationLines('Jo'), BUDGET],
-  ['pitch, sent by', C.pitchLines(s, 'ALEXANDRIA', true), BUDGET],
-  ['pitch', C.pitchLines(s), BUDGET],
-  ['pitch, no tickets', C.pitchLines(SETTINGS.off), BUDGET],
-  ['pitch, sliding scale', C.pitchLines({ ...s, ticketTiers: true }), BUDGET],
+  ['pitch, sent by', C.pitchLines('ALEXANDRIA'), BUDGET],
+  ['pitch, longest name', C.pitchLines('A'.repeat(30)), BUDGET],
+  ['pitch', C.pitchLines(), BUDGET],
   ['plan', C.planLines(12, 40, s), BUDGET],
   ['rules', C.rulesLines(), BUDGET],
   ['accept', C.acceptLines(s), BUDGET],
@@ -563,27 +562,23 @@ test('nothing asks for a handle: the last card is the follow, live, and goodbye'
   assert.ok(!spans.some((sp) => sp.act || /\blocked\b/.test(sp.cls ?? '')));
 });
 
-test('the pitch says who picked them, and ends on the chain', () => {
-  for (const [key, cfg] of Object.entries(SETTINGS)) {
-    const t = text(C.pitchLines(cfg, 'alex', true));
-    const last = t.filter(Boolean);
-    assert.equal(t[0], 'WHY YOU GOT THIS:', key);
-    assert.equal(t[1], '', key);
-    assert.equal(t[2], 'ALEX PICKED YOU.', key);
-    assert.ok(t.includes('THIS IS YOUR WAY IN.'), key);
-    assert.equal(last[last.length - 1], "DON'T LET THE CHAIN END WITH YOU.", key);
-    assert.ok(t.includes('PHONE CAMERAS ARE SEALED.'), key);
-    assert.ok(t.includes('IT WILL NOT LAST.'), key);
-    assert.equal(t.includes('THERE ARE NO PUBLIC TICKETS.'), !!cfg.tickets, key);
-    // Nothing on the music, the price or the head count.
-    assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b|COVER|PAY WHAT|\$|\d/.test(l)), key);
-  }
-  // A seed: nobody to name, and a code that never lapses.
-  const seed = text(C.pitchLines(s));
-  assert.ok(seed.includes('SOMEONE PICKED YOU.'));
-  assert.ok(!seed.includes('IT WILL NOT LAST.'));
-  // A sliding scale changes nothing here.
-  assert.deepEqual(text(C.pitchLines({ ...s, ticketTiers: true })), text(C.pitchLines(s)));
+test('the pitch says who picked them, what it is, and how the chain works', () => {
+  const t = text(C.pitchLines('alex'));
+  assert.deepEqual(t.filter(Boolean), [
+    'ALEX PICKED YOU.',
+    'HYPERLINK. AN INVITE-ONLY PARTY.',
+    'SAT FEB 6, NYC.',
+    'the guest list is the chain.',
+    "you're the next link.",
+    'everyone gets invited, then invites',
+    'two people. nobody arrives a stranger.',
+    'phone cameras get covered at the door.',
+    'make the memory on the dancefloor.',
+  ]);
+  // Nothing on the DJ, the price or the head count.
+  assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b|COVER:|PAY WHAT|\$/.test(l)));
+  // A seed: nobody to name.
+  assert.equal(text(C.pitchLines())[0], 'SOMEONE PICKED YOU.');
 });
 
 test('skipping says where the address reaches them, and goodbye', () => {

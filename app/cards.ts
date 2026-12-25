@@ -691,36 +691,36 @@ export function invitationLines(invitedName?: string | null): Line[] {
   ];
 }
 
+/** The night, as the pitch says it. Written out, not read from the settings:
+ *  a new edition, or a new date, changes it here too. */
+const PITCH_WHEN = 'SAT FEB 6, NYC.';
+
 /**
- * Card 3b: the pitch. Straight after the invitation, before any terms: why
- * this reached them (who picked them), what the night is, and why to answer
- * now. Nothing about the music, and nothing on it that is not true of the
- * night. No price and no head count: the cards after this say both.
+ * Card 3b: the pitch. Straight after the invitation, before any terms: who
+ * picked them, what the night is, and how the chain and the cameras work.
+ * A person's words are in lowercase, the facts in caps. No price and no head
+ * count: the cards after this say both.
  */
 export function pitchLines(
-  s: Settings,
   /** The first name of whoever sent it, when known. */
-  sender?: string | null,
-  /** Their code has a time limit. A seed's never lapses. */
-  lapses?: boolean
+  sender?: string | null
 ): Line[] {
   return [
     // The card has 12 rows on a phone, and this fills them.
-    L('WHY YOU GOT THIS:', 'pitch-head'),
+    L(`${sender ? sender.toUpperCase().slice(0, 20) : 'SOMEONE'} PICKED YOU.`, 'pitch-head'),
+    L('HYPERLINK. AN INVITE-ONLY PARTY.'),
+    L(PITCH_WHEN),
     BLANK,
-    L(`${sender ? sender.toUpperCase().slice(0, 20) : 'SOMEONE'} PICKED YOU.`),
-    // A free night has no tickets to speak of, public or not.
-    ...(s.tickets ? [L('THERE ARE NO PUBLIC TICKETS.')] : []),
-    L('THIS IS YOUR WAY IN.'),
+    L('the guest list is the chain.'),
+    L("you're the next link."),
+    BLANK,
+    L('everyone gets invited, then invites'),
+    L('two people. nobody arrives a stranger.'),
     BLANK,
     // The camera seal is said here only: the rules card leaves it to this
     // one, which is also on screen before the tap.
-    L('PHONE CAMERAS ARE SEALED.'),
-    L('NOBODY IS THERE TO WATCH.'),
-    BLANK,
-    L('YOU ARE HOLDING A LINK.'),
-    ...(lapses ? [L('IT WILL NOT LAST.')] : []),
-    L("DON'T LET THE CHAIN END WITH YOU."),
+    L('phone cameras get covered at the door.'),
+    L('make the memory on the dancefloor.'),
   ];
 }
 
