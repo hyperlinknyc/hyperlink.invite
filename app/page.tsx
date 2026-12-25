@@ -28,6 +28,7 @@ import {
   settleSound,
   soundReady,
   startSound,
+  ticketBuild,
   unlockSound,
   warmTicketSound,
 } from '@/components/soundtrack';
@@ -431,7 +432,13 @@ export default function Home() {
     // The music follows where they are: each card brings in what the steps
     // behind it have earned, a returning guest's included.
     const at = sessionRef.current;
-    if (at) setLayers(at.chainRevealed ? 3 : at.inviteSent ? 2 : 1);
+    if (at) {
+      if (at.chainRevealed) setLayers(3);
+      else {
+        setLayers(at.inviteSent ? 2 : 1);
+        if (at.ticketPaid) ticketBuild();
+      }
+    }
     const me = ++cardSeqRef.current;
     const stale = () => cardSeqRef.current !== me;
     tapAheadRef.current = !!o.tapAhead;
@@ -710,7 +717,9 @@ export default function Home() {
         setLayers(2);
         await check('DRUMS + BASS + SYNTHS', 'SEND SECOND INVITE');
         playAccent('second-send');
-        await check('BOTH INVITES SENT', 'REVEAL CHAIN');
+        await check('BOTH INVITES SENT', 'TEST PAYMENT');
+        ticketBuild();
+        await check('PAYMENT CONFIRMED · RECEIPT', 'REVEAL CHAIN');
         const { chainColor } = await import('@/lib/config');
         const chain = chainColor('BLUE');
         setProgress({ step: 6, total: 6 });
@@ -2424,6 +2433,9 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
+    // The 0:57 vocal build loops under the receipt. The question and drop
+    // wait for the chain reveal. A muted or short pack keeps the card moving.
+    ticketBuild();
     // A tier that comes with an extra invitation: the node minted it as the
     // payment settled, whichever way the news came. Read before the paid
     // card, so the card mentions it only when it is really there (a room

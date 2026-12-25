@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S } from '../components/musicCuts';
+import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S, VOCAL_AT } from '../components/musicCuts';
 
 const bar = 240 / 135;
 const beat = bar / 4;
@@ -9,7 +9,7 @@ const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} 
 
 // Exercise the actual scheduler with an audio clock, without a browser,
 // private assets or a real-time wait. Each case starts a new guest.
-async function guest(mobile = false) {
+async function guest(mobile = false, seconds = 236) {
   const starts: { at: number; offset: number; duration?: number; loopStart?: number; loopEnd?: number }[] = [];
   const requests: string[] = [];
   const stops: number[] = [];
@@ -49,8 +49,8 @@ async function guest(mobile = false) {
     createBufferSource() { return new Node(); }
     decodeAudioData() {
       return Promise.resolve({
-        sampleRate: 1000, length: 236000, numberOfChannels: 1,
-        getChannelData: () => new Float32Array(236000),
+        sampleRate: 1000, length: seconds * 1000, duration: seconds, numberOfChannels: 1,
+        getChannelData: () => new Float32Array(seconds * 1000),
       });
     }
     createBuffer() {
@@ -213,6 +213,70 @@ test('a late full mix uses the stems on the downbeat without waiting', async () 
     near(s.at, clock.currentTime + ms / 1000 - clock.outputLatency);
     near(s.offset, i * part + 1.92 + 16 * bar);
   });
+});
+
+test('after payment the vocal build loops from the appended pack, then the reveal still asks Why', async () => {
+  const { music, starts } = await guest(true);
+  music.setLayers(2);
+  assert.equal(music.ticketBuild(), true);
+  const loop = starts.at(-1)!;
+  near(loop.offset, VOCAL_AT);
+  near(loop.loopStart!, VOCAL_AT);
+  near(loop.loopEnd!, PACK_END);
+  assert.equal(music.ticketBuild(), false);
+  const ms = music.chainSound()!;
+  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.loopStart!, DROP_AT);
+  near(starts.at(-1)!.loopEnd!, END_AT);
+  assert.ok(ms > 0);
+});
+
+test('a short old pack keeps the instrumental bed and still plays the chain reveal', async () => {
+  const { music, starts } = await guest(true, END_AT);
+  music.setLayers(2);
+  const before = starts.length;
+  assert.equal(music.ticketBuild(), false);
+  assert.equal(starts.length, before);
+  const ms = music.chainSound()!;
+  near(starts.at(-1)!.offset, QUESTION_AT);
+  assert.ok(ms > 0);
+});
+
+test('fast reveal after payment stops the vocal loop without skipping Why', async () => {
+  const { music, clock, starts } = await guest(true);
+  music.setLayers(2);
+  music.ticketBuild();
+  clock.currentTime += 0.05;
+  const ms = music.chainSound()!;
+  near(starts.at(-1)!.offset, QUESTION_AT);
+  assert.ok(ms > 0);
+});
+
+test('stems: after payment the full-mix vocal build loops, then the reveal still asks Why', async () => {
+  const { music, starts } = await guest();
+  music.setLayers(2);
+  await music.warmTicketSound();
+  await Promise.resolve();
+  assert.equal(music.ticketBuild(), true);
+  const loop = starts.at(-1)!;
+  near(loop.offset, 0);
+  assert.equal(loop.loopStart, undefined);
+  const ms = music.chainSound()!;
+  near(starts.at(-6)!.offset, 3 * part + 1.92 + 6 * bar);
+  assert.ok(ms > 0);
+});
+
+test('mute and restored payments never start the vocal build or the reveal cue', async () => {
+  for (const muted of [true, false]) {
+    const { music, starts } = await guest(true);
+    music.setLayers(2);
+    if (muted) music.setMuted(true);
+    else music.setLayers(3);
+    const before = starts.length;
+    assert.equal(music.ticketBuild(), false);
+    assert.equal(music.chainSound(), null);
+    assert.equal(starts.length, before);
+  }
 });
 
 test('mute and restored reveals never replay the cue or delay the cards', async () => {

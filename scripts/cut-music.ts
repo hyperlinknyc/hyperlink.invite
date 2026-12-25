@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S, SLAM_S,
+  BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
+  SLAM_S, VOCAL_AT, VOCAL_BAR, VOCAL_S,
 } from '../components/musicCuts';
 
 const dir = process.argv[2];
@@ -25,7 +26,7 @@ if ([drums, bass, synth, voice].some(w => w.length !== drums.length || w.length 
   throw new Error('Stems must be aligned and include the full second drop');
 
 const intro = new Float32Array(samples(bar(4)));
-const pack = new Float32Array(samples(END_AT));
+const pack = new Float32Array(samples(PACK_END));
 // Work in stereo frames. Taper exposed edges, never the downbeat inside
 // the continuous question → answer → drop cut.
 function add(out: Float32Array, at: number, source: Float32Array, from: number,
@@ -62,6 +63,11 @@ add(pack, QUESTION_AT, synth, bar(6), BUILD_S, 0.66, BAR_S / 4);
 add(pack, QUESTION_AT, drums, bar(54), BUILD_S, 0.59);
 for (const stem of [drums, bass, synth, voice])
   add(pack, DROP_AT, stem, bar(56), END_AT - DROP_AT, 0.7, 0.001);
+
+// After the drop edit: the 0:57 vocal build, looping under the receipt.
+// Eight bars from bar 31 never reach the later question or the 1:41 hit.
+for (const stem of [drums, bass, synth, voice])
+  add(pack, VOCAL_AT, stem, bar(VOCAL_BAR), VOCAL_S, 0.7, 0.004, 0.008);
 
 // For a self-contained preview, render into an ignored checkout of the
 // staging index. Neither mode writes to the repository's public directory.
