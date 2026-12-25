@@ -136,11 +136,18 @@ export async function startSound(fromSlam = false) {
   pulse();
 }
 
+/** For tuning by eye on a real phone: ?sync=40 makes every flash 40ms later,
+ *  ?sync=-40 earlier. Comes out once the number is settled. */
+function syncS(): number {
+  const ms = Number(new URLSearchParams(window.location.search).get('sync')) || 0;
+  return Math.max(-300, Math.min(300, ms)) / 1000;
+}
+
 /** Beats since the drop as the guest hears it, or null when nothing is heard.
  *  The loop is a whole number of bars, so it stays true round and round. */
 function beats(): number | null {
   if (!ctx || dropAt === null || muted || ctx.state !== 'running') return null;
-  return (ctx.currentTime - (ctx.outputLatency || 0) - dropAt) / BEAT_S;
+  return (ctx.currentTime - (ctx.outputLatency || 0) - dropAt - syncS()) / BEAT_S;
 }
 
 /** How long until the next beat lands, so a hit can be put on it. */
