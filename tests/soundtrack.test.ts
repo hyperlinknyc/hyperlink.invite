@@ -17,25 +17,33 @@ async function guest(mobile = false, seconds = 236) {
   const fades: { from: number; to: number; start: number; end: number }[] = [];
   let cutAt = -1;
   let receipt: Float32Array;
+  const playing: Node[] = [];
   class Node {
     loopStart?: number;
     loopEnd?: number;
+    outputs: Node[] = [];
+    type = '';
+    frequency = { value: 0 };
+    delayTime = { value: 0 };
     gain = {
       value: 1,
       at: 0,
+      ramps: [] as { value: number; at: number }[],
       cancelScheduledValues() {},
       setValueAtTime(value: number, at: number) {
         this.value = value;
         this.at = at;
       },
       linearRampToValueAtTime(value: number, at: number) {
+        this.ramps.push({ value, at });
         fades.push({ from: this.value, to: value, start: this.at, end: at });
         ramps.push(value);
         this.setValueAtTime(value, at);
       },
     };
-    connect(to: Node) { return to; }
+    connect(to: Node) { this.outputs.push(to); return to; }
     start(at: number, offset: number, duration?: number) {
+      playing.push(this);
       starts.push({ at, offset, duration, loopStart: this.loopStart, loopEnd: this.loopEnd });
     }
     stop(at: number) { stops.push(at); }
@@ -44,9 +52,12 @@ async function guest(mobile = false, seconds = 236) {
     currentTime = 0;
     outputLatency = 0.08;
     state = 'running';
+    delays: Node[] = [];
     resume() { return Promise.resolve(); }
     createAnalyser() { return new Node(); }
     createGain() { return new Node(); }
+    createBiquadFilter() { return new Node(); }
+    createDelay() { const delay = new Node(); this.delays.push(delay); return delay; }
     createBufferSource() { return new Node(); }
     decodeAudioData() {
       return Promise.resolve({
@@ -88,7 +99,7 @@ async function guest(mobile = false, seconds = 236) {
   await music.startSound();
   clock.currentTime = 8;
   music.settleSound();
-  return { music, clock, starts, stops, ramps, fades, requests, cut: () => cutAt, receipt: () => receipt };
+  return { music, clock, starts, stops, ramps, fades, playing, requests, cut: () => cutAt, receipt: () => receipt };
 }
 
 test('intro crossfades once, then unlocks take half, one and two beats without delaying the card', async () => {
@@ -155,6 +166,7 @@ test('chain reveal ducks on the beat, then drums and synth trail under the first
     music.setLayers(2);
     clock.currentTime = 1.92 + (32 + phase) * beat;
     const ms = music.chainSound()!;
+    assert.equal(clock.delays.length, 0);
     const voice = starts[5].at;
     near(voice, 1.92 + (phase > 0.75 ? 34 : 33) * beat);
     near(stops[1], voice + beat / 2);
@@ -252,12 +264,75 @@ test('a short old pack keeps the instrumental bed and still plays the chain reve
   assert.ok(ms > 0);
 });
 
-test('fast reveal after payment stops the vocal loop without skipping Why', async () => {
+test('receipt echo is one filtered repeat, fading under Why without moving the drop', async () => {
+  for (const mobile of [true, false]) {
+    const { music, clock, starts, stops, playing } = await guest(mobile);
+    music.setLayers(2);
+    await music.warmTicketSound();
+    assert.equal(music.ticketBuild(), true);
+    const dry = playing.at(-1)!.outputs[0];
+    const [analyser, high] = dry.outputs;
+    assert.equal(high.type, 'highpass');
+    assert.ok(high.frequency.value >= 500);
+    const [delay] = clock.delays;
+    assert.equal(high.outputs[0], delay);
+    near(delay.delayTime.value, beat / 2);
+    const [wet] = delay.outputs;
+    assert.equal(wet.outputs.length, 1);
+    assert.equal(wet.outputs[0], analyser);
+    assert.equal(wet.gain.value, 0);
+    assert.equal(wet.gain.ramps.length, 0);
+
+    clock.currentTime = 1.92 + 32.5 * beat;
+    const ms = music.chainSound()!;
+    const why = starts[mobile ? 6 : 9];
+    near(why.at, 1.92 + 33 * beat);
+    near(why.offset, mobile ? QUESTION_AT : 3 * part + 1.92 + 6 * bar);
+    near(stops[1], why.at); // dry loop
+    near(stops[3], why.at); // bass
+    near(clock.currentTime + ms / 1000, why.at + 2 * bar + clock.outputLatency);
+    near(music.msToDrop()!, ms);
+    const tail = wet.gain.ramps;
+    assert.deepEqual(tail.map(r => r.value), [0.16, 0.03, 0]);
+    near(tail[0].at, why.at - beat / 8);
+    near(tail[1].at, why.at);
+    near(tail[2].at, why.at + beat / 8);
+    assert.equal(music.chainSound(), null);
+    assert.equal(tail.length, 3);
+  }
+});
+
+test('mute and restoring a ticket leave an active receipt echo silent', async () => {
+  for (const muted of [true, false]) {
+    const { music, clock } = await guest(true);
+    music.ticketBuild();
+    clock.currentTime += 2;
+    if (muted) music.setMuted(true);
+    else music.setLayers(3);
+    assert.equal(music.chainSound(), null);
+    assert.equal(clock.delays[0].outputs[0].gain.ramps.length, 0);
+  }
+});
+
+test('unavailable delay leaves the dry loop and on-beat reveal intact', async () => {
+  const { music, clock, starts } = await guest(true);
+  clock.createDelay = () => { throw new Error('no delay'); };
+  assert.equal(music.ticketBuild(), true);
+  clock.currentTime = 1.92 + 32.98 * beat;
+  const ms = music.chainSound()!;
+  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.at, 1.92 + 34 * beat);
+  near(ms / 1000, starts.at(-1)!.at + 2 * bar + clock.outputLatency - clock.currentTime);
+});
+
+test('fast reveal before the loop starts skips the echo but not Why', async () => {
   const { music, clock, starts } = await guest(true);
   music.setLayers(2);
   music.ticketBuild();
   clock.currentTime += 0.05;
+  assert.ok(clock.currentTime < starts.at(-1)!.at);
   const ms = music.chainSound()!;
+  assert.equal(clock.delays[0].outputs[0].gain.ramps.length, 0);
   near(starts.at(-1)!.offset, QUESTION_AT);
   assert.ok(ms > 0);
 });

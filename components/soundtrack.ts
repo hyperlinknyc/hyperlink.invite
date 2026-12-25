@@ -73,7 +73,7 @@ let sources: AudioBufferSourceNode[] = [];
 let bedStarts = 0;
 let accent: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
 let opener: AudioBufferSourceNode | null = null;
-let vocal: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+let vocal: { source: AudioBufferSourceNode; gain: GainNode; at: number; echo?: AudioParam } | null = null;
 let vocalClip: AudioBuffer | null = null;
 let warmingVocal: Promise<boolean> | null = null;
 /** The film is over: from here only what has been earned plays. */
@@ -405,10 +405,36 @@ function hasVocalBuild(b: AudioBuffer) {
   return packSeconds(b) >= PACK_END - 0.05;
 }
 
-function endVocal(now: number, end: number) {
+/** Prime a single half-beat repeat while the receipt plays. Take it after
+ *  the fade and filter out the mixed-in kick and bass. No feedback path. */
+function receiptEcho(c: AudioContext, gain: GainNode) {
+  try {
+    const high = c.createBiquadFilter();
+    high.type = 'highpass';
+    high.frequency.value = 650;
+    const delay = c.createDelay();
+    delay.delayTime.value = BEAT_S / 2;
+    const wet = c.createGain();
+    wet.gain.value = 0;
+    gain.connect(high).connect(delay).connect(wet).connect(analyser!);
+    return wet.gain;
+  } catch {
+    // An unavailable effect must not silence the dry loop or the reveal.
+    return undefined;
+  }
+}
+
+function endVocal(now: number, end: number, reveal = false) {
   if (!vocal) return;
   hold(vocal.gain.gain, now);
   vocal.gain.gain.linearRampToValueAtTime(0, end);
+  if (reveal && vocal.echo && now > vocal.at) {
+    // Peak before “Why”, then leave just 56 ms of quiet tail under it.
+    vocal.echo.setValueAtTime(0, Math.max(now, end - BEAT_S / 2));
+    vocal.echo.linearRampToValueAtTime(0.16, end - BEAT_S / 8);
+    vocal.echo.linearRampToValueAtTime(0.03, end);
+    vocal.echo.linearRampToValueAtTime(0, end + BEAT_S / 8);
+  }
   try { vocal.source.stop(end); } catch { /* already stopped */ }
   vocal = null;
 }
@@ -445,7 +471,7 @@ export function ticketBuild() {
       const level = hold(g, now);
       g.linearRampToValueAtTime(level * (i === 0 ? 0.2 : 0.08), at + BEAT_S);
     });
-    vocal = { source: src, gain };
+    vocal = { source: src, gain, at, echo: receiptEcho(c, gain) };
     src.onended = () => { if (vocal?.source === src) vocal = null; };
     return true;
   } catch {
@@ -498,7 +524,7 @@ export function chainSound(): number | null {
       // beat to soften, even when the reveal lands right before a kick.
       const grid = dropAt ?? now;
       const at = grid + Math.ceil((now + BEAT_S / 4 - grid) / BEAT_S) * BEAT_S;
-      endVocal(now, at);
+      endVocal(now, at, true);
       if (PACK) playTicketEdit(c, stems, at);
       else scheduleTicket(c, stems, at);
       dropAt = at + BUILD_S;
