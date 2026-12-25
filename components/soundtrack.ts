@@ -1,13 +1,15 @@
 'use client';
 
 import {
-  BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S, SLAM_S,
+  BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
+  HOOK_S, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
 } from './musicCuts';
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
 // first tap (phones play nothing without one). The track starts with the
 // opening film, its drop lands as the mark slams shut, and guests unlock
-// the layers as they go. A new payment gets its own cut before the loop.
+// the layers as they go. After payment a vocal leads into a hook under the
+// receipt; the chain's colour reveal gets the question and the 1:41 drop.
 // The chain's analyzer reads it (see chainWave.ts).
 
 /** The track is not committed (this repository is public): its address comes
@@ -71,6 +73,9 @@ let sources: AudioBufferSourceNode[] = [];
 let bedStarts = 0;
 let accent: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
 let opener: AudioBufferSourceNode | null = null;
+let vocal: { source: AudioBufferSourceNode; gain: GainNode; at: number; echo?: AudioParam } | null = null;
+let vocalClip: AudioBuffer | null = null;
+let warmingVocal: Promise<boolean> | null = null;
 /** The film is over: from here only what has been earned plays. */
 let settled = false;
 /** The sound began with the film, so the film keeps to it. */
@@ -111,24 +116,53 @@ async function decode(c: BaseAudioContext) {
   if (!b || !PACK) return b;
   // MP3 pre-echo can put a small click back at the start even when the
   // original cut starts on zero. Taper the actual decoded loop edges.
-  const width = Math.round(b.sampleRate * 0.002);
+  const loop = receiptLoop(b);
+  const edges = new Set([0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT]);
+  if (loop) edges.add(loop.start).add(loop.end);
   for (let ch = 0; ch < b.numberOfChannels; ch++) {
     const pcm = b.getChannelData(ch);
-    for (const seconds of [0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT]) {
-      const edge = Math.round(seconds * b.sampleRate);
-      for (let i = Math.max(0, edge - width); i < Math.min(pcm.length, edge + width); i++)
-        pcm[i] *= Math.abs(i - edge) / width;
-    }
+    for (const seconds of edges) taperEdge(pcm, b.sampleRate, seconds);
   }
   return b;
 }
 
-/** After acceptance, off the opening's critical path. Keep just four bars
+function taperEdge(pcm: Float32Array, rate: number, seconds: number) {
+  const width = Math.round(rate * 0.002);
+  const edge = Math.round(seconds * rate);
+  for (let i = Math.max(0, edge - width); i < Math.min(pcm.length, edge + width); i++)
+    pcm[i] *= Math.abs(i - edge) / width;
+}
+
+/** After acceptance, keep the receipt loop and four bars of the drop
  *  from the long mix. Neither checkout nor the ticket waits for a download. */
 export function warmTicketSound() {
-  if (PACK) return true; // the edit already includes the drop
+  if (PACK) return true; // the edit already includes the drop and vocal build
   if (!STEMS || !FULL || !ctx) return false;
   const c = ctx;
+  warmingVocal ??= fetch(FULL)
+    .then(async (r) => {
+      if (!r.ok) return false;
+      const full = await c.decodeAudioData(await r.arrayBuffer());
+      const rate = full.sampleRate;
+      const cut = c.createBuffer(full.numberOfChannels, Math.round(VOCAL_S * rate), rate);
+      for (const { bar, at: from, end: to } of VOCAL_CUTS) {
+        const start = Math.round((SLAM_S + bar * BAR_S) * rate);
+        // Round absolute positions so the splice cannot shift the loop end.
+        const at = Math.round(from * rate);
+        const end = Math.round(to * rate);
+        if (full.length < start + end - at) return false;
+        for (let ch = 0; ch < full.numberOfChannels; ch++) {
+          const pcm = cut.getChannelData(ch);
+          pcm.set(full.getChannelData(ch).subarray(start, start + end - at), at);
+          for (let j = 0; j < rate * 0.004; j++) pcm[at + j] *= j / (rate * 0.004);
+          for (let j = 0; j < rate * 0.008; j++) pcm[end - 1 - j] *= j / (rate * 0.008);
+        }
+      }
+      for (let ch = 0; ch < cut.numberOfChannels; ch++) taperEdge(cut.getChannelData(ch), rate, SALE_LEAD_S);
+      vocalClip = cut;
+      return true;
+    })
+    .catch(() => false);
   return (warmingDrop ??= fetch(FULL)
     .then(async (r) => {
       if (!r.ok) return false;
@@ -239,28 +273,12 @@ export async function startSound(fromSlam = false) {
   // skips what has already gone by, so the music stays on the film.
   const now = c.currentTime;
   const zero = slam - SLAM_S;
-  if (STEMS && !PACK) leadIn(c, b, slam);
-  const start = STEMS ? Math.max(now, slam) : Math.max(now, zero);
+  const start = Math.max(now, zero);
   play(c, b, start, start - zero);
   dropAt = slam;
   onTime = now - zero < 0.1;
   if (settled) mix(BAR_S);
   pulse();
-}
-
-/** Replace the opening dialogue with a rising instrumental pickup. The
- *  original drop still hits the film at 1.92s, even with no intro clip. */
-function leadIn(c: AudioContext, b: AudioBuffer, slam: number) {
-  const now = c.currentTime;
-  if (now >= slam) return;
-  const src = c.createBufferSource();
-  src.buffer = b;
-  const level = c.createGain();
-  level.gain.setValueAtTime(0, now);
-  level.gain.linearRampToValueAtTime(0.65, slam - Math.min(0.03, (slam - now) / 2));
-  level.gain.linearRampToValueAtTime(0, slam);
-  src.connect(level).connect(analyser!);
-  src.start(now, SLAM_S + 2 * BAR_S - (slam - now), slam - now);
 }
 
 /** The clip now, with the film, and the stems in its place once they land. */
@@ -276,11 +294,7 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   src.loopEnd = SLAM_S + CLIP_BARS * BAR_S;
   const level = c.createGain();
   src.connect(level).connect(analyser!);
-  if (PACK) src.start(Math.max(now, zero), Math.max(0, now - zero));
-  else {
-    leadIn(c, b, slam);
-    src.start(Math.max(now, slam), SLAM_S + Math.max(0, now - slam));
-  }
+  src.start(Math.max(now, zero), Math.max(0, now - zero));
   dropAt = slam;
   onTime = now - zero < 0.1;
   pulse();
@@ -385,7 +399,91 @@ export function setLayers(n: number) {
   layers = n;
   // A quick bass lift, a longer synth swell, then a two-beat crossfade
   // for the full mix on return or closing. Card navigation never waits.
+  if (n === 3) endVocal(ctx?.currentTime ?? 0, (ctx?.currentTime ?? 0) + 2 * BEAT_S);
   if (settled) mix(n === 1 ? BEAT_S / 2 : n === 2 ? BEAT_S : 2 * BEAT_S);
+}
+
+function receiptLoop(b: AudioBuffer) {
+  const duration = b.duration || b.length / b.sampleRate;
+  if (!PACK) return { start: SALE_LEAD_S, end: duration };
+  // Allow decoder padding, but never read past the actual buffer. Only
+  // the old eight-bar layout can loop straight from the receipt offset.
+  const oldEnd = VOCAL_AT + HOOK_S;
+  if (Math.abs(duration - oldEnd) <= 0.05)
+    return { start: VOCAL_AT, end: Math.min(duration, oldEnd) };
+  if (duration < PACK_END - 0.05) return null;
+  return { start: VOCAL_AT + SALE_LEAD_S, end: Math.min(duration, PACK_END) };
+}
+
+/** Prime a single half-beat repeat while the receipt plays. Take it after
+ *  the fade and filter out the mixed-in kick and bass. No feedback path. */
+function receiptEcho(c: AudioContext, gain: GainNode) {
+  try {
+    const high = c.createBiquadFilter();
+    high.type = 'highpass';
+    high.frequency.value = 650;
+    const delay = c.createDelay();
+    delay.delayTime.value = BEAT_S / 2;
+    const wet = c.createGain();
+    wet.gain.value = 0;
+    gain.connect(high).connect(delay).connect(wet).connect(analyser!);
+    return wet.gain;
+  } catch {
+    // An unavailable effect must not silence the dry loop or the reveal.
+    return undefined;
+  }
+}
+
+function endVocal(now: number, end: number, reveal = false) {
+  if (!vocal) return;
+  hold(vocal.gain.gain, now);
+  vocal.gain.gain.linearRampToValueAtTime(0, end);
+  if (reveal && vocal.echo && now > vocal.at) {
+    // Peak before “Why”, then leave just 56 ms of quiet tail under it.
+    vocal.echo.setValueAtTime(0, Math.max(now, end - BEAT_S / 2));
+    vocal.echo.linearRampToValueAtTime(0.16, end - BEAT_S / 8);
+    vocal.echo.linearRampToValueAtTime(0.03, end);
+    vocal.echo.linearRampToValueAtTime(0, end + BEAT_S / 8);
+  }
+  try { vocal.source.stop(end); } catch { /* already stopped */ }
+  vocal = null;
+}
+
+/** Start before loopStart so the sale vocal plays once, then only
+ *  “melatonin” repeats. Older short packs keep the instrumental layers. */
+export function ticketBuild() {
+  const c = ctx;
+  const pack = sources[0]?.buffer;
+  if (vocal || layers >= 3 || !c || !pack || !analyser || muted || document.hidden || c.state !== 'running')
+    return false;
+  const clip = PACK ? pack : vocalClip;
+  if (!clip) return false;
+  const loop = receiptLoop(clip);
+  if (!loop) return false;
+  try {
+    const now = c.currentTime;
+    const at = nextHalfBeat(c);
+    const src = c.createBufferSource();
+    const gain = c.createGain();
+    src.connect(gain).connect(analyser);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(1, at + BEAT_S);
+    src.buffer = clip;
+    src.loop = true;
+    src.loopStart = loop.start;
+    src.loopEnd = loop.end;
+    src.start(at, PACK ? VOCAL_AT : 0);
+    parts.forEach((part, i) => {
+      const g = part.gain;
+      const level = hold(g, now);
+      g.linearRampToValueAtTime(level * (i === 0 ? 0.2 : 0.08), at + BEAT_S);
+    });
+    vocal = { source: src, gain, at, echo: receiptEcho(c, gain) };
+    src.onended = () => { if (vocal?.source === src) vocal = null; };
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Only live confirmations get a fill; restoring a session just sets layers. */
@@ -420,9 +518,9 @@ function endAccent(now: number, end: number) {
   accent = null;
 }
 
-/** A new payment, never a restored session. Return the time to the drop as
- *  heard at the speaker, or null to keep the ordinary, immediate card flow. */
-export function ticketSound(): number | null {
+/** The chain's colour reveal, never a restored session. Return the time to
+ *  the drop as heard at the speaker, or null to keep the ordinary reveal. */
+export function chainSound(): number | null {
   const c = ctx;
   const stems = sources[0]?.buffer;
   if (layers >= 3) return null;
@@ -430,20 +528,26 @@ export function ticketSound(): number | null {
     try {
       const now = c.currentTime;
       // Start pulling the mix back immediately. Give it at least a quarter
-      // beat to soften, even when payment lands right before a kick.
+      // beat to soften, even when the reveal lands right before a kick.
       const grid = dropAt ?? now;
       const at = grid + Math.ceil((now + BEAT_S / 4 - grid) / BEAT_S) * BEAT_S;
+      endVocal(now, at, true);
       if (PACK) playTicketEdit(c, stems, at);
       else scheduleTicket(c, stems, at);
       dropAt = at + BUILD_S;
       return (dropAt - c.currentTime + (c.outputLatency || 0)) * 1000;
     } catch {
-      // The browser may interrupt audio during checkout. Keep the receipt
-      // and ticket available even if it won't start another source.
+      // Keep the colour reveal available even if another source won't start.
     }
   }
   setLayers(3);
   return null;
+}
+
+/** Milliseconds until the scheduled reveal drop, as heard at the speaker. */
+export function msToDrop(): number | null {
+  if (!ctx || dropAt === null || ctx.state !== 'running') return null;
+  return (dropAt - ctx.currentTime + (ctx.outputLatency || 0)) * 1000;
 }
 
 /** No fetch or seek between the question and the drop. Only the sixteen
@@ -465,6 +569,7 @@ function playTicketEdit(c: AudioContext, pack: AudioBuffer, at: number) {
  *  across the first words. Only fade what's already audible. */
 function finishBed(now: number, voiceAt: number) {
   parts.forEach((part, i) => {
+    if (!sources[i]) return;
     const g = part.gain;
     const level = hold(g, now);
     const underVoice = i === 0 ? 0.15 : i === 2 ? 0.55 : 0;
@@ -472,7 +577,7 @@ function finishBed(now: number, voiceAt: number) {
     const end = voiceAt + tailBeats * BEAT_S;
     g.linearRampToValueAtTime(level * underVoice, voiceAt);
     if (tailBeats) g.linearRampToValueAtTime(0, end);
-    sources[i].stop(end);
+    try { sources[i].stop(end); } catch { /* already stopped */ }
   });
   layers = 3;
 }
