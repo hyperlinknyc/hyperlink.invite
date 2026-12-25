@@ -705,10 +705,9 @@ export function pitchLines(
   lapses?: boolean
 ): Line[] {
   return [
-    // A break under the heading; otherwise kept tight, the card being long
-    // for a phone.
-    L('WHY YOU GOT THIS:'),
-    BLANK,
+    // Two breaks fewer than the copy was drafted with: the card has 12 rows
+    // on a phone.
+    L('WHY YOU GOT THIS:', 'pitch-head'),
     L(`${sender ? sender.toUpperCase().slice(0, 20) : 'SOMEONE'} PICKED YOU.`),
     // A free night has no tickets to speak of, public or not.
     ...(s.tickets ? [L('THERE ARE NO PUBLIC TICKETS.')] : []),
@@ -719,6 +718,7 @@ export function pitchLines(
     // one, which is also on screen before the tap.
     L('PHONE CAMERAS ARE SEALED.'),
     L('NOBODY IS THERE TO WATCH.'),
+    BLANK,
     L('YOU ARE HOLDING A LINK.'),
     ...(lapses ? [L('IT WILL NOT LAST.')] : []),
     L("DON'T LET THE CHAIN END WITH YOU."),

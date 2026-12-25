@@ -2717,3 +2717,9 @@ a.ticket-btn:active {
   opacity: var(--beat, 0);
   pointer-events: none;
 }
+
+/* The pitch card's heading, set apart without a line of its own: the card has
+   no row to spare on a phone. */
+.line.pitch-head {
+  font-weight: 800;
+}
