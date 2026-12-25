@@ -21,6 +21,7 @@ import { acceptSlam } from '@/components/slam';
 import {
   chainSound,
   hasTicketDrop,
+  leaveTicket,
   msToBeat,
   playAccent,
   preloadSound,
@@ -436,7 +437,8 @@ export default function Home() {
       if (at.chainRevealed) setLayers(3);
       else {
         setLayers(at.inviteSent ? 2 : 1);
-        if (at.ticketPaid) ticketBuild();
+        if (at.ticketPaid && ticketsOn() && cfgNow().ticketMode !== 'link' && !addressAfterPayRef.current)
+          ticketBuild('receipt');
       }
     }
     const me = ++cardSeqRef.current;
@@ -707,8 +709,8 @@ export default function Home() {
 
       if (soundcheck) {
         void warmTicketSound();
-        const check = (text: string, label: string) =>
-          showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label, instant: true });
+        const check = (text: string, label: string, onShown?: () => void) =>
+          showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label, instant: true, onShown });
         await check('DRUMS', 'ACCEPT');
         setLayers(1);
         await check('DRUMS + BASS', 'CONFIRM NAME');
@@ -717,9 +719,10 @@ export default function Home() {
         setLayers(2);
         await check('DRUMS + BASS + SYNTHS', 'SEND SECOND INVITE');
         playAccent('second-send');
-        await check('BOTH INVITES SENT', 'TEST PAYMENT');
-        ticketBuild();
-        await check('PAYMENT CONFIRMED · RECEIPT', 'REVEAL CHAIN');
+        await check('BOTH INVITES SENT', 'OPEN CHECKOUT');
+        await check('PAY SCREEN · VOCAL LOOP', 'SIMULATE PAYMENT', () => ticketBuild('checkout'));
+        ticketBuild('receipt');
+        await check('PAYMENT CONFIRMED · MELATONIN', 'REVEAL CHAIN');
         const { chainColor } = await import('@/lib/config');
         const chain = chainColor('BLUE');
         setProgress({ step: 6, total: 6 });
@@ -1072,7 +1075,7 @@ export default function Home() {
       setDemoWorld(!!res.demo);
       addressAfterPayRef.current = true;
       warmDesk();
-      await showCard(unpaidTicketLines(cfgNow()));
+      if (!(await showCard(unpaidTicketLines(cfgNow())))) return;
       setPhase('ticket');
       return;
     }
@@ -2403,7 +2406,7 @@ export default function Home() {
       // The desk's request and Stripe's script start now, while this card
       // types; the form itself still mounts only once the card is up.
       warmDesk();
-      await showCard([...lead, ...ticketLines(cfgNow())]);
+      if (!(await showCard([...lead, ...ticketLines(cfgNow())]))) return true;
       // After the card is up, not before: the form lives inside the card, and
       // mounting it on the card that is leaving would start it twice.
       setPhase('ticket');
@@ -2433,9 +2436,9 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
-    // The sale vocal leads into a “melatonin” loop. The question and drop
-    // wait for the chain reveal. A muted or short pack keeps the card moving.
-    ticketBuild();
+    // Switch on confirmation, before any receipt lookups. The question
+    // and drop still wait for the chain reveal.
+    ticketBuild('receipt');
     // A tier that comes with an extra invitation: the node minted it as the
     // payment settled, whichever way the news came. Read before the paid
     // card, so the card mentions it only when it is really there (a room
@@ -2461,6 +2464,7 @@ export default function Home() {
       return;
     }
     if (addressAfterPayRef.current) {
+      leaveTicket('receipt');
       const res = await api('/api/code', { code: codeRef.current, last4: last4Ref.current });
       if (res?.result === 'yours') {
         await showAddress(res.address ?? { state: 'sealed' }, codeRef.current);
@@ -2746,6 +2750,15 @@ export default function Home() {
     }
   }, [phase]);
 
+  // Use the form's actual mount for both initial and returning checkouts.
+  // Neither warming the desk nor a failed attempt changes the music.
+  const checkoutOpen = phase === 'ticket' && cfgNow().ticketMode !== 'link';
+  useEffect(() => {
+    if (!checkoutOpen || paidRef.current) return;
+    ticketBuild('checkout');
+    return () => leaveTicket('checkout');
+  }, [checkoutOpen]);
+
   // The visual viewport shrinks when a phone keyboard is open.
   useEffect(() => {
     const vv = window.visualViewport;
@@ -2964,7 +2977,7 @@ export default function Home() {
           BELOW and then rendered nothing at all. Mounting it on the looser
           test means the worst case is a form that says why it cannot open,
           which is a thing a guest can act on. */}
-      {phase === 'ticket' && cfgNow().ticketMode !== 'link' ? (
+      {checkoutOpen ? (
         <div style={{ margin: '4px 0 28px' }}>
           <TicketForm
             code={codeRef.current}

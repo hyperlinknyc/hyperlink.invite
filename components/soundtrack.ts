@@ -8,8 +8,8 @@ import {
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
 // first tap (phones play nothing without one). The track starts with the
 // opening film, its drop lands as the mark slams shut, and guests unlock
-// the layers as they go. After payment a vocal leads into a hook under the
-// receipt; the chain's colour reveal gets the question and the 1:41 drop.
+// the layers as they go. Checkout loops the verse; a confirmed sale loops
+// the hook. The chain's colour reveal gets the question and the 1:41 drop.
 // The chain's analyzer reads it (see chainWave.ts).
 
 /** The track is not committed (this repository is public): its address comes
@@ -73,7 +73,10 @@ let sources: AudioBufferSourceNode[] = [];
 let bedStarts = 0;
 let accent: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
 let opener: AudioBufferSourceNode | null = null;
-let vocal: { source: AudioBufferSourceNode; gain: GainNode; at: number; echo?: AudioParam } | null = null;
+type TicketStage = 'checkout' | 'receipt';
+// The screen may change while the edit downloads or the phone is muted.
+let ticketStage: TicketStage | null = null;
+let vocal: { stage: TicketStage; source: AudioBufferSourceNode; gain: GainNode; at: number; echo?: AudioParam } | null = null;
 let vocalClip: AudioBuffer | null = null;
 let warmingVocal: Promise<boolean> | null = null;
 /** The film is over: from here only what has been earned plays. */
@@ -160,6 +163,7 @@ export function warmTicketSound() {
       }
       for (let ch = 0; ch < cut.numberOfChannels; ch++) taperEdge(cut.getChannelData(ch), rate, SALE_LEAD_S);
       vocalClip = cut;
+      syncTicketSound();
       return true;
     })
     .catch(() => false);
@@ -182,7 +186,8 @@ export function warmTicketSound() {
 export const hasTicketDrop = () => !!PACK || !!dropClip;
 
 const resume = () => {
-  if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
+  if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().then(syncTicketSound).catch(() => {});
+  else syncTicketSound();
 };
 
 /** Back on the page: start the sound again and bring it up. */
@@ -278,6 +283,7 @@ export async function startSound(fromSlam = false) {
   dropAt = slam;
   onTime = now - zero < 0.1;
   if (settled) mix(BAR_S);
+  syncTicketSound();
   pulse();
 }
 
@@ -318,6 +324,7 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   level.gain.linearRampToValueAtTime(0, at + BEAT_S);
   src.stop(at + BEAT_S);
   if (settled) mix(BAR_S, at);
+  syncTicketSound();
 }
 
 /** Every part, together, from `offset` seconds in. */
@@ -399,7 +406,10 @@ export function setLayers(n: number) {
   layers = n;
   // A quick bass lift, a longer synth swell, then a two-beat crossfade
   // for the full mix on return or closing. Card navigation never waits.
-  if (n === 3) endVocal(ctx?.currentTime ?? 0, (ctx?.currentTime ?? 0) + 2 * BEAT_S);
+  if (n === 3) {
+    ticketStage = null;
+    endVocal(ctx?.currentTime ?? 0, (ctx?.currentTime ?? 0) + 2 * BEAT_S);
+  }
   if (settled) mix(n === 1 ? BEAT_S / 2 : n === 2 ? BEAT_S : 2 * BEAT_S);
 }
 
@@ -436,9 +446,16 @@ function receiptEcho(c: AudioContext, gain: GainNode) {
 
 function endVocal(now: number, end: number, reveal = false) {
   if (!vocal) return;
+  // Payment or reveal may beat the scheduled first note. Cancel that
+  // source instead of fading in a fragment of the previous screen.
+  if (now <= vocal.at) {
+    try { vocal.source.stop(now); } catch { /* already stopped */ }
+    vocal = null;
+    return;
+  }
   hold(vocal.gain.gain, now);
   vocal.gain.gain.linearRampToValueAtTime(0, end);
-  if (reveal && vocal.echo && now > vocal.at) {
+  if (reveal && vocal.echo) {
     // Peak before “Why”, then leave just 56 ms of quiet tail under it.
     vocal.echo.setValueAtTime(0, Math.max(now, end - BEAT_S / 2));
     vocal.echo.linearRampToValueAtTime(0.16, end - BEAT_S / 8);
@@ -449,36 +466,72 @@ function endVocal(now: number, end: number, reveal = false) {
   vocal = null;
 }
 
-/** Start before loopStart so the sale vocal plays once, then only
- *  “melatonin” repeats. Older short packs keep the instrumental layers. */
-export function ticketBuild() {
+/** Only a screen transition can request vocals. Warming the desk cannot
+ *  advance checkout, and a late mount cannot undo a confirmed sale. */
+export function ticketBuild(stage: TicketStage) {
+  if (layers >= 3 || (stage === 'checkout' && ticketStage === 'receipt')) return false;
+  ticketStage = stage;
+  const started = syncTicketSound();
+  // If confirmation arrived while muted or suspended, never wake back
+  // into an unpaid verse. The current stage will retry on resume.
+  if (vocal && vocal.stage !== stage) releaseTicketSound();
+  return started;
+}
+
+/** A form leaving without a sale, or a receipt that leads to the address
+ *  instead of a chain reveal. Ignore the old form's cleanup after payment. */
+export function leaveTicket(stage: TicketStage) {
+  if (ticketStage !== stage) return;
+  ticketStage = null;
+  releaseTicketSound();
+}
+
+function releaseTicketSound() {
+  if (!ctx || !vocal) return;
+  endVocal(ctx.currentTime, ctx.currentTime + FADE_OUT_S);
+  mix(BEAT_S);
+}
+
+function syncTicketSound() {
+  const stage = ticketStage;
+  if (!stage || vocal?.stage === stage || layers >= 3) return false;
   const c = ctx;
   const pack = sources[0]?.buffer;
-  if (vocal || layers >= 3 || !c || !pack || !analyser || muted || document.hidden || c.state !== 'running')
+  if (!c || !pack || !analyser || muted || document.hidden || c.state !== 'running')
     return false;
   const clip = PACK ? pack : vocalClip;
   if (!clip) return false;
-  const loop = receiptLoop(clip);
-  if (!loop) return false;
+  const hook = receiptLoop(clip);
+  if (!hook) return false;
+  const start = stage === 'receipt' ? hook.start : PACK ? VOCAL_AT : 0;
+  const end = stage === 'receipt' ? hook.end : hook.start;
+  if (end <= start) return false; // Older eight-bar packs have no checkout verse.
   try {
     const now = c.currentTime;
-    const at = nextHalfBeat(c);
+    const grid = dropAt ?? now;
+    const at = grid + Math.ceil((now + 0.012 - grid) / BEAT_S) * BEAT_S;
     const src = c.createBufferSource();
     const gain = c.createGain();
     src.connect(gain).connect(analyser);
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(1, at + BEAT_S);
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(1, at + (vocal ? BEAT_S / 8 : BEAT_S / 2));
     src.buffer = clip;
     src.loop = true;
-    src.loopStart = loop.start;
-    src.loopEnd = loop.end;
-    src.start(at, PACK ? VOCAL_AT : 0);
-    parts.forEach((part, i) => {
-      const g = part.gain;
-      const level = hold(g, now);
-      g.linearRampToValueAtTime(level * (i === 0 ? 0.2 : 0.08), at + BEAT_S);
-    });
-    vocal = { source: src, gain, at, echo: receiptEcho(c, gain) };
+    src.loopStart = start;
+    src.loopEnd = end;
+    src.start(at, start);
+    if (vocal) {
+      // Fade the verse out at the hook's downbeat. The bed is already ducked.
+      endVocal(now, at);
+    } else {
+      endAccent(now, at);
+      parts.forEach((part, i) => {
+        const g = part.gain;
+        hold(g, now);
+        g.linearRampToValueAtTime(levelFor(i) * (i === 0 ? 0.2 : 0.08), at + BEAT_S / 2);
+      });
+    }
+    vocal = { stage, source: src, gain, at, echo: stage === 'receipt' ? receiptEcho(c, gain) : undefined };
     src.onended = () => { if (vocal?.source === src) vocal = null; };
     return true;
   } catch {
@@ -524,6 +577,7 @@ export function chainSound(): number | null {
   const c = ctx;
   const stems = sources[0]?.buffer;
   if (layers >= 3) return null;
+  ticketStage = null;
   if (c && stems && analyser && !muted && !document.hidden && c.state === 'running') {
     try {
       const now = c.currentTime;

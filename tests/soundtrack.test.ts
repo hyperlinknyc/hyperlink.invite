@@ -20,6 +20,7 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236) {
   const playing: Node[] = [];
   class Node {
     loop = false;
+    onended?: () => void;
     loopStart?: number;
     loopEnd?: number;
     outputs: Node[] = [];
@@ -236,25 +237,40 @@ test('a late full mix uses the stems on the downbeat without waiting', async () 
   });
 });
 
-test('one half-beat start plays the sale vocal once, then loops only melatonin until a late reveal', async () => {
+test('checkout loops only the verse through retries; payment changes to the hook until reveal', async () => {
   const { music, clock, starts, stops, playing } = await guest(true);
   music.setLayers(2);
   clock.currentTime = 1.92 + 32.1 * beat;
-  assert.equal(music.ticketBuild(), true);
-  const loop = starts.at(-1)!;
-  near(loop.at, 1.92 + 32.5 * beat);
+  assert.equal(music.ticketBuild('checkout'), true);
+  const verse = starts.at(-1)!;
+  near(verse.at, 1.92 + 33 * beat);
   assert.equal(playing.at(-1)!.loop, true);
-  near(loop.offset, VOCAL_AT);
-  near(loop.loopStart! - loop.offset, 9 * bar);
+  near(verse.offset, VOCAL_AT);
+  near(verse.loopStart!, verse.offset);
+  near(verse.loopEnd!, VOCAL_AT + 9 * bar);
+  clock.currentTime = verse.at + 37 * bar + beat / 2;
+  assert.equal(music.ticketBuild('checkout'), false);
+  assert.equal(starts.length, 6);
+  assert.equal(clock.delays.length, 0);
+  assert.equal(music.ticketBuild('receipt'), true);
+  const loop = starts.at(-1)!;
+  near(loop.at, clock.currentTime + beat / 2);
+  near(stops[1], loop.at);
+  near(loop.offset, verse.loopEnd!);
+  near(loop.loopStart!, loop.offset);
   near(loop.loopEnd!, PACK_END);
   near(loop.loopEnd! - loop.loopStart!, 8 * bar);
-  clock.currentTime = loop.at + 26 * bar;
-  assert.equal(music.ticketBuild(), false);
-  assert.equal(starts.length, 6);
+  // Late form cleanup and the old source's ended event can't kill the receipt.
+  music.leaveTicket('checkout');
+  playing[5].onended?.();
+  clock.currentTime = loop.at + 26 * bar + beat / 2;
+  assert.equal(music.ticketBuild('checkout'), false);
+  assert.equal(music.ticketBuild('receipt'), false);
+  assert.equal(starts.length, 7);
   const ms = music.chainSound()!;
   near(starts.at(-1)!.at, clock.currentTime + beat / 2);
-  near(stops[1], starts.at(-1)!.at);
-  near(stops[3], starts.at(-1)!.at);
+  near(stops[2], starts.at(-1)!.at);
+  near(stops[4], starts.at(-1)!.at);
   near(clock.delays[0].outputs[0].gain.ramps[1].at, starts.at(-1)!.at);
   near(starts.at(-1)!.offset, QUESTION_AT);
   near(starts.at(-1)!.loopStart!, DROP_AT);
@@ -262,11 +278,96 @@ test('one half-beat start plays the sale vocal once, then loops only melatonin u
   near(ms / 1000, beat / 2 + 2 * bar + clock.outputLatency);
 });
 
+test('instant settlement cancels the scheduled checkout before its first note', async () => {
+  const { music, clock, starts, stops } = await guest(true);
+  music.ticketBuild('checkout');
+  const verse = starts.at(-1)!;
+  clock.currentTime += 0.02;
+  assert.equal(music.ticketBuild('receipt'), true);
+  assert.ok(stops[1] < verse.at);
+  near(starts.at(-1)!.at, verse.at);
+  near(starts.at(-1)!.offset, verse.loopEnd!);
+  assert.equal(music.ticketBuild('receipt'), false);
+  assert.ok(music.chainSound()! > 0);
+  assert.ok(stops[2] < verse.at);
+  near(starts.at(-1)!.offset, QUESTION_AT);
+});
+
+test('a fast checkout takes over from the invite accent; a muted reveal retires the receipt', async () => {
+  const { music, clock, starts, stops } = await guest(true);
+  music.setLayers(2);
+  music.playAccent('second-send');
+  music.ticketBuild('checkout');
+  near(stops[1], starts.at(-1)!.at);
+  clock.currentTime += 1;
+  music.ticketBuild('receipt');
+  clock.currentTime += 1;
+  music.setMuted(true);
+  const before = starts.length;
+  assert.equal(music.chainSound(), null);
+  music.setMuted(false);
+  assert.equal(starts.length, before);
+  assert.equal(clock.delays[0].outputs[0].gain.ramps.length, 0);
+});
+
+test('a return to checkout can restart the verse; payment during mute resumes only the hook', async () => {
+  const { music, clock, starts, stops } = await guest(true);
+  music.setMuted(true);
+  assert.equal(music.ticketBuild('checkout'), false);
+  music.setMuted(false);
+  near(starts.at(-1)!.offset, VOCAL_AT);
+  clock.currentTime += 2;
+  music.leaveTicket('checkout');
+  assert.ok(stops[1] < clock.currentTime + beat);
+  clock.currentTime += 2;
+  assert.equal(music.ticketBuild('checkout'), true);
+  clock.currentTime += 2;
+  music.setMuted(true);
+  assert.equal(music.ticketBuild('receipt'), false);
+  assert.ok(stops[2] < clock.currentTime + beat);
+  assert.equal(starts.length, 7);
+  music.setMuted(false);
+  near(starts.at(-1)!.offset, VOCAL_AT + 9 * bar);
+  music.leaveTicket('receipt'); // address-only return
+  music.setMuted(true);
+  music.setMuted(false);
+  assert.equal(starts.length, 8);
+});
+
+test('warming alone never plays ticket vocals and a free closing cannot start them later', async () => {
+  for (const mobile of [true, false]) {
+    const { music, starts, clock } = await guest(mobile);
+    await music.warmTicketSound();
+    music.setLayers(2);
+    clock.currentTime += 45;
+    assert.equal(starts.length, 5);
+    music.setLayers(3);
+    assert.equal(music.ticketBuild('checkout'), false);
+    assert.equal(music.ticketBuild('receipt'), false);
+    assert.equal(starts.length, 5);
+  }
+});
+
+test('a late full mix follows only the latest screen, never an abandoned checkout', async () => {
+  for (const stage of ['checkout', 'receipt', 'left']) {
+    const { music, starts } = await guest();
+    const ready = music.warmTicketSound();
+    assert.equal(music.ticketBuild('checkout'), false);
+    if (stage === 'left') music.leaveTicket('checkout');
+    if (stage === 'receipt') music.ticketBuild('receipt');
+    await ready;
+    assert.equal(starts.length, stage === 'left' ? 5 : 6);
+    if (stage !== 'left') near(starts.at(-1)!.offset, stage === 'checkout' ? 0 : 9 * bar);
+  }
+});
+
 test('previous eight-bar packs loop at the original offset, never past decoded audio', async () => {
   const oldEnd = END_AT + 8 * bar;
   for (const seconds of [oldEnd, oldEnd - 0.001, oldEnd + 0.025]) {
     const { music, starts } = await guest(true, seconds);
-    assert.equal(music.ticketBuild(), true);
+    assert.equal(music.ticketBuild('checkout'), false);
+    assert.equal(starts.length, 5);
+    assert.equal(music.ticketBuild('receipt'), true);
     const loop = starts.at(-1)!;
     near(loop.offset, END_AT);
     near(loop.loopStart!, END_AT);
@@ -280,7 +381,8 @@ test('short and partial packs keep the instrumental bed and still play the chain
     const { music, starts } = await guest(true, seconds);
     music.setLayers(2);
     const before = starts.length;
-    assert.equal(music.ticketBuild(), false);
+    assert.equal(music.ticketBuild('checkout'), false);
+    assert.equal(music.ticketBuild('receipt'), false);
     assert.equal(starts.length, before);
     const ms = music.chainSound()!;
     near(starts.at(-1)!.offset, QUESTION_AT);
@@ -288,12 +390,13 @@ test('short and partial packs keep the instrumental bed and still play the chain
   }
 });
 
-test('an early reveal during the sale vocal echoes once without waiting for the hook or moving the drop', async () => {
+test('a confirmed or restored receipt starts at the hook, then echoes once without moving the drop', async () => {
   for (const mobile of [true, false]) {
     const { music, clock, starts, stops, playing } = await guest(mobile);
     music.setLayers(2);
     await music.warmTicketSound();
-    assert.equal(music.ticketBuild(), true);
+    assert.equal(music.ticketBuild('receipt'), true);
+    near(starts.at(-1)!.offset, (mobile ? VOCAL_AT : 0) + 9 * bar);
     const dry = playing.at(-1)!.outputs[0];
     const [analyser, high] = dry.outputs;
     assert.equal(high.type, 'highpass');
@@ -329,7 +432,7 @@ test('an early reveal during the sale vocal echoes once without waiting for the 
 test('mute and restoring a ticket leave an active receipt echo silent', async () => {
   for (const muted of [true, false]) {
     const { music, clock } = await guest(true);
-    music.ticketBuild();
+    music.ticketBuild('receipt');
     clock.currentTime += 2;
     if (muted) music.setMuted(true);
     else music.setLayers(3);
@@ -341,7 +444,7 @@ test('mute and restoring a ticket leave an active receipt echo silent', async ()
 test('unavailable delay leaves the dry loop and on-beat reveal intact', async () => {
   const { music, clock, starts } = await guest(true);
   clock.createDelay = () => { throw new Error('no delay'); };
-  assert.equal(music.ticketBuild(), true);
+  assert.equal(music.ticketBuild('receipt'), true);
   clock.currentTime = 1.92 + 32.98 * beat;
   const ms = music.chainSound()!;
   near(starts.at(-1)!.offset, QUESTION_AT);
@@ -352,7 +455,7 @@ test('unavailable delay leaves the dry loop and on-beat reveal intact', async ()
 test('fast reveal before the loop starts skips the echo but not Why', async () => {
   const { music, clock, starts } = await guest(true);
   music.setLayers(2);
-  music.ticketBuild();
+  music.ticketBuild('receipt');
   clock.currentTime += 0.05;
   assert.ok(clock.currentTime < starts.at(-1)!.at);
   const ms = music.chainSound()!;
@@ -361,12 +464,18 @@ test('fast reveal before the loop starts skips the echo but not Why', async () =
   assert.ok(ms > 0);
 });
 
-test('stems: keep the full sale pickup and transition, looping only the two melatonin passes', async () => {
-  const { music, starts, receipt } = await guest();
+test('stems: an early sale moves from the verse to the two melatonin passes on the next beat', async () => {
+  const { music, clock, starts, stops, receipt } = await guest();
   music.setLayers(2);
   await music.warmTicketSound();
   await Promise.resolve();
-  assert.equal(music.ticketBuild(), true);
+  assert.equal(music.ticketBuild('checkout'), true);
+  const verse = starts.at(-1)!;
+  near(verse.offset, 0);
+  near(verse.loopStart!, 0);
+  near(verse.loopEnd!, 9 * bar);
+  clock.currentTime = verse.at + 2.25 * beat;
+  assert.equal(music.ticketBuild('receipt'), true);
   const pcm = receipt();
   const hook = Math.round(9 * bar * 1000);
   const splice = Math.round(13 * bar * 1000);
@@ -377,7 +486,9 @@ test('stems: keep the full sale pickup and transition, looping only the two mela
   near(pcm[splice + 100], 87.253 + 0.1);
   assert.deepEqual([pcm[0], pcm[hook], pcm[splice - 1], pcm[splice], pcm.at(-1)], [0, 0, 0, 0, 0]);
   const loop = starts.at(-1)!;
-  near(loop.offset, 0);
+  near(loop.at, verse.at + 3 * beat);
+  near(stops[1], loop.at);
+  near(loop.offset, 9 * bar);
   near(loop.loopStart!, 9 * bar);
   near(loop.loopEnd!, pcm.length / 1000);
   const ms = music.chainSound()!;
@@ -392,7 +503,7 @@ test('mute and restored payments never start the vocal build or the reveal cue',
     if (muted) music.setMuted(true);
     else music.setLayers(3);
     const before = starts.length;
-    assert.equal(music.ticketBuild(), false);
+    assert.equal(music.ticketBuild('receipt'), false);
     assert.equal(music.chainSound(), null);
     assert.equal(starts.length, before);
   }
