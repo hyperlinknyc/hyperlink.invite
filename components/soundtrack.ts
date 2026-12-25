@@ -2,7 +2,7 @@
 
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  SLAM_S, VOCAL_AT, VOCAL_BAR, VOCAL_S,
+  PHRASE_S, SLAM_S, VOCAL_AT, VOCAL_BARS, VOCAL_S,
 } from './musicCuts';
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
@@ -128,7 +128,7 @@ async function decode(c: BaseAudioContext) {
   return b;
 }
 
-/** After acceptance, off the opening's critical path. Keep just four bars
+/** After acceptance, keep the receipt loop and four bars of the drop
  *  from the long mix. Neither checkout nor the ticket waits for a download. */
 export function warmTicketSound() {
   if (PACK) return true; // the edit already includes the drop and vocal build
@@ -138,12 +138,21 @@ export function warmTicketSound() {
     .then(async (r) => {
       if (!r.ok) return false;
       const full = await c.decodeAudioData(await r.arrayBuffer());
-      const start = Math.round((SLAM_S + VOCAL_BAR * BAR_S) * full.sampleRate);
-      const length = Math.ceil(VOCAL_S * full.sampleRate);
-      if (full.length < start + length) return false;
-      const cut = c.createBuffer(full.numberOfChannels, length, full.sampleRate);
-      for (let ch = 0; ch < full.numberOfChannels; ch++)
-        cut.copyToChannel(full.getChannelData(ch).subarray(start, start + length), ch);
+      const rate = full.sampleRate;
+      const cut = c.createBuffer(full.numberOfChannels, Math.round(VOCAL_S * rate), rate);
+      for (const [i, bar] of VOCAL_BARS.entries()) {
+        const start = Math.round((SLAM_S + bar * BAR_S) * rate);
+        // Round absolute positions so the splice cannot shift the loop end.
+        const at = Math.round(i * PHRASE_S * rate);
+        const end = Math.round((i + 1) * PHRASE_S * rate);
+        if (full.length < start + end - at) return false;
+        for (let ch = 0; ch < full.numberOfChannels; ch++) {
+          const pcm = cut.getChannelData(ch);
+          pcm.set(full.getChannelData(ch).subarray(start, start + end - at), at);
+          for (let j = 0; j < rate * 0.004; j++) pcm[at + j] *= j / (rate * 0.004);
+          for (let j = 0; j < rate * 0.008; j++) pcm[end - 1 - j] *= j / (rate * 0.008);
+        }
+      }
       vocalClip = cut;
       return true;
     })
@@ -404,7 +413,7 @@ function endVocal(now: number, end: number) {
   vocal = null;
 }
 
-/** After a ticket sale, never a restored reveal. Loop the 0:57 vocal build
+/** After a ticket sale, never a restored reveal. Loop the “melatonin” build
  *  under the receipt. Older short packs keep the instrumental layers. */
 export function ticketBuild() {
   const c = ctx;

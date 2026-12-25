@@ -2433,7 +2433,7 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
-    // The 0:57 vocal build loops under the receipt. The question and drop
+    // The “melatonin” build loops under the receipt. The question and drop
     // wait for the chain reveal. A muted or short pack keeps the card moving.
     ticketBuild();
     // A tier that comes with an extra invitation: the node minted it as the

@@ -13,9 +13,10 @@ export const RISE_AT = FILL_AT + FILL_S;
 export const QUESTION_AT = RISE_AT + RISE_S + SLAM_S;
 export const DROP_AT = QUESTION_AT + BUILD_S;
 export const END_AT = DROP_AT + 16 * BAR_S;
-// Distinct post-payment loop, appended after the drop edit. Bar 31 is the
-// 0:57.031 vocal build; eight bars stay clear of the later Why/drop payoff.
-export const VOCAL_BAR = 31;
-export const VOCAL_S = 8 * BAR_S;
+// Two passes of “melatonin” under the receipt. Skip the lyric change
+// in bars 46–47 and leave the dialogue and drop for the chain.
+export const VOCAL_BARS = [40, 48] as const;
+export const PHRASE_S = 4 * BAR_S;
+export const VOCAL_S = VOCAL_BARS.length * PHRASE_S;
 export const VOCAL_AT = END_AT;
 export const PACK_END = VOCAL_AT + VOCAL_S;

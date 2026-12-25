@@ -16,6 +16,7 @@ async function guest(mobile = false, seconds = 236) {
   const ramps: number[] = [];
   const fades: { from: number; to: number; start: number; end: number }[] = [];
   let cutAt = -1;
+  let receipt: Float32Array;
   class Node {
     loopStart?: number;
     loopEnd?: number;
@@ -50,11 +51,17 @@ async function guest(mobile = false, seconds = 236) {
     decodeAudioData() {
       return Promise.resolve({
         sampleRate: 1000, length: seconds * 1000, duration: seconds, numberOfChannels: 1,
-        getChannelData: () => new Float32Array(seconds * 1000),
+        // Encode source time in the full mix to check the receipt edit.
+        getChannelData: () => mobile ? new Float32Array(seconds * 1000)
+          : Float32Array.from({ length: seconds * 1000 }, (_, i) => i / 1000),
       });
     }
-    createBuffer() {
-      return { copyToChannel: (samples: Float32Array) => { cutAt = samples.byteOffset / 4 / 1000; } };
+    createBuffer(_channels: number, length: number) {
+      const pcm = new Float32Array(length);
+      return {
+        getChannelData: () => { receipt = pcm; return pcm; },
+        copyToChannel: (samples: Float32Array) => { cutAt = samples.byteOffset / 4 / 1000; },
+      };
     }
   }
   const clock = new Clock();
@@ -81,7 +88,7 @@ async function guest(mobile = false, seconds = 236) {
   await music.startSound();
   clock.currentTime = 8;
   music.settleSound();
-  return { music, clock, starts, stops, ramps, fades, requests, cut: () => cutAt };
+  return { music, clock, starts, stops, ramps, fades, requests, cut: () => cutAt, receipt: () => receipt };
 }
 
 test('intro crossfades once, then unlocks take half, one and two beats without delaying the card', async () => {
@@ -216,15 +223,18 @@ test('a late full mix uses the stems on the downbeat without waiting', async () 
 });
 
 test('after payment the vocal build loops from the appended pack, then the reveal still asks Why', async () => {
-  const { music, starts } = await guest(true);
+  const { music, clock, starts, stops } = await guest(true);
   music.setLayers(2);
   assert.equal(music.ticketBuild(), true);
   const loop = starts.at(-1)!;
   near(loop.offset, VOCAL_AT);
   near(loop.loopStart!, VOCAL_AT);
   near(loop.loopEnd!, PACK_END);
+  near(loop.loopEnd! - loop.loopStart!, 8 * bar);
+  clock.currentTime = loop.at + 17 * bar;
   assert.equal(music.ticketBuild(), false);
   const ms = music.chainSound()!;
+  near(stops[1], starts.at(-1)!.at);
   near(starts.at(-1)!.offset, QUESTION_AT);
   near(starts.at(-1)!.loopStart!, DROP_AT);
   near(starts.at(-1)!.loopEnd!, END_AT);
@@ -252,12 +262,18 @@ test('fast reveal after payment stops the vocal loop without skipping Why', asyn
   assert.ok(ms > 0);
 });
 
-test('stems: after payment the full-mix vocal build loops, then the reveal still asks Why', async () => {
-  const { music, starts } = await guest();
+test('stems: both melatonin passes loop with tapered edges, then the reveal still asks Why', async () => {
+  const { music, starts, receipt } = await guest();
   music.setLayers(2);
   await music.warmTicketSound();
   await Promise.resolve();
   assert.equal(music.ticketBuild(), true);
+  const pcm = receipt();
+  const splice = Math.round(4 * bar * 1000);
+  near(pcm.length / 1000, 8 * bar);
+  near(pcm[100], 73.031 + 0.1);
+  near(pcm[splice + 100], 87.253 + 0.1);
+  assert.deepEqual([pcm[0], pcm[splice - 1], pcm[splice], pcm.at(-1)], [0, 0, 0, 0]);
   const loop = starts.at(-1)!;
   near(loop.offset, 0);
   assert.equal(loop.loopStart, undefined);
