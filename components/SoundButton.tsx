@@ -16,7 +16,7 @@ export function SoundButton() {
         setMuted(!off);
       }}
     >
-      {off ? '[ SOUND OFF ]' : '[ SOUND ON ]'}
+      {off ? 'SOUND OFF' : 'SOUND ON'}
     </button>
   );
 }

@@ -2665,21 +2665,27 @@ a.ticket-btn:active {
   transition: background-color 100000s 0s;
 }
 
-/* The music's off switch (SoundButton.tsx). */
+/* The music's off switch (SoundButton.tsx): outlined, so it is found at a
+   glance, and filled in once the sound is off. */
 .sound-btn {
   position: fixed;
-  right: 8px;
-  bottom: calc(8px + env(safe-area-inset-bottom));
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
   z-index: 60;
-  padding: 8px;
-  border: 0;
-  background: none;
-  color: inherit;
+  padding: 11px 14px;
+  border: 1px solid var(--text);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
   font: inherit;
-  font-size: 11px;
-  opacity: 0.85;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+.sound-btn[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
 }
 
 /* The way past the opening, faint, once it has had a moment to land. */
