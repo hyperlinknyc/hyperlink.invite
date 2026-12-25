@@ -20,6 +20,8 @@ const SLAM_S = 2.013;
 const FILM_SLAM_S = 60 / 30;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
+const FADE_OUT_S = 0.04;
+const FADE_IN_S = 0.15;
 
 let ctx: AudioContext | null = null;
 let data: Promise<ArrayBuffer | null> | null = null;
@@ -50,6 +52,14 @@ const resume = () => {
   if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
 };
 
+function fade(to: number, seconds: number) {
+  if (!ctx || !muteGain) return;
+  const g = muteGain.gain;
+  g.cancelScheduledValues(ctx.currentTime);
+  g.setValueAtTime(g.value, ctx.currentTime);
+  g.linearRampToValueAtTime(to, ctx.currentTime + seconds);
+}
+
 /** Call inside a tap. */
 export function unlockSound() {
   if (ctx || typeof AudioContext === 'undefined') return resume();
@@ -64,10 +74,21 @@ export function unlockSound() {
   void c.resume().catch(() => {});
   if (data) buffer ??= decode(c);
   // Coming back from another app (sending the link) picks up where it left off.
+  // Stopping the sound mid-wave squeals on some phones, so it is faded out
+  // first, and back in on return.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) void c.suspend().catch(() => {});
-    else resume();
+    if (document.hidden) {
+      fade(0, FADE_OUT_S);
+      setTimeout(() => {
+        if (document.hidden) void c.suspend().catch(() => {});
+      }, 100);
+    } else {
+      resume();
+      fade(muted ? 0 : VOLUME, FADE_IN_S);
+    }
   });
+  // Closing or reloading the page.
+  window.addEventListener('pagehide', () => fade(0, FADE_OUT_S));
   document.addEventListener('pointerdown', resume);
 }
 
