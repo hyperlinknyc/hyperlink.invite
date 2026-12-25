@@ -2702,20 +2702,21 @@ a.ticket-btn:active {
   to { opacity: 0.45; }
 }
 
-/* The music's beat, through the cards (--beat, set by soundtrack.ts): the
-   chain brightens and the card's edge glows, softly, on each one. */
-.chainbar {
+/* The music's beat (--beat, set by soundtrack.ts): the chain itself, its
+   links and the lines between them, brightens on each one. Every word around
+   it and the cards hold still, so they are easy to read. */
+.cb-link,
+.cb-dots,
+.cb-node::before,
+.cb-node::after {
   filter: brightness(calc(1 + var(--beat, 0) * 0.5));
 }
-.card::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  border: 1px solid color-mix(in srgb, var(--card-edge, #e6e6e3) 45%, transparent);
-  box-shadow: 0 0 24px color-mix(in srgb, var(--card-edge, #e6e6e3) 16%, transparent);
-  opacity: var(--beat, 0);
-  pointer-events: none;
+/* One pulse at a time: the chain's own, which keeps no beat, is for silence. */
+.chainbar[data-beat] .cb-link,
+.chainbar[data-beat] .cb-dots,
+.chainbar[data-beat] .cb-node::before,
+.chainbar[data-beat] .cb-node::after {
+  animation: none !important;
 }
 
 /* The pitch card's heading, set apart without a line of its own: the card has
