@@ -58,6 +58,13 @@ const resume = () => {
   if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
 };
 
+/** Back on the page: start the sound again and bring it up. */
+function wake() {
+  if (document.hidden) return;
+  resume();
+  fade(muted ? 0 : VOLUME, FADE_IN_S);
+}
+
 function fade(to: number, seconds: number) {
   if (!ctx || !muteGain) return;
   const g = muteGain.gain;
@@ -81,21 +88,24 @@ export function unlockSound() {
   if (data) buffer ??= decode(c);
   // Coming back from another app (sending the link) picks up where it left off.
   // Stopping the sound mid-wave squeals on some phones, so it is faded out
-  // first, and back in on return.
+  // first.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      fade(0, FADE_OUT_S);
-      setTimeout(() => {
-        if (document.hidden) void c.suspend().catch(() => {});
-      }, 100);
-    } else {
-      resume();
-      fade(muted ? 0 : VOLUME, FADE_IN_S);
-    }
+    if (!document.hidden) return wake();
+    fade(0, FADE_OUT_S);
+    setTimeout(() => {
+      if (document.hidden) void c.suspend().catch(() => {});
+    }, 100);
   });
   // Closing or reloading the page.
   window.addEventListener('pagehide', () => fade(0, FADE_OUT_S));
-  document.addEventListener('pointerdown', resume);
+  // Every way back. Not every way out is matched by the same way in, and an
+  // iPhone may only let sound restart from a tap, which it counts when the
+  // finger lifts, not when it lands. Caught on the way down the page, so a
+  // button that keeps its tap to itself still counts.
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('focus', wake);
+  for (const tap of ['touchend', 'pointerup', 'click', 'keydown'])
+    window.addEventListener(tap, wake, true);
 }
 
 /** Resolves once the sound can start, so the film does not run ahead of it
@@ -172,7 +182,7 @@ function pulse() {
 
 export function setMuted(m: boolean) {
   muted = m;
-  if (ctx && muteGain) muteGain.gain.setTargetAtTime(m ? 0 : VOLUME, ctx.currentTime, 0.02);
+  fade(m ? 0 : VOLUME, FADE_OUT_S);
   if (!m) resume();
 }
 
