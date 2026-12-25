@@ -41,7 +41,7 @@ const PARTS = STEMS ? 4 : 1;
 const PART_S = 58.81;
 const BARS = STEMS ? 32 : 88;
 const LOOP_BAR = STEMS ? 4 : 0;
-/** The drums alone, under the cards before the yes. */
+/** Quiet drums after the mid-reading win, until ACCEPT. */
 const BED = 0.65;
 const BEAT_S = BAR_S / 4;
 /** How far ahead of the sound a flash is set off, to be seen on it: chosen by
@@ -88,6 +88,8 @@ let settled = false;
 /** The sound began with the film, so the film keeps to it. */
 let onTime = false;
 let layers = 0;
+/** Mid-reading win: drums join the bass before ACCEPT. */
+let reading = false;
 let bins = new Float32Array(0);
 
 /** Fetch early, so the film does not wait on it. */
@@ -320,7 +322,8 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   src.loop = true;
   src.loopStart = SLAM_S + (CLIP_BARS / 2) * BAR_S;
   // The file holds one extra beat past the fifth bar so the handoff
-  // crossfade does not wrap the clip.
+  // crossfade does not wrap the clip. The fill sits on the last two
+  // counts of that fifth bar.
   src.loopEnd = Math.min(b.duration, SLAM_S + CLIP_BARS * BAR_S + BEAT_S);
   const level = c.createGain();
   src.connect(level).connect(analyser!);
@@ -332,10 +335,11 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   loadTrack();
   const track = await buffer;
   if (!track) return;
-  // Hold the pack until the intro's fifth bar has played, then take the
-  // next bar line. An earlier handoff would replace the longer intro.
-  const bar = Math.max(CLIP_BARS, Math.ceil((c.currentTime + 0.1 - slam) / BAR_S));
-  const at = slam + bar * BAR_S;
+  // Hold the pack until the intro fill has played, then take the next
+  // count. Waiting for the next bar or the next loop would miss the beat.
+  const beat = Math.max(CLIP_BARS * 4, Math.ceil((c.currentTime + 0.012 - slam) / BEAT_S));
+  const at = slam + beat * BEAT_S;
+  const bar = beat / 4;
   const round = BARS - LOOP_BAR;
   const from = PACK || bar < BARS ? bar : LOOP_BAR + ((bar - LOOP_BAR) % round);
   // Crossfade the two phase-aligned rhythm sections over one beat. Keep
@@ -372,13 +376,10 @@ function play(c: AudioContext, b: AudioBuffer, when: number, offset: number, out
       sources[i] = src;
       parts[i] = c.createGain();
       // A very late hand-off may be in the middle of the dialogue.
-      if (PACK) parts[i].gain.value = settled ? levelFor(i) : openingLevel(i, when);
-      // Hand-off landed in the bass bar: bring the drums in on the next downbeat.
-      if (PACK && !settled && i === 0 && when < drumsIn()) {
-        parts[i].gain.setValueAtTime(0, when);
-        parts[i].gain.setValueAtTime(1, drumsIn());
-      }
-      else if (i === 3 && settled && layers < 3) parts[i].gain.value = 0;
+      if (PACK) parts[i].gain.value = settled ? levelFor(i) : openingLevel(i);
+      else if (settled) parts[i].gain.value = levelFor(i);
+      else parts[i].gain.value = openingLevel(i);
+      if (i === 3 && settled && layers < 3) parts[i].gain.value = 0;
       src.connect(parts[i]).connect(output);
     } else src.connect(output);
     const position = PACK
@@ -388,30 +389,18 @@ function play(c: AudioContext, b: AudioBuffer, when: number, offset: number, out
   }
 }
 
-/** The fifth bar of the opening. Drums stay out for the first four bars
- *  so the bass has the drop, then play the fifth bar before the pack
- *  takes over on the next bar line. */
-function drumsIn() {
-  return (dropAt ?? 0) + 4 * BAR_S;
-}
-
-function openingLevel(i: number, when: number) {
-  if (i === 1) return 1;
-  if (i !== 0) return 0;
-  return when >= drumsIn() ? 1 : 0;
+/** After the intro the bass is already in. Drums wait for a win. */
+function openingLevel(i: number) {
+  return i === 1 ? 1 : 0;
 }
 
 function levelFor(i: number) {
   if (PACK && layers === 3) return Number(i === 3);
-  return i === 0 ? (layers ? 1 : BED) : Number(i <= layers);
-}
-
-/** Schedule audio against the music clock, not the visual lead or the
- *  speaker's output delay. A half beat is at most 222 ms at this tempo. */
-function nextHalfBeat(c: AudioContext) {
-  const step = BEAT_S / 2;
-  const from = dropAt ?? c.currentTime;
-  return from + Math.ceil((c.currentTime + 0.012 - from) / step) * step;
+  // Bass stays from the first count after the intro. Drums enter on the
+  // mid-reading win, then come up on ACCEPT. Later stems still follow layers.
+  if (i === 1) return 1;
+  if (i === 0) return layers ? 1 : reading ? BED : 0;
+  return Number(i <= layers);
 }
 
 /** Pin the audible level before replacing an unfinished fade on a fast tap. */
@@ -422,11 +411,18 @@ function hold(g: AudioParam, now: number) {
   return level;
 }
 
-/** Start on the next half beat. The drop gets a bar of the whole track first. */
+/** The next count on the music clock. A count is a beat, not a half beat
+ *  and not the next bar or loop. */
+function nextBeat(c: AudioContext) {
+  const from = dropAt ?? c.currentTime;
+  return from + Math.ceil((c.currentTime + 0.012 - from) / BEAT_S) * BEAT_S;
+}
+
+/** Start on the next count. The drop gets a bar of the whole track first. */
 function mix(seconds: number, after = 0) {
   if (!ctx || dropAt === null) return;
   const now = ctx.currentTime;
-  const t = Math.max(nextHalfBeat(ctx), dropAt + BAR_S, after);
+  const t = Math.max(nextBeat(ctx), dropAt + BAR_S, after);
   parts.forEach((p, i) => {
     const level = hold(p.gain, now);
     p.gain.setValueAtTime(level, t);
@@ -441,9 +437,16 @@ export function settleSound() {
   mix(BAR_S);
 }
 
-/** How far the guest has got: 1 said yes (bass), 2 sent an invitation (mids
- *  and synths), 3 in, with their ticket (vocals: the whole track). Only ever
- *  adds. */
+/** The middle reading card: drums join the bass. Only ever adds. */
+export function unlockReading() {
+  if (reading) return;
+  reading = true;
+  if (settled) mix(BEAT_S);
+}
+
+/** How far the guest has got: 1 said yes (drums up), 2 sent an invitation
+ *  (mids and synths), 3 in, with their ticket (vocals: the whole track).
+ *  Bass is already in after the intro. Only ever adds. */
 export function setLayers(n: number) {
   if (n <= layers) return;
   layers = n;
@@ -595,7 +598,7 @@ export function playAccent(kind: 'name' | 'second-send') {
   const c = ctx;
   const pack = sources[0]?.buffer;
   if (!PACK || !c || !pack || !analyser || muted || layers === 3 || document.hidden) return;
-  const when = Math.max(bedStarts, nextHalfBeat(c));
+  const when = Math.max(bedStarts, nextBeat(c));
   endAccent(c.currentTime, when);
   const src = c.createBufferSource();
   src.buffer = pack;

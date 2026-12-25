@@ -110,7 +110,7 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236, settle =
   return { music, clock, starts, stops, ramps, fades, playing, requests, cut: () => cutAt, receipt: () => receipt };
 }
 
-test('intro crossfades once, then unlocks take half, one and two beats without delaying the card', async () => {
+test('intro crossfades once, then unlocks wait for the next count without delaying the card', async () => {
   const { music, clock, starts, stops, fades } = await guest(true);
   const [incoming, outgoing] = fades;
   near(incoming.start, starts[1].at);
@@ -121,43 +121,61 @@ test('intro crossfades once, then unlocks take half, one and two beats without d
   assert.deepEqual([incoming.from, incoming.to, outgoing.from, outgoing.to], [0, 1, 1, 0]);
   for (const n of [1, 2, 3]) {
     music.setLayers(n);
-    const fade = fades.slice(-4)[n];
+    const fade = fades.slice(-4)[n === 1 ? 0 : n];
     near(fade.from, 0);
     near(fade.to, 1);
     near(fade.end - fade.start, [0, 0.5, 1, 2][n] * beat);
-    assert.ok(fade.start >= clock.currentTime && fade.start - clock.currentTime < 0.24);
+    assert.ok(fade.start >= clock.currentTime && fade.start - clock.currentTime < beat + 0.02);
+    const phase = (fade.start - 1.92) / beat;
+    near(phase, Math.round(phase));
     clock.currentTime += 2;
   }
 });
 
-test('opening hand-off waits until the fifth intro bar has played', async () => {
+test('opening hand-off waits until the fifth intro bar has played, then bass is first', async () => {
   const { music, clock, starts, ramps, playing } = await guest(true, PACK_END, false);
   // The pack cannot take over on the first bar line: the fifth bar still
-  // has to play, then the handoff lands on the following bar line.
+  // has to play, including the fill, then the handoff lands on the next count.
   near(starts[0].loopStart!, 1.92 + 2.5 * bar);
   near(starts[0].loopEnd!, 1.92 + 5 * bar + beat);
   near(starts[1].at, 1.92 + 5 * bar);
   assert.ok(starts[1].at > 1.92 + bar);
   clock.currentTime = 1.92 + 5 * bar + 0.05;
   music.settleSound();
-  assert.deepEqual(ramps.slice(-4), [0.65, 0, 0, 0]);
+  assert.deepEqual(ramps.slice(-4), [0, 1, 0, 0]);
   assert.equal(playing[0].loop, true);
+});
+
+test('after the intro the bass is first, the reading win adds drums, and ACCEPT lifts them', async () => {
+  const { music, clock, ramps, fades } = await guest(true);
+  assert.deepEqual(ramps.slice(-4), [0, 1, 0, 0]);
+  clock.currentTime = 1.92 + 32.1 * beat;
+  music.unlockReading();
+  assert.deepEqual(ramps.slice(-4), [0.65, 1, 0, 0]);
+  const fade = fades.slice(-4)[0];
+  near(fade.start, 1.92 + 33 * beat);
+  near(fade.from, 0);
+  near(fade.to, 0.65);
+  clock.currentTime = fade.start + 0.05;
+  music.setLayers(1);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
 });
 
 test('mobile: unlocks and both accents use the same preloaded edit, never the full song', async () => {
   const { music, clock, starts, ramps, fades, requests } = await guest(true);
-  assert.deepEqual(ramps.slice(-4), [0.65, 0, 0, 0]);
+  assert.deepEqual(ramps.slice(-4), [0, 1, 0, 0]);
   for (let i = 0; i < 3; i++) {
     near(starts[i + 1].loopStart!, i * BED_S);
     near(starts[i + 1].loopEnd!, (i + 1) * BED_S);
     near(starts[i + 1].offset - i * BED_S, 5 * bar);
   }
+  music.unlockReading();
   music.setLayers(1);
   assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
   music.playAccent('name');
   near(starts[5].offset, FILL_AT);
   near(starts[5].duration!, FILL_S);
-  assert.ok(starts[5].at - clock.currentTime < 0.24);
+  assert.ok(starts[5].at - clock.currentTime < beat + 0.02);
   near(fades.at(-1)!.end, starts[5].at + FILL_S);
   assert.deepEqual(ramps.slice(-2), [1, 0]);
   clock.currentTime += 2;

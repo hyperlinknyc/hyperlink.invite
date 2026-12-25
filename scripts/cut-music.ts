@@ -25,9 +25,10 @@ const [drums, bass, synth, voice] = ['Drums', 'Bass', 'Other', 'Vocals'].map(rea
 if ([drums, bass, synth, voice].some(w => w.length !== drums.length || w.length < samples(bar(72))))
   throw new Error('Stems must be aligned and include the full second drop');
 
-// Five bars after the hit, plus one beat so the pack can crossfade on
-// that bar line without wrapping the clip. The later vocal at bar 6
-// stays out of the handoff.
+// Five bars after the hit, plus one beat so the pack can crossfade
+// without wrapping the clip. The later vocal at bar 6 stays out of
+// the handoff. The intro is the song without drums, then the drum
+// stem's own fill from bar 7 on the last two counts.
 const INTRO_BARS = 5;
 const intro = new Float32Array(samples(bar(INTRO_BARS) + BAR_S / 4));
 const pack = new Float32Array(samples(PACK_END));
@@ -46,15 +47,15 @@ function add(out: Float32Array, at: number, source: Float32Array, from: number,
 }
 
 // Bass, synths and the vocal pickup from the aligned stems, gain 0.67,
-// starting at zero; the drop stays at 1.92s. Drums stay out for the
-// first four bars. The drum stem's own last beat of bar 4 is the fill
-// into bar 5: a kick that decays before the bass stab. A denser fill
-// from later in the stem would land on that bass stab. Full drums then
-// play the four beats of bar 5, and one extra beat carries the crossfade.
+// starting at zero; the drop stays at 1.92s. Drums stay out of the
+// song. Bars 0–5 of this stem are a four-on-the-floor groove, not a
+// fill. The fill is the drum stem's own two counts at bar 7: two
+// spaced hits, then air. Those two counts land on the last two counts
+// of bar 5, and one extra beat carries the crossfade.
 const introEnd = bar(INTRO_BARS) + BAR_S / 4;
-const fillAt = bar(4) - BAR_S / 4;
+const fillAt = bar(INTRO_BARS) - BAR_S / 2;
 for (const stem of [bass, synth, voice]) add(intro, 0, stem, 0, introEnd, 0.67, 0);
-add(intro, fillAt, drums, fillAt, introEnd - fillAt, 0.67, 0.002, 0);
+add(intro, fillAt, drums, bar(7), BAR_S / 2, 0.67, 0.002, 0.006);
 
 // Three phase-locked loops. Use the rhythm section from the same eight
 // bars and the sustained synth from 1:20 instead of the sparse accents.
