@@ -2,7 +2,7 @@
 
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  HOOK_FADE_S, HOOK_S, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
+  HOOK_FADE_S, HOOK_PHRASE_S, HOOK_S, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
 } from './musicCuts';
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
@@ -31,7 +31,7 @@ const SRC = STEMS || FULL;
  *  late. */
 const CLIP = STEMS ? process.env.NEXT_PUBLIC_MUSIC_INTRO_URL : undefined;
 // Loop the instrumental only. The answer starts in bar 6.
-const CLIP_BARS = 5;
+const CLIP_BARS = 4;
 /** With stems, the one file holds the track four times over, a part every
  *  PART_S seconds, each laid out as above: drums, bass, the rest (mids and
  *  synths), vocals. They play together, and each step the guest takes brings
@@ -321,10 +321,7 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   src.buffer = b;
   src.loop = true;
   src.loopStart = SLAM_S + (CLIP_BARS / 2) * BAR_S;
-  // The file holds one extra beat past the fifth bar so the handoff
-  // crossfade does not wrap the clip. The fill sits on the last two
-  // counts of that fifth bar.
-  src.loopEnd = Math.min(b.duration, SLAM_S + CLIP_BARS * BAR_S + BEAT_S);
+  src.loopEnd = Math.min(b.duration, SLAM_S + CLIP_BARS * BAR_S);
   const level = c.createGain();
   src.connect(level).connect(analyser!);
   src.start(Math.max(now, zero), Math.max(0, now - zero));
@@ -335,8 +332,8 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   loadTrack();
   const track = await buffer;
   if (!track) return;
-  // Hold the pack until the intro fill has played, then take the next
-  // count. Waiting for the next bar or the next loop would miss the beat.
+  // Hold the pack until the original four-bar intro has played, then take
+  // the next count. Waiting for the next bar or the next loop would miss the beat.
   const beat = Math.max(CLIP_BARS * 4, Math.ceil((c.currentTime + 0.012 - slam) / BEAT_S));
   const at = slam + beat * BEAT_S;
   const bar = beat / 4;
@@ -416,6 +413,14 @@ function hold(g: AudioParam, now: number) {
 function nextBeat(c: AudioContext) {
   const from = dropAt ?? c.currentTime;
   return from + Math.ceil((c.currentTime + 0.012 - from) / BEAT_S) * BEAT_S;
+}
+
+/** The next time the music clock lands on `count` (0 = downbeat). */
+function nextCount(c: AudioContext, count: number) {
+  const from = dropAt ?? c.currentTime;
+  let n = Math.ceil((c.currentTime + 0.012 - from) / BEAT_S);
+  while (((n % 4) + 4) % 4 !== count) n++;
+  return from + n * BEAT_S;
 }
 
 /** Start on the next count. The drop gets a bar of the whole track first. */
@@ -556,23 +561,29 @@ function syncTicketSound() {
   const start = stage === 'receipt' ? hook.start : CHECKOUT_START;
   const end = stage === 'receipt' ? hook.end : Math.min(CHECKOUT_END, hook.start);
   if (end <= start) return false; // Older eight-bar packs have no checkout verse.
+  // Current receipt loop is two bars. The sung hook starts on count 2,
+  // so enter there instead of at the silent downbeat of the clip.
+  const duration = clip.duration || clip.length / clip.sampleRate;
+  const laidOut = PACK ? Math.abs(duration - PACK_END) <= 0.05 : true;
+  const phrase = stage === 'receipt' && laidOut ? start + HOOK_PHRASE_S : start;
+  if (end <= phrase) return false;
   try {
     const now = c.currentTime;
-    const grid = dropAt ?? now;
-    const at = grid + Math.ceil((now + 0.012 - grid) / BEAT_S) * BEAT_S;
+    // Checkout belongs on the downbeat. Melatonin belongs on count 2.
+    const at = nextCount(c, stage === 'receipt' && phrase > start ? 1 : 0);
     const src = c.createBufferSource();
     const gain = c.createGain();
     src.connect(gain).connect(analyser);
-    // The verse now opens directly on the phrase. Crossfade the bed
-    // over the downbeat instead of fading through the first word.
-    const fadeIn = stage === 'checkout' ? 0.02 : vocal ? BEAT_S / 8 : BEAT_S / 2;
+    // Open on the sung phrase. Crossfade the bed on that count instead
+    // of fading through the first word.
+    const fadeIn = stage === 'checkout' || phrase > start ? 0.02 : vocal ? BEAT_S / 8 : BEAT_S / 2;
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(1, at + fadeIn);
     src.buffer = clip;
     src.loop = true;
     src.loopStart = start;
     src.loopEnd = end;
-    src.start(at, start);
+    src.start(at, phrase);
     if (vocal) {
       // Fade the verse out at the hook's downbeat. The bed is already ducked.
       endVocal(now, at);

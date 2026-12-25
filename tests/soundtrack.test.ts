@@ -1,11 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S, VOCAL_AT } from '../components/musicCuts';
+import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, HOOK_PHRASE_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S, VOCAL_AT } from '../components/musicCuts';
 
 const bar = 240 / 135;
 const beat = bar / 4;
 const part = 58.81;
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} != ${b}`);
+const nextCountAt = (now: number, count: number) => {
+  let n = Math.ceil((now + 0.012 - 1.92) / beat);
+  while (((n % 4) + 4) % 4 !== count) n++;
+  return 1.92 + n * beat;
+};
 
 // Exercise the actual scheduler with an audio clock, without a browser,
 // private assets or a real-time wait. Each case starts a new guest.
@@ -132,15 +137,15 @@ test('intro crossfades once, then unlocks wait for the next count without delayi
   }
 });
 
-test('opening hand-off waits until the fifth intro bar has played, then bass is first', async () => {
+test('opening hand-off waits until the original four-bar intro has played, then bass is first', async () => {
   const { music, clock, starts, ramps, playing } = await guest(true, PACK_END, false);
-  // The pack cannot take over on the first bar line: the fifth bar still
-  // has to play, including the fill, then the handoff lands on the next count.
-  near(starts[0].loopStart!, 1.92 + 2.5 * bar);
-  near(starts[0].loopEnd!, 1.92 + 5 * bar + beat);
-  near(starts[1].at, 1.92 + 5 * bar);
+  // The pack cannot take over on the first bar line: the original four-bar
+  // intro still has to play, then the handoff lands on the next count.
+  near(starts[0].loopStart!, 1.92 + 2 * bar);
+  near(starts[0].loopEnd!, 1.92 + 4 * bar);
+  near(starts[1].at, 1.92 + 4 * bar);
   assert.ok(starts[1].at > 1.92 + bar);
-  clock.currentTime = 1.92 + 5 * bar + 0.05;
+  clock.currentTime = 1.92 + 4 * bar + 0.05;
   music.settleSound();
   assert.deepEqual(ramps.slice(-4), [0, 1, 0, 0]);
   assert.equal(playing[0].loop, true);
@@ -167,7 +172,7 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   for (let i = 0; i < 3; i++) {
     near(starts[i + 1].loopStart!, i * BED_S);
     near(starts[i + 1].loopEnd!, (i + 1) * BED_S);
-    near(starts[i + 1].offset - i * BED_S, 5 * bar);
+    near(starts[i + 1].offset - i * BED_S, 4 * bar);
   }
   music.unlockReading();
   music.setLayers(1);
@@ -274,13 +279,32 @@ test('a late full mix uses the stems on the downbeat without waiting', async () 
   });
 });
 
+test('checkout waits for the downbeat and melatonin enters on count 2, not the clip start', async () => {
+  const { music, clock, starts } = await guest(true);
+  music.setLayers(2);
+  clock.currentTime = 1.92 + 32.1 * beat;
+  assert.equal(music.ticketBuild('checkout'), true);
+  const verse = starts.at(-1)!;
+  near(verse.at, 1.92 + 36 * beat);
+  near(((verse.at - 1.92) / beat) % 4, 0);
+  near(verse.offset, VOCAL_AT + bar);
+  clock.currentTime = verse.at + 0.05;
+  assert.equal(music.ticketBuild('receipt'), true);
+  const hook = starts.at(-1)!;
+  near(hook.at, verse.at + beat);
+  near(((hook.at - 1.92) / beat) % 4, 1);
+  near(hook.offset, VOCAL_AT + 9 * bar + HOOK_PHRASE_S);
+  near(hook.loopStart!, VOCAL_AT + 9 * bar);
+  assert.ok(hook.offset > hook.loopStart!);
+});
+
 test('checkout skips the pickup on entry and every wrap; payment changes to the hook until reveal', async () => {
   const { music, clock, starts, stops, playing, fades } = await guest(true);
   music.setLayers(2);
   clock.currentTime = 1.92 + 32.1 * beat;
   assert.equal(music.ticketBuild('checkout'), true);
   const verse = starts.at(-1)!;
-  near(verse.at, 1.92 + 33 * beat);
+  near(verse.at, 1.92 + 36 * beat);
   assert.equal(playing.at(-1)!.loop, true);
   near(verse.offset, VOCAL_AT + bar);
   near(verse.loopStart!, VOCAL_AT + bar);
@@ -300,13 +324,14 @@ test('checkout skips the pickup on entry and every wrap; payment changes to the 
   assert.equal(clock.delays.length, 0);
   assert.equal(music.ticketBuild('receipt'), true);
   const loop = starts.at(-1)!;
-  near(loop.at, clock.currentTime + beat / 2);
+  near(loop.at, nextCountAt(clock.currentTime, 1));
   near(stops[1], loop.at);
-  near(loop.offset, verse.loopEnd!);
-  near(loop.loopStart!, loop.offset);
+  near(loop.offset, verse.loopEnd! + HOOK_PHRASE_S);
+  near(loop.loopStart!, verse.loopEnd!);
   near(loop.loopEnd!, PACK_END);
   near(loop.loopEnd! - loop.loopStart!, 2 * bar);
   assert.equal(pcm[Math.round(loop.loopStart! * 1000)], 0);
+  near(((loop.at - 1.92) / beat) % 4, 1);
   // Late form cleanup and the old source's ended event can't kill the receipt.
   music.leaveTicket('checkout');
   playing[5].onended?.();
@@ -333,8 +358,8 @@ test('instant settlement cancels the scheduled checkout before its first note', 
   clock.currentTime += 0.02;
   assert.equal(music.ticketBuild('receipt'), true);
   assert.ok(stops[1] < verse.at);
-  near(starts.at(-1)!.at, verse.at);
-  near(starts.at(-1)!.offset, verse.loopEnd!);
+  near(starts.at(-1)!.at, verse.at + beat);
+  near(starts.at(-1)!.offset, verse.loopEnd! + HOOK_PHRASE_S);
   assert.equal(music.ticketBuild('receipt'), false);
   assert.ok(music.chainSound()! > 0);
   assert.ok(stops[2] < verse.at);
@@ -375,7 +400,7 @@ test('a return to checkout can restart the verse; payment during mute resumes on
   assert.ok(stops[2] < clock.currentTime + beat);
   assert.equal(starts.length, 7);
   music.setMuted(false);
-  near(starts.at(-1)!.offset, VOCAL_AT + 9 * bar);
+  near(starts.at(-1)!.offset, VOCAL_AT + 9 * bar + HOOK_PHRASE_S);
   music.leaveTicket('receipt'); // address-only return
   music.setMuted(true);
   music.setMuted(false);
@@ -405,7 +430,7 @@ test('a late full mix follows only the latest screen, never an abandoned checkou
     if (stage === 'receipt') music.ticketBuild('receipt');
     await ready;
     assert.equal(starts.length, stage === 'left' ? 5 : 6);
-    if (stage !== 'left') near(starts.at(-1)!.offset, stage === 'checkout' ? bar : 9 * bar);
+    if (stage !== 'left') near(starts.at(-1)!.offset, stage === 'checkout' ? bar : 9 * bar + HOOK_PHRASE_S);
   }
 });
 
@@ -465,7 +490,7 @@ test('a confirmed or restored receipt starts at the hook, then echoes once witho
     music.setLayers(2);
     await music.warmTicketSound();
     assert.equal(music.ticketBuild('receipt'), true);
-    near(starts.at(-1)!.offset, (mobile ? VOCAL_AT : 0) + 9 * bar);
+    near(starts.at(-1)!.offset, (mobile ? VOCAL_AT : 0) + 9 * bar + HOOK_PHRASE_S);
     const dry = playing.at(-1)!.outputs[0];
     const [analyser, high] = dry.outputs;
     assert.equal(high.type, 'highpass');
@@ -544,8 +569,9 @@ test('stems: receipt uses bars 52–53 and excludes the pickup into bar 54', asy
   near(verse.loopStart!, bar);
   near(verse.loopEnd!, 9 * bar);
   near(verse.loopEnd! - verse.loopStart!, 8 * bar);
-  clock.currentTime = verse.at + 2.25 * beat;
+  clock.currentTime = verse.at + 0.1;
   assert.equal(music.ticketBuild('receipt'), true);
+  near(starts.at(-1)!.at, verse.at + beat);
   const pcm = receipt();
   const hook = Math.round(9 * bar * 1000);
   near(pcm.length / 1000, 11 * bar);
@@ -558,9 +584,9 @@ test('stems: receipt uses bars 52–53 and excludes the pickup into bar 54', asy
   near(pcm.at(-100)!, 97.92 - 0.1 - bar);
   assert.deepEqual([pcm[0], pcm[hook - 1], pcm[hook], pcm.at(-1)], [0, 0, 0, 0]);
   const loop = starts.at(-1)!;
-  near(loop.at, verse.at + 3 * beat);
+  near(loop.at, verse.at + beat);
   near(stops[1], loop.at);
-  near(loop.offset, 9 * bar);
+  near(loop.offset, 9 * bar + HOOK_PHRASE_S);
   near(loop.loopStart!, 9 * bar);
   near(loop.loopEnd!, pcm.length / 1000);
   const ms = music.chainSound()!;
