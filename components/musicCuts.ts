@@ -1,0 +1,13 @@
+// Seconds into the mobile edit made by scripts/cut-music.ts. At 44.1 kHz
+// every beat is exactly 19,600 samples; don't round the cuts to milliseconds.
+export const BAR_S = 240 / 135;
+export const SLAM_S = 1.92;
+export const BED_S = 8 * BAR_S;
+export const FILL_S = BAR_S / 2;
+export const RISE_S = 2 * BAR_S;
+export const BUILD_S = SLAM_S + 2 * BAR_S;
+export const FILL_AT = 3 * BED_S;
+export const RISE_AT = FILL_AT + FILL_S;
+export const QUESTION_AT = RISE_AT + RISE_S;
+export const DROP_AT = QUESTION_AT + BUILD_S;
+export const END_AT = DROP_AT + 16 * BAR_S;

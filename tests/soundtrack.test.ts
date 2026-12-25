@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S } from '../components/musicCuts';
 
 const bar = 240 / 135;
 const part = 58.81;
@@ -7,12 +8,15 @@ const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} 
 
 // Exercise the actual scheduler with an audio clock, without a browser,
 // private assets or a real-time wait. Each case starts a new guest.
-async function guest() {
-  const starts: { at: number; offset: number; duration?: number }[] = [];
+async function guest(mobile = false) {
+  const starts: { at: number; offset: number; duration?: number; loopStart?: number; loopEnd?: number }[] = [];
+  const requests: string[] = [];
   const stops: number[] = [];
   const ramps: number[] = [];
   let cutAt = -1;
   class Node {
+    loopStart?: number;
+    loopEnd?: number;
     gain = {
       value: 1,
       cancelScheduledValues() {},
@@ -20,7 +24,9 @@ async function guest() {
       linearRampToValueAtTime(value: number) { ramps.push(value); },
     };
     connect(to: Node) { return to; }
-    start(at: number, offset: number, duration?: number) { starts.push({ at, offset, duration }); }
+    start(at: number, offset: number, duration?: number) {
+      starts.push({ at, offset, duration, loopStart: this.loopStart, loopEnd: this.loopEnd });
+    }
     stop(at: number) { stops.push(at); }
   }
   class Clock {
@@ -48,9 +54,13 @@ async function guest() {
     document: { addEventListener() {}, hidden: false },
     AudioContext: class { constructor() { return clock; } },
     OfflineAudioContext: Clock,
-    fetch: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }),
+    fetch: async (url: string) => {
+      requests.push(url);
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(1) };
+    },
   });
   Object.assign(process.env, {
+    NEXT_PUBLIC_MUSIC_PACK_URL: mobile ? 'pack' : '',
     NEXT_PUBLIC_MUSIC_URL: 'full',
     NEXT_PUBLIC_MUSIC_STEMS_URL: 'stems',
     NEXT_PUBLIC_MUSIC_INTRO_URL: 'intro',
@@ -61,8 +71,50 @@ async function guest() {
   await music.startSound();
   clock.currentTime = 8;
   music.settleSound();
-  return { music, clock, starts, stops, ramps, cut: () => cutAt };
+  return { music, clock, starts, stops, ramps, requests, cut: () => cutAt };
 }
+
+test('mobile: unlocks and both accents use the same preloaded edit, never the full song', async () => {
+  const { music, clock, starts, ramps, requests } = await guest(true);
+  assert.deepEqual(ramps.slice(-4), [0.65, 0, 0, 0]);
+  for (let i = 0; i < 3; i++) {
+    near(starts[i + 1].loopStart!, i * BED_S);
+    near(starts[i + 1].loopEnd!, (i + 1) * BED_S);
+    near(starts[i + 1].offset - i * BED_S, bar);
+  }
+  music.setLayers(1);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
+  music.playAccent('name');
+  near(starts[5].offset, FILL_AT);
+  near(starts[5].duration!, FILL_S);
+  assert.ok(starts[5].at - clock.currentTime < 0.24);
+  clock.currentTime += 2;
+  music.setLayers(2);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
+  music.playAccent('second-send');
+  near(starts[6].offset, RISE_AT);
+  near(starts[6].duration!, RISE_S);
+  music.warmTicketSound();
+  const ms = music.ticketSound()!;
+  near(starts[7].offset, QUESTION_AT);
+  near(starts[7].loopStart!, DROP_AT);
+  near(starts[7].loopEnd!, END_AT);
+  near(ms / 1000, 0.04 + 1.92 + 2 * bar + clock.outputLatency);
+  music.setLayers(3);
+  assert.equal(music.ticketSound(), null);
+  assert.equal(starts.length, 8);
+  assert.deepEqual(requests, ['intro', 'pack']);
+});
+
+test('mobile: closing or restoring a ticket fades into the song without replaying the question', async () => {
+  const { music, starts, ramps } = await guest(true);
+  music.setLayers(3);
+  music.setLayers(1);
+  music.playAccent('second-send');
+  assert.deepEqual(ramps.slice(-4), [0, 0, 0, 1]);
+  assert.equal(starts.length, 5);
+  assert.ok(starts[4].offset >= DROP_AT);
+});
 
 test('opening skips dialogue, then a paid ticket cuts to the same question, answer and drop', async () => {
   const { music, clock, starts, stops, ramps, cut } = await guest();

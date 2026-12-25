@@ -19,7 +19,9 @@ import { Opening } from '@/components/Opening';
 import { SoundButton } from '@/components/SoundButton';
 import { acceptSlam } from '@/components/slam';
 import {
+  hasTicketDrop,
   msToBeat,
+  playAccent,
   preloadSound,
   setLayers,
   settleSound,
@@ -697,15 +699,19 @@ export default function Home() {
       settleSound();
 
       if (soundcheck) {
-        const warm = warmTicketSound();
+        void warmTicketSound();
         const check = (text: string, label: string) =>
-          showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label });
+          showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label, instant: true });
         await check('DRUMS', 'ACCEPT');
         setLayers(1);
-        await check('DRUMS + BASS', 'I SENT IT');
+        await check('DRUMS + BASS', 'CONFIRM NAME');
+        playAccent('name');
+        await check('NAME CONFIRMED', 'I SENT IT');
         setLayers(2);
-        const fullDrop = await warm;
-        await check('DRUMS + BASS + SYNTHS', 'TEST TICKET DROP');
+        await check('DRUMS + BASS + SYNTHS', 'SEND SECOND INVITE');
+        playAccent('second-send');
+        await check('BOTH INVITES SENT', 'TEST TICKET DROP');
+        const fullDrop = hasTicketDrop();
         const ms = ticketSound();
         if (ms === null) {
           await check('SOUND NOT READY OR MUTED.', 'REPLAY');
@@ -1883,9 +1889,6 @@ export default function Home() {
         // The link already sits inside `text`; passing `url` as well makes
         // some targets append it a second time.
         await nav.share({ text });
-        inv.shared = true;
-        sess.inviteSent = true;
-        saveSession();
       } catch {
         // Dismissing the sheet lands here too, so stay neutral. Nothing is
         // marked sent, so the same invitation stays in front of them.
@@ -1893,12 +1896,29 @@ export default function Home() {
         print([L('NOT SENT YET — TAP AGAIN WHEN READY', 'dim')]);
         return;
       }
-      // Said on the next card rather than this one, which is about to go.
-      await advance([L(`INVITE ${slot} SENT.`, 'dim'), BLANK]);
+      await confirmSent(sess, inv);
     } else {
       // No share sheet (desktop, some in-app browsers) — fall back to copy.
       await copyAndHold(slot);
     }
+  }
+
+  /** Native share and I SENT IT are the same win. Copying or dismissing
+   *  the sheet earns nothing, and a replacement isn't a second guest. */
+  async function confirmSent(sess: Session, inv: Invite) {
+    if (inv.shared) return;
+    const first = !sess.inviteSent;
+    inv.shared = true;
+    sess.inviteSent = true;
+    saveSession();
+    if (first) setLayers(2);
+    else if (
+      !inv.returned && !isExtraInvite(inv) && !nudgeRef.current &&
+      sess.invites.some(i => i !== inv && !isExtraInvite(i) && (i.shared || i.status === 'accepted'))
+    ) {
+      playAccent('second-send');
+    }
+    await advance([L(`INVITE ${inv.slot} SENT.`, 'dim'), BLANK]);
   }
 
   /**
@@ -1942,7 +1962,6 @@ export default function Home() {
   async function advance(carry: Line[] = []) {
     const sess = sessionRef.current;
     if (!sess) return;
-    if (sess.inviteSent) setLayers(2);
     const more = nextInvite(sess.invites, !!sess.full, backSlotRef.current);
     // The last one's "sent" needs no saying: the next card opens on the board
     // that says so.
@@ -2068,6 +2087,7 @@ export default function Home() {
       };
       sessionRef.current = session;
       saveSession();
+      playAccent('name');
       if (ticketsOn() && cfgNow().ticketMode !== 'link') void warmTicketSound();
       // In: the clock on their code stops, and their number takes its place.
       setChainBar((c) =>
@@ -2309,11 +2329,7 @@ export default function Home() {
       inputRef.current?.focus({ preventScroll: true });
       const sess = sessionRef.current;
       const inv = sess?.invites.find((i) => i.slot === slot);
-      if (!sess || !inv || inv.shared) return;
-      inv.shared = true;
-      sess.inviteSent = true;
-      saveSession();
-      await advance([L(`INVITE ${slot} SENT.`, 'dim'), BLANK]);
+      if (sess && inv) await confirmSent(sess, inv);
     }
   }
 
