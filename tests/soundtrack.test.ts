@@ -104,7 +104,7 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236, settle =
   music.unlockSound();
   await music.startSound();
   if (settle) {
-    clock.currentTime = 8;
+    clock.currentTime = 12;
     music.settleSound();
   }
   return { music, clock, starts, stops, ramps, fades, playing, requests, cut: () => cutAt, receipt: () => receipt };
@@ -130,13 +130,18 @@ test('intro crossfades once, then unlocks take half, one and two beats without d
   }
 });
 
-test('opening hand-off lands on the drum entrance, with the bass already in', async () => {
-  const { music, clock, starts, ramps } = await guest(true, PACK_END, false);
-  // The pack cannot take over before the first bar, which is when the drums enter.
-  near(starts[1].at, 1.92 + bar);
-  clock.currentTime = 1.92 + bar + 0.05;
+test('opening hand-off waits until the fifth intro bar has played', async () => {
+  const { music, clock, starts, ramps, playing } = await guest(true, PACK_END, false);
+  // The pack cannot take over on the first bar line: the fifth bar still
+  // has to play, then the handoff lands on the following bar line.
+  near(starts[0].loopStart!, 1.92 + 2.5 * bar);
+  near(starts[0].loopEnd!, 1.92 + 5 * bar + beat);
+  near(starts[1].at, 1.92 + 5 * bar);
+  assert.ok(starts[1].at > 1.92 + bar);
+  clock.currentTime = 1.92 + 5 * bar + 0.05;
   music.settleSound();
   assert.deepEqual(ramps.slice(-4), [0.65, 0, 0, 0]);
+  assert.equal(playing[0].loop, true);
 });
 
 test('mobile: unlocks and both accents use the same preloaded edit, never the full song', async () => {
@@ -145,7 +150,7 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   for (let i = 0; i < 3; i++) {
     near(starts[i + 1].loopStart!, i * BED_S);
     near(starts[i + 1].loopEnd!, (i + 1) * BED_S);
-    near(starts[i + 1].offset - i * BED_S, bar);
+    near(starts[i + 1].offset - i * BED_S, 5 * bar);
   }
   music.setLayers(1);
   assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);

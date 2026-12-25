@@ -31,7 +31,7 @@ const SRC = STEMS || FULL;
  *  late. */
 const CLIP = STEMS ? process.env.NEXT_PUBLIC_MUSIC_INTRO_URL : undefined;
 // Loop the instrumental only. The answer starts in bar 6.
-const CLIP_BARS = 4;
+const CLIP_BARS = 5;
 /** With stems, the one file holds the track four times over, a part every
  *  PART_S seconds, each laid out as above: drums, bass, the rest (mids and
  *  synths), vocals. They play together, and each step the guest takes brings
@@ -319,7 +319,9 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   src.buffer = b;
   src.loop = true;
   src.loopStart = SLAM_S + (CLIP_BARS / 2) * BAR_S;
-  src.loopEnd = SLAM_S + CLIP_BARS * BAR_S;
+  // The file holds one extra beat past the fifth bar so the handoff
+  // crossfade does not wrap the clip.
+  src.loopEnd = Math.min(b.duration, SLAM_S + CLIP_BARS * BAR_S + BEAT_S);
   const level = c.createGain();
   src.connect(level).connect(analyser!);
   src.start(Math.max(now, zero), Math.max(0, now - zero));
@@ -330,8 +332,9 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   loadTrack();
   const track = await buffer;
   if (!track) return;
-  // The next bar line, at the place the song would have reached by then.
-  const bar = Math.max(1, Math.ceil((c.currentTime + 0.1 - slam) / BAR_S));
+  // Hold the pack until the intro's fifth bar has played, then take the
+  // next bar line. An earlier handoff would replace the longer intro.
+  const bar = Math.max(CLIP_BARS, Math.ceil((c.currentTime + 0.1 - slam) / BAR_S));
   const at = slam + bar * BAR_S;
   const round = BARS - LOOP_BAR;
   const from = PACK || bar < BARS ? bar : LOOP_BAR + ((bar - LOOP_BAR) % round);
@@ -385,11 +388,11 @@ function play(c: AudioContext, b: AudioBuffer, when: number, offset: number, out
   }
 }
 
-/** The last four counts of the opening: one bar after the hit. Drums
- *  stay out until then so the bass has the drop, and they are in before
- *  the reading cards settle onto the drum bed. */
+/** The fifth bar of the opening. Drums stay out for the first four bars
+ *  so the bass has the drop, then play the fifth bar before the pack
+ *  takes over on the next bar line. */
 function drumsIn() {
-  return (dropAt ?? 0) + BAR_S;
+  return (dropAt ?? 0) + 4 * BAR_S;
 }
 
 function openingLevel(i: number, when: number) {
