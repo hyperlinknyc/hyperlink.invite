@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { INTRO_MS, Logo } from './Logo';
+import { soundMs } from './soundtrack';
 
 /** The opening: the mark builds a piece at a time (the dash, the left half,
  *  the right half), slams together on the track's drop, the chain slides in
@@ -209,10 +210,12 @@ export function Opening({
           startRef.current?.(false);
         } else if (broken || reel.failed || waited > START_WAIT_MS) return drawn();
       } else {
-        clock += dt;
+        // The sound leads where there is any: the film waits for it, and
+        // drops pictures to keep up, rather than run on a clock of its own.
+        clock = soundMs() ?? clock + dt;
         const want = Math.floor((clock * FPS) / 1000);
         if (want >= reel.count) return finish();
-        ask(shown + 1, reel);
+        ask(Math.max(shown + 1, want), reel);
         // The newest frame that is both due and ready.
         let next = want;
         while (next > shown && !pics.has(next)) next--;

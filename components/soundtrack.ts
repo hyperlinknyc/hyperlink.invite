@@ -11,6 +11,12 @@
  *  SLAM_S of lead-in, the drop, then BARS that loop, at 135 BPM. */
 const STEMS = process.env.NEXT_PUBLIC_MUSIC_STEMS_URL;
 const SRC = STEMS || process.env.NEXT_PUBLIC_MUSIC_URL;
+/** With stems, a small clip of the whole track's start: the film opens on it,
+ *  so nobody waits for the stems, which take over from it on a bar line. It
+ *  runs CLIP_BARS past the drop, and goes round the last half if they are
+ *  late. */
+const CLIP = STEMS ? process.env.NEXT_PUBLIC_MUSIC_INTRO_URL : undefined;
+const CLIP_BARS = 8;
 /** With stems, the one file holds the track four times over, a part every
  *  PART_S seconds, each laid out as above: drums, bass, the rest (mids and
  *  synths), vocals. They play together, and each step the guest takes brings
@@ -41,6 +47,7 @@ const FADE_IN_S = 0.15;
 let ctx: AudioContext | null = null;
 let data: Promise<ArrayBuffer | null> | null = null;
 let buffer: Promise<AudioBuffer | null> | null = null;
+let clip: Promise<AudioBuffer | null> | null = null;
 let analyser: AnalyserNode | null = null;
 let muteGain: GainNode | null = null;
 let muted = false;
@@ -51,11 +58,24 @@ let dropAt: number | null = null;
 let parts: GainNode[] = [];
 /** The film is over: from here only what has been earned plays. */
 let settled = false;
+/** The sound began with the film, so the film keeps to it. */
+let onTime = false;
 let layers = 0;
 let bins = new Float32Array(0);
 
 /** Fetch early, so the film does not wait on it. */
 export function preloadSound() {
+  if (!SRC) return;
+  if (!CLIP) return loadTrack();
+  clip ??= fetch(CLIP)
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .then((d) => (d ? new OfflineAudioContext(1, 1, 48000).decodeAudioData(d) : null))
+    .catch(() => null);
+  // No clip after all: the whole track has to do.
+  void clip.then((b) => b ?? loadTrack());
+}
+
+function loadTrack() {
   if (!SRC) return;
   data ??= fetch(SRC)
     .then((r) => (r.ok ? r.arrayBuffer() : null))
@@ -128,7 +148,12 @@ export function unlockSound() {
  *  and cost the guest the club before the slam. Never holds longer than
  *  READY_WAIT_MS. */
 export function soundReady(): Promise<unknown> {
-  return Promise.race([buffer, new Promise((r) => setTimeout(r, READY_WAIT_MS))]);
+  const sound = (clip ?? Promise.resolve(null)).then((b) => b ?? buffer);
+  // The clock has to be running too, or the film would leave without it.
+  return Promise.race([
+    Promise.all([sound, ctx?.resume().catch(() => {})]),
+    new Promise((r) => setTimeout(r, READY_WAIT_MS)),
+  ]);
 }
 
 /** `fromSlam`: no film to build up through, so begin where the door opens. */
@@ -148,12 +173,55 @@ export async function startSound(fromSlam = false) {
   // The analyzer sits before the mute, so the chain keeps moving on silent.
   analyser.connect(muteGain).connect(c.destination);
 
+  const opener = await clip;
+  if (opener) return openWith(c, opener, slam);
+  loadTrack();
   const b = await buffer;
   if (!b) return;
   // When the file's first moment plays, or played: a slow line, or no film,
   // skips what has already gone by, so the music stays on the film.
   const now = c.currentTime;
   const zero = slam - SLAM_S;
+  play(c, b, Math.max(now, zero), Math.max(0, now - zero));
+  dropAt = slam;
+  onTime = now - zero < 0.1;
+  if (settled) mix(BAR_S);
+  pulse();
+}
+
+/** The clip now, with the film, and the stems in its place once they land. */
+async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
+  const now = c.currentTime;
+  const zero = slam - SLAM_S;
+  const src = c.createBufferSource();
+  src.buffer = b;
+  src.loop = true;
+  src.loopStart = SLAM_S + (CLIP_BARS / 2) * BAR_S;
+  src.loopEnd = SLAM_S + CLIP_BARS * BAR_S;
+  const level = c.createGain();
+  src.connect(level).connect(analyser!);
+  src.start(Math.max(now, zero), Math.max(0, now - zero));
+  dropAt = slam;
+  onTime = now - zero < 0.1;
+  pulse();
+
+  loadTrack();
+  const track = await buffer;
+  if (!track) return;
+  // The next bar line, at the place the song would have reached by then.
+  const bar = Math.max(1, Math.ceil((c.currentTime + 0.1 - slam) / BAR_S));
+  const at = slam + bar * BAR_S;
+  const round = BARS - LOOP_BAR;
+  const from = bar < BARS ? bar : LOOP_BAR + ((bar - LOOP_BAR) % round);
+  play(c, track, at, SLAM_S + from * BAR_S);
+  level.gain.setValueAtTime(1, at);
+  level.gain.linearRampToValueAtTime(0, at + 0.01);
+  src.stop(at + 0.02);
+  if (settled) mix(BAR_S, at);
+}
+
+/** Every part, together, from `offset` seconds in. */
+function play(c: AudioContext, b: AudioBuffer, when: number, offset: number) {
   for (let i = 0; i < PARTS; i++) {
     const src = c.createBufferSource();
     src.buffer = b;
@@ -162,20 +230,17 @@ export async function startSound(fromSlam = false) {
     src.loopEnd = i * PART_S + SLAM_S + BARS * BAR_S;
     if (PARTS > 1) {
       parts[i] = c.createGain();
-      src.connect(parts[i]).connect(analyser);
-    } else src.connect(analyser);
-    src.start(Math.max(now, zero), i * PART_S + Math.max(0, now - zero));
+      src.connect(parts[i]).connect(analyser!);
+    } else src.connect(analyser!);
+    src.start(when, i * PART_S + offset);
   }
-  dropAt = slam;
-  if (settled) mix(BAR_S);
-  pulse();
 }
 
 /** Bring the parts to where the guest has got to, over `seconds`, from the
  *  next beat. The drop always gets a bar of the whole track first. */
-function mix(seconds: number) {
+function mix(seconds: number, after = 0) {
   if (!ctx || dropAt === null) return;
-  const t = Math.max(ctx.currentTime + msToBeat() / 1000, dropAt + BAR_S);
+  const t = Math.max(ctx.currentTime + msToBeat() / 1000, dropAt + BAR_S, after);
   parts.forEach((p, i) => {
     const to = i === 0 ? (layers ? 1 : BED) : i <= layers ? 1 : 0;
     p.gain.cancelScheduledValues(ctx!.currentTime);
@@ -200,11 +265,24 @@ export function setLayers(n: number) {
   if (settled) mix(0.05);
 }
 
+/** Where the film should be, in ms, to sit on what the guest is hearing: the
+ *  same clock the beats use. Null when there is no sound for it to keep to. */
+export function soundMs(): number | null {
+  const n = onTime ? heard() : null;
+  return n === null ? null : (n + FILM_SLAM_S) * 1000;
+}
+
+/** Seconds since the drop as the guest hears it, on mute too. */
+function heard(): number | null {
+  if (!ctx || dropAt === null || ctx.state !== 'running') return null;
+  return ctx.currentTime - (ctx.outputLatency || 0) - dropAt + LEAD_S;
+}
+
 /** Beats since the drop as the guest hears it, or null when nothing is heard.
  *  The loop is a whole number of bars, so it stays true round and round. */
 function beats(): number | null {
-  if (!ctx || dropAt === null || muted || ctx.state !== 'running') return null;
-  return (ctx.currentTime - (ctx.outputLatency || 0) - dropAt + LEAD_S) / BEAT_S;
+  const s = muted ? null : heard();
+  return s === null ? null : s / BEAT_S;
 }
 
 /** How long until the next beat lands, so a hit can be put on it. */
@@ -214,7 +292,7 @@ export function msToBeat(): number {
 }
 
 /** Sets --beat on the screen, 1 as a beat lands and dying away after it, for
- *  the chain and the card's edge to glow with (globals.css). */
+ *  the chain to glow with (globals.css). */
 function pulse() {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   let last = '';
@@ -224,6 +302,7 @@ function pulse() {
     const screen = document.querySelector<HTMLElement>('.crt');
     if (screen && v !== last) {
       screen.style.setProperty('--beat', v);
+      screen.toggleAttribute('data-beat', n !== null);
       last = v;
     }
     requestAnimationFrame(frame);
