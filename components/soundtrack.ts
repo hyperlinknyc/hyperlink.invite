@@ -9,8 +9,19 @@
 /** The track is not committed (this repository is public): its address comes
  *  from the build's settings. Without one the site is silent. The file is
  *  SLAM_S of lead-in, the drop, then BARS that loop, at 135 BPM. */
-const SRC = process.env.NEXT_PUBLIC_MUSIC_URL;
-const BARS = 88;
+const STEMS = process.env.NEXT_PUBLIC_MUSIC_STEMS_URL;
+const SRC = STEMS || process.env.NEXT_PUBLIC_MUSIC_URL;
+/** With stems, the one file holds the track four times over, a part every
+ *  PART_S seconds, each laid out as above: drums, bass, the rest (mids and
+ *  synths), vocals. They play together, and each step the guest takes brings
+ *  one in (setLayers). Shorter, to spare a phone's memory: BARS after the
+ *  drop, looping from LOOP_BAR, past the bars where only drums and bass play. */
+const PARTS = STEMS ? 4 : 1;
+const PART_S = 60;
+const BARS = STEMS ? 32 : 88;
+const LOOP_BAR = STEMS ? 4 : 0;
+/** The drums alone, under the cards before the yes. */
+const BED = 0.65;
 const BAR_S = 240 / 135;
 const BEAT_S = BAR_S / 4;
 /** How far ahead of the sound a flash is set off, to be seen on it: chosen by
@@ -36,6 +47,11 @@ let muted = false;
 let started = false;
 /** When the drop plays, or played, on the context's clock. */
 let dropAt: number | null = null;
+/** One gain per part, when there are stems. */
+let parts: GainNode[] = [];
+/** The film is over: from here only what has been earned plays. */
+let settled = false;
+let layers = 0;
 let bins = new Float32Array(0);
 
 /** Fetch early, so the film does not wait on it. */
@@ -138,15 +154,50 @@ export async function startSound(fromSlam = false) {
   // skips what has already gone by, so the music stays on the film.
   const now = c.currentTime;
   const zero = slam - SLAM_S;
-  const src = c.createBufferSource();
-  src.buffer = b;
-  src.loop = true;
-  src.loopStart = SLAM_S;
-  src.loopEnd = SLAM_S + BARS * BAR_S;
-  src.connect(analyser);
-  src.start(Math.max(now, zero), Math.max(0, now - zero));
+  for (let i = 0; i < PARTS; i++) {
+    const src = c.createBufferSource();
+    src.buffer = b;
+    src.loop = true;
+    src.loopStart = i * PART_S + SLAM_S + LOOP_BAR * BAR_S;
+    src.loopEnd = i * PART_S + SLAM_S + BARS * BAR_S;
+    if (PARTS > 1) {
+      parts[i] = c.createGain();
+      src.connect(parts[i]).connect(analyser);
+    } else src.connect(analyser);
+    src.start(Math.max(now, zero), i * PART_S + Math.max(0, now - zero));
+  }
   dropAt = slam;
+  if (settled) mix(BAR_S);
   pulse();
+}
+
+/** Bring the parts to where the guest has got to, over `seconds`, from the
+ *  next beat. The drop always gets a bar of the whole track first. */
+function mix(seconds: number) {
+  if (!ctx || dropAt === null) return;
+  const t = Math.max(ctx.currentTime + msToBeat() / 1000, dropAt + BAR_S);
+  parts.forEach((p, i) => {
+    const to = i === 0 ? (layers ? 1 : BED) : i <= layers ? 1 : 0;
+    p.gain.cancelScheduledValues(ctx!.currentTime);
+    p.gain.setValueAtTime(p.gain.value, t);
+    p.gain.linearRampToValueAtTime(to, t + seconds);
+  });
+}
+
+/** The film is over, or was skipped: strip back to what has been earned. */
+export function settleSound() {
+  if (settled) return;
+  settled = true;
+  mix(BAR_S);
+}
+
+/** How far the guest has got: 1 said yes (bass), 2 sent an invitation (mids
+ *  and synths), 3 in, with their ticket (vocals: the whole track). Only ever
+ *  adds. */
+export function setLayers(n: number) {
+  if (n <= layers) return;
+  layers = n;
+  if (settled) mix(0.05);
 }
 
 /** Beats since the drop as the guest hears it, or null when nothing is heard.

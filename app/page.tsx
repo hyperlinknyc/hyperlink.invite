@@ -18,7 +18,15 @@ import { lineText } from '@/components/lines';
 import { Opening } from '@/components/Opening';
 import { SoundButton } from '@/components/SoundButton';
 import { acceptSlam } from '@/components/slam';
-import { msToBeat, preloadSound, soundReady, startSound, unlockSound } from '@/components/soundtrack';
+import {
+  msToBeat,
+  preloadSound,
+  setLayers,
+  settleSound,
+  soundReady,
+  startSound,
+  unlockSound,
+} from '@/components/soundtrack';
 import {
   FALLBACK,
   reducedMotion,
@@ -413,6 +421,10 @@ export default function Home() {
    * the caller then has nothing more to do.
    */
   async function showCard(lines: Line[], o: CardOpts = {}): Promise<boolean> {
+    // The music follows where they are: each card brings in what the steps
+    // behind it have earned, a returning guest's included.
+    const at = sessionRef.current;
+    if (at) setLayers(at.ticketPaid ? 3 : at.inviteSent ? 2 : 1);
     const me = ++cardSeqRef.current;
     const stale = () => cardSeqRef.current !== me;
     tapAheadRef.current = !!o.tapAhead;
@@ -671,6 +683,7 @@ export default function Home() {
         });
         setIntro('over');
       }
+      settleSound();
 
       const status = await statusP;
       if (status?.settings) settingsRef.current = status.settings;
@@ -1157,6 +1170,7 @@ export default function Home() {
     print([L(`> ${v}`, 'dim')]);
     if (['ACCEPT', 'A', 'YES', 'Y'].includes(v)) {
       acceptSlam(msToBeat());
+      setLayers(1);
       goStep('name');
       await showCard(namePromptLines(settingsRef.current, invitedNameRef.current), {
         input: true,
@@ -1175,6 +1189,7 @@ export default function Home() {
     print([L(`> ${v}`, 'dim')]);
     if (['ACCEPT', 'A', 'YES', 'Y'].includes(v)) {
       acceptSlam(msToBeat());
+      setLayers(1);
       goStep('name');
       await showCard(
         [
@@ -2401,6 +2416,8 @@ export default function Home() {
     cfg: Settings,
     o: { lead?: Line[]; final?: boolean } = {}
   ): Promise<boolean> {
+    // In: with or without a ticket to buy, this is the whole track.
+    setLayers(3);
     // The guest's own code rides along into the calendar event, so the
     // reminder on their phone is also the way back in.
     const code = sessionRef.current?.code;
