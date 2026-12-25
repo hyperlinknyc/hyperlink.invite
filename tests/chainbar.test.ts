@@ -129,10 +129,9 @@ test('the trace card draws the chain with names, and still fits a card', () => {
 
 test('the pitch names who picked them', () => {
   const text = (ls: ReturnType<typeof C.pitchLines>) => ls.map(lineText);
-  const s = SETTINGS.embedded;
-  assert.ok(text(C.pitchLines(s, 'Kera')).includes('KERA PICKED YOU.'));
+  assert.ok(text(C.pitchLines('Kera')).includes('KERA PICKED YOU.'));
   // A seed's invitation came from nobody.
-  assert.ok(text(C.pitchLines(s, null)).includes('SOMEONE PICKED YOU.'));
+  assert.ok(text(C.pitchLines(null)).includes('SOMEONE PICKED YOU.'));
 });
 
 test('a screen reader hears the chain once, without the ticking', () => {

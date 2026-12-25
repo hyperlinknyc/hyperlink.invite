@@ -1426,7 +1426,7 @@ export default function Home() {
         invitationLines(res.invitedName),
         // Who picked them (the nearest name above) and what the night is,
         // before any terms.
-        pitchLines(cfg, above[above.length - 1]?.name, typeof res.expiresIn === 'number'),
+        pitchLines(above[above.length - 1]?.name),
         planLines(res.spotsRemaining, res.capacity, cfg),
         rulesLines(),
         // The night itself, beside the answer.
