@@ -156,7 +156,8 @@ function eventDown(lines: string[]): string[] {
   const out = [...lines.slice(0, a), ...lines.slice(b + 1)];
   const chain = out.splice(out.indexOf(CHAIN_LINES[0]), CHAIN_LINES.length);
   assert.deepEqual(chain, CHAIN_LINES);
-  out.splice(a, 0, ...chain);
+  // Agreed since: the chain's first line is the pitch's now, said once.
+  out.splice(a, 0, ...chain.slice(1));
   out.splice(out.indexOf('[ACCEPT] OR [DECLINE]'), 0, ...block);
   return out;
 }
@@ -577,7 +578,9 @@ test('the pitch says who picked them, what it is, and how the chain works', () =
   ]);
   // Nothing on the DJ, the price, the head count or the date.
   assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b|COVER:|PAY WHAT|\$|\d/.test(l)));
-  // A seed: nobody to name.
+  // A seed is the host's own; a sender whose name is unknown is not.
+  assert.equal(text(C.pitchLines(null, true))[0], 'RYAN PICKED YOU.');
+  assert.equal(text(C.pitchLines('alex', true))[0], 'ALEX PICKED YOU.');
   assert.equal(text(C.pitchLines())[0], 'SOMEONE PICKED YOU.');
 });
 
@@ -837,9 +840,10 @@ test('the decision card holds the night itself, above the answer', () => {
     const at = lines.indexOf(t);
     assert.ok(at >= 0 && at < answer, `${t} is above the answer`);
   }
-  // And the welcome says what holding the link means, not where or when.
+  // And the welcome says neither where or when, nor the pitch's chain line.
   const welcome = C.invitationLines('Jo').map(lineText);
-  assert.ok(welcome.includes('THE CHAIN IS THE GUEST LIST.'));
+  assert.ok(welcome.includes('NOBODY CARES WHAT YOU DO IN HERE.'));
+  assert.ok(!welcome.some((l) => /GUEST LIST/i.test(l)));
   assert.ok(!welcome.includes(SETTINGS.off.hood));
 });
 
