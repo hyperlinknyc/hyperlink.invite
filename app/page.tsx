@@ -25,7 +25,9 @@ import {
   settleSound,
   soundReady,
   startSound,
+  ticketSound,
   unlockSound,
+  warmTicketSound,
 } from '@/components/soundtrack';
 import {
   FALLBACK,
@@ -208,7 +210,10 @@ export default function Home() {
    *  that is not going to open here. */
   const warmDesk = () => {
     const s = cfgNow();
-    if (s.ticketMode !== 'link') warmTicketDesk(codeRef.current, !!s.ticketTiers);
+    if (s.ticketMode !== 'link') {
+      warmTicketDesk(codeRef.current, !!s.ticketTiers);
+      void warmTicketSound();
+    }
   };
   // The strip is for a first pass only; a returning guest never sees it,
   // even when the steps they are dealt carry on from where they left off.
@@ -498,6 +503,7 @@ export default function Home() {
   const closingBoardRef = useRef<Line[]>([]);
   /** Link-mode ticket: opened once, so the cards move on once. */
   const ticketOpenedRef = useRef(false);
+  const ticketShownRef = useRef(false);
 
   /**
    * Cards 3–6, the only stretch with a way back. Nothing here calls the
@@ -545,7 +551,12 @@ export default function Home() {
     if (bootedRef.current) return;
     bootedRef.current = true;
     (async () => {
-      const statusP = fetch('/api/status').then((r) => r.json()).catch(() => null);
+      // Listen through the real mixer on a preview, without touching a
+      // session, an invitation, Stripe or even the status endpoint.
+      const soundcheck =
+        (process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview' || process.env.NODE_ENV === 'development') &&
+        new URLSearchParams(window.location.search).get('soundcheck') === '1';
+      const statusP = soundcheck ? null : fetch('/api/status').then((r) => r.json()).catch(() => null);
       const answered = new Promise<void>((r) => {
         answerRef.current = r;
       });
@@ -684,6 +695,31 @@ export default function Home() {
         setIntro('over');
       }
       settleSound();
+
+      if (soundcheck) {
+        const warm = warmTicketSound();
+        const check = (text: string, label: string) =>
+          showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label });
+        await check('DRUMS', 'ACCEPT');
+        setLayers(1);
+        await check('DRUMS + BASS', 'I SENT IT');
+        setLayers(2);
+        const fullDrop = await warm;
+        await check('DRUMS + BASS + SYNTHS', 'TEST TICKET DROP');
+        const ms = ticketSound();
+        if (ms === null) {
+          await check('SOUND NOT READY OR MUTED.', 'REPLAY');
+        } else {
+          const drop = sleep(ms);
+          await showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L('VOCALS')], { instant: true });
+          await drop;
+          print([BLANK, L(fullDrop ? 'TICKET DROP · 1:41' : 'TICKET DROP · STEM FALLBACK')]);
+          setContinueLabel('REPLAY');
+          await waitTap();
+        }
+        window.location.reload();
+        return;
+      }
 
       const status = await statusP;
       if (status?.settings) settingsRef.current = status.settings;
@@ -1906,6 +1942,7 @@ export default function Home() {
   async function advance(carry: Line[] = []) {
     const sess = sessionRef.current;
     if (!sess) return;
+    if (sess.inviteSent) setLayers(2);
     const more = nextInvite(sess.invites, !!sess.full, backSlotRef.current);
     // The last one's "sent" needs no saying: the next card opens on the board
     // that says so.
@@ -2031,6 +2068,7 @@ export default function Home() {
       };
       sessionRef.current = session;
       saveSession();
+      if (ticketsOn() && cfgNow().ticketMode !== 'link') void warmTicketSound();
       // In: the clock on their code stops, and their number takes its place.
       setChainBar((c) =>
         c && {
@@ -2346,11 +2384,33 @@ export default function Home() {
       saveSession();
     }
     setPhase('end');
+    // Save payment first. The music and QR fetch start together, independently
+    // of the extra-invite lookup. A free ticket keeps the ordinary path.
+    const free = paid?.tier && !paid.tier.price && !paid.camera;
+    const ms = free ? null : ticketSound();
+    const drop = ms === null ? null : sleep(ms);
+    const pass = drop && !addressAfterPayRef.current ? fetchTicket(sess?.code) : null;
     // A tier that comes with an extra invitation: the node minted it as the
     // payment settled, whichever way the news came. Read before the paid
     // card, so the card mentions it only when it is really there (a room
     // that sealed in the meantime has nobody left to invite).
-    const extra = sess && !addressAfterPayRef.current ? await unsentExtraInvites() : 0;
+    const extraPending = sess && !addressAfterPayRef.current ? unsentExtraInvites() : 0;
+    if (drop && pass) {
+      // Show confirmation immediately. Append the actual ticket on the
+      // downbeat, without a card transition. A slow pass gets another
+      // chance on the closing cards; never hold up the receipt for it.
+      const ready = Promise.race([pass, drop.then(() => null)]);
+      if (!(await showCard([L('> PAYMENT CONFIRMED', 'dim')], { instant: true }))) return;
+      const ticket = await ready;
+      if (ticket) {
+        await drop;
+        ticketShownRef.current = true;
+        print([BLANK, ...ticketCardLines(ticket.view, { name: ticket.name }, 'alone')]);
+        setContinueLabel('VIEW RECEIPT');
+        await waitTap();
+      }
+    }
+    const extra = await extraPending;
     const ok = await showCard(
       paidLines({
         position: sess?.seat ?? sess?.position,
@@ -2437,7 +2497,7 @@ export default function Home() {
       : doneLines(cfg, code, held || undefined, noInstagram, head);
     // The ticket is fetched while the Done card is read, so it is in hand by
     // the time the colour lands.
-    const ticketP = fetchTicket(code);
+    const ticketP = ticketShownRef.current ? null : fetchTicket(code);
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return true;
     const ticket = await Promise.race([ticketP, sleep(TICKET_WAIT_MS).then(() => null)]);
     const animate = claimChainReveal();

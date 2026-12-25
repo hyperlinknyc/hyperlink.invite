@@ -2,21 +2,23 @@
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
 // first tap (phones play nothing without one). The track starts with the
-// opening film, its drop lands as the mark slams shut, and it loops at the same
-// level for as long as the guest stays.
+// opening film, its drop lands as the mark slams shut, and guests unlock
+// the layers as they go. A new payment gets its own cut before the loop.
 // The chain's analyzer reads it (see chainWave.ts).
 
 /** The track is not committed (this repository is public): its address comes
  *  from the build's settings. Without one the site is silent. The file is
  *  SLAM_S of lead-in, the drop, then BARS that loop, at 135 BPM. */
 const STEMS = process.env.NEXT_PUBLIC_MUSIC_STEMS_URL;
-const SRC = STEMS || process.env.NEXT_PUBLIC_MUSIC_URL;
+const FULL = process.env.NEXT_PUBLIC_MUSIC_URL;
+const SRC = STEMS || FULL;
 /** With stems, a small clip of the whole track's start: the film opens on it,
  *  so nobody waits for the stems, which take over from it on a bar line. It
  *  runs CLIP_BARS past the drop, and goes round the last half if they are
  *  late. */
 const CLIP = STEMS ? process.env.NEXT_PUBLIC_MUSIC_INTRO_URL : undefined;
-const CLIP_BARS = 8;
+// Loop the instrumental only. The answer starts in bar 6.
+const CLIP_BARS = 4;
 /** With stems, the one file holds the track four times over, a part every
  *  PART_S seconds, each laid out as above: drums, bass, the rest (mids and
  *  synths), vocals. They play together, and each step the guest takes brings
@@ -39,6 +41,10 @@ const READY_WAIT_MS = 4000;
 const SLAM_S = 1.92;
 /** The same hit in the film: the track and the film start together. */
 const FILM_SLAM_S = SLAM_S;
+// The second drop in the full mix (1:41.476), beyond the shorter stems.
+const TICKET_DROP_S = SLAM_S + 56 * BAR_S;
+const DROP_BARS = 4;
+const BUILD_S = SLAM_S + 2 * BAR_S;
 /** How loud it all plays, of the file's full level. */
 const VOLUME = 0.4;
 const FADE_OUT_S = 0.04;
@@ -48,6 +54,8 @@ let ctx: AudioContext | null = null;
 let data: Promise<ArrayBuffer | null> | null = null;
 let buffer: Promise<AudioBuffer | null> | null = null;
 let clip: Promise<AudioBuffer | null> | null = null;
+let dropClip: AudioBuffer | null = null;
+let warmingDrop: Promise<boolean> | null = null;
 let analyser: AnalyserNode | null = null;
 let muteGain: GainNode | null = null;
 let muted = false;
@@ -56,6 +64,7 @@ let started = false;
 let dropAt: number | null = null;
 /** One gain per part, when there are stems. */
 let parts: GainNode[] = [];
+let sources: AudioBufferSourceNode[] = [];
 /** The film is over: from here only what has been earned plays. */
 let settled = false;
 /** The sound began with the film, so the film keeps to it. */
@@ -89,6 +98,27 @@ function loadTrack() {
 
 const decode = (c: BaseAudioContext) =>
   data!.then((d) => (d ? c.decodeAudioData(d.slice(0)).catch(() => null) : null));
+
+/** After acceptance, off the opening's critical path. Keep just four bars
+ *  from the long mix. Neither checkout nor the ticket waits for a download. */
+export function warmTicketSound() {
+  if (!STEMS || !FULL || !ctx) return false;
+  const c = ctx;
+  return (warmingDrop ??= fetch(FULL)
+    .then(async (r) => {
+      if (!r.ok) return false;
+      const full = await c.decodeAudioData(await r.arrayBuffer());
+      const start = Math.round(TICKET_DROP_S * full.sampleRate);
+      const length = Math.ceil(DROP_BARS * BAR_S * full.sampleRate);
+      if (full.length < start + length) return false;
+      const cut = c.createBuffer(full.numberOfChannels, length, full.sampleRate);
+      for (let ch = 0; ch < full.numberOfChannels; ch++)
+        cut.copyToChannel(full.getChannelData(ch).subarray(start, start + length), ch);
+      dropClip = cut;
+      return true;
+    })
+    .catch(() => false));
+}
 
 const resume = () => {
   if (ctx && ctx.state !== 'running' && !document.hidden) void ctx.resume().catch(() => {});
@@ -182,11 +212,28 @@ export async function startSound(fromSlam = false) {
   // skips what has already gone by, so the music stays on the film.
   const now = c.currentTime;
   const zero = slam - SLAM_S;
-  play(c, b, Math.max(now, zero), Math.max(0, now - zero));
+  if (STEMS) leadIn(c, b, slam);
+  const start = STEMS ? Math.max(now, slam) : Math.max(now, zero);
+  play(c, b, start, start - zero);
   dropAt = slam;
   onTime = now - zero < 0.1;
   if (settled) mix(BAR_S);
   pulse();
+}
+
+/** Replace the opening dialogue with a rising instrumental pickup. The
+ *  original drop still hits the film at 1.92s, even with no intro clip. */
+function leadIn(c: AudioContext, b: AudioBuffer, slam: number) {
+  const now = c.currentTime;
+  if (now >= slam) return;
+  const src = c.createBufferSource();
+  src.buffer = b;
+  const level = c.createGain();
+  level.gain.setValueAtTime(0, now);
+  level.gain.linearRampToValueAtTime(0.65, slam - Math.min(0.03, (slam - now) / 2));
+  level.gain.linearRampToValueAtTime(0, slam);
+  src.connect(level).connect(analyser!);
+  src.start(now, SLAM_S + 2 * BAR_S - (slam - now), slam - now);
 }
 
 /** The clip now, with the film, and the stems in its place once they land. */
@@ -200,7 +247,8 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   src.loopEnd = SLAM_S + CLIP_BARS * BAR_S;
   const level = c.createGain();
   src.connect(level).connect(analyser!);
-  src.start(Math.max(now, zero), Math.max(0, now - zero));
+  leadIn(c, b, slam);
+  src.start(Math.max(now, slam), SLAM_S + Math.max(0, now - slam));
   dropAt = slam;
   onTime = now - zero < 0.1;
   pulse();
@@ -229,7 +277,10 @@ function play(c: AudioContext, b: AudioBuffer, when: number, offset: number) {
     src.loopStart = i * PART_S + SLAM_S + LOOP_BAR * BAR_S;
     src.loopEnd = i * PART_S + SLAM_S + BARS * BAR_S;
     if (PARTS > 1) {
+      sources[i] = src;
       parts[i] = c.createGain();
+      // A very late hand-off may be in the middle of the dialogue.
+      if (i === 3 && settled && layers < 3) parts[i].gain.value = 0;
       src.connect(parts[i]).connect(analyser!);
     } else src.connect(analyser!);
     src.start(when, i * PART_S + offset);
@@ -263,6 +314,65 @@ export function setLayers(n: number) {
   if (n <= layers) return;
   layers = n;
   if (settled) mix(0.05);
+}
+
+/** A new payment, never a restored session. Return the time to the drop as
+ *  heard at the speaker, or null to keep the ordinary, immediate card flow. */
+export function ticketSound(): number | null {
+  const c = ctx;
+  const stems = sources[0]?.buffer;
+  if (layers >= 3) return null;
+  if (c && stems && analyser && !muted && !document.hidden && c.state === 'running') {
+    try {
+      return scheduleTicket(c, stems);
+    } catch {
+      // The browser may interrupt audio during checkout. Keep the receipt
+      // and ticket available even if it won't start another source.
+    }
+  }
+  setLayers(3);
+  return null;
+}
+
+function scheduleTicket(c: AudioContext, stems: AudioBuffer): number {
+  // The question, the two-bar answer, then the kick. Schedule everything
+  // on one clock so a busy Stripe teardown can't stretch either cut.
+  const now = c.currentTime;
+  const at = now + FADE_OUT_S;
+  const hit = at + BUILD_S;
+  const shot = (b: AudioBuffer, offset: number, when: number, duration: number) => {
+    const src = c.createBufferSource();
+    src.buffer = b;
+    const level = c.createGain();
+    src.connect(level).connect(analyser!);
+    level.gain.setValueAtTime(0, when);
+    level.gain.linearRampToValueAtTime(1, when + 0.004);
+    level.gain.setValueAtTime(1, when + duration - 0.012);
+    level.gain.linearRampToValueAtTime(0, when + duration);
+    src.start(when, offset, duration);
+  };
+  shot(stems, 3 * PART_S, at, SLAM_S);
+  // Keep the build's drums and bass, but replace the repeated question at
+  // the end of the build with the synth and vocal response from bar six.
+  for (let i = 0; i < PARTS; i++) {
+    const bar = i < 2 ? 14 : 6;
+    shot(stems, i * PART_S + SLAM_S + bar * BAR_S, at + SLAM_S, 2 * BAR_S);
+  }
+  if (dropClip) shot(dropClip, 0, hit, DROP_BARS * BAR_S);
+  parts.forEach((part, i) => {
+    const g = part.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0, at);
+    sources[i].stop(at);
+  });
+  layers = 3;
+  dropAt = hit;
+  // If the long mix isn't ready, the stems have a matching downbeat at
+  // bar 16. Either path continues with all four layers in phase.
+  const bars = dropClip ? DROP_BARS : 0;
+  play(c, stems, hit + bars * BAR_S, SLAM_S + (16 + bars) * BAR_S);
+  return (hit - now + (c.outputLatency || 0)) * 1000;
 }
 
 /** Where the film should be, in ms, to sit on what the guest is hearing: the
