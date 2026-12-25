@@ -293,15 +293,21 @@ async function openWith(c: AudioContext, b: AudioBuffer, slam: number) {
   const at = slam + bar * BAR_S;
   const round = BARS - LOOP_BAR;
   const from = PACK || bar < BARS ? bar : LOOP_BAR + ((bar - LOOP_BAR) % round);
-  play(c, track, at, SLAM_S + from * BAR_S);
+  // Crossfade the two phase-aligned rhythm sections over one beat. Keep
+  // this gain separate so a quick ACCEPT can't cancel the handoff.
+  const incoming = c.createGain();
+  incoming.connect(analyser!);
+  incoming.gain.setValueAtTime(0, at);
+  incoming.gain.linearRampToValueAtTime(1, at + BEAT_S);
+  play(c, track, at, SLAM_S + from * BAR_S, incoming);
   level.gain.setValueAtTime(1, at);
-  level.gain.linearRampToValueAtTime(0, at + 0.01);
-  src.stop(at + 0.02);
+  level.gain.linearRampToValueAtTime(0, at + BEAT_S);
+  src.stop(at + BEAT_S);
   if (settled) mix(BAR_S, at);
 }
 
 /** Every part, together, from `offset` seconds in. */
-function play(c: AudioContext, b: AudioBuffer, when: number, offset: number) {
+function play(c: AudioContext, b: AudioBuffer, when: number, offset: number, output: AudioNode = analyser!) {
   bedStarts = when;
   for (let i = 0; i < PARTS; i++) {
     const src = c.createBufferSource();
@@ -322,8 +328,8 @@ function play(c: AudioContext, b: AudioBuffer, when: number, offset: number) {
       // A very late hand-off may be in the middle of the dialogue.
       if (PACK) parts[i].gain.value = settled ? levelFor(i) : Number(i < 2);
       else if (i === 3 && settled && layers < 3) parts[i].gain.value = 0;
-      src.connect(parts[i]).connect(analyser!);
-    } else src.connect(analyser!);
+      src.connect(parts[i]).connect(output);
+    } else src.connect(output);
     const position = PACK
       ? src.loopStart + (Math.max(0, offset - SLAM_S) % (src.loopEnd - src.loopStart))
       : i * PART_S + offset;
@@ -344,16 +350,23 @@ function nextHalfBeat(c: AudioContext) {
   return from + Math.ceil((c.currentTime + 0.012 - from) / step) * step;
 }
 
-/** Bring the parts to where the guest has got to, over `seconds`, from the
- *  next beat. The drop always gets a bar of the whole track first. */
+/** Pin the audible level before replacing an unfinished fade on a fast tap. */
+function hold(g: AudioParam, now: number) {
+  const level = g.value;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(level, now);
+  return level;
+}
+
+/** Start on the next half beat. The drop gets a bar of the whole track first. */
 function mix(seconds: number, after = 0) {
   if (!ctx || dropAt === null) return;
+  const now = ctx.currentTime;
   const t = Math.max(nextHalfBeat(ctx), dropAt + BAR_S, after);
   parts.forEach((p, i) => {
-    const to = levelFor(i);
-    p.gain.cancelScheduledValues(ctx!.currentTime);
-    p.gain.setValueAtTime(p.gain.value, t);
-    p.gain.linearRampToValueAtTime(to, t + seconds);
+    const level = hold(p.gain, now);
+    p.gain.setValueAtTime(level, t);
+    p.gain.linearRampToValueAtTime(levelFor(i), t + seconds);
   });
 }
 
@@ -370,7 +383,9 @@ export function settleSound() {
 export function setLayers(n: number) {
   if (n <= layers) return;
   layers = n;
-  if (settled) mix(0.05);
+  // A quick bass lift, a longer synth swell, then a two-beat crossfade
+  // for the full mix on return or closing. Card navigation never waits.
+  if (settled) mix(n === 1 ? BEAT_S / 2 : n === 2 ? BEAT_S : 2 * BEAT_S);
 }
 
 /** Only live confirmations get a fill; restoring a session just sets layers. */
@@ -379,20 +394,27 @@ export function playAccent(kind: 'name' | 'second-send') {
   const pack = sources[0]?.buffer;
   if (!PACK || !c || !pack || !analyser || muted || layers === 3 || document.hidden) return;
   const when = Math.max(bedStarts, nextHalfBeat(c));
+  endAccent(c.currentTime, when);
   const src = c.createBufferSource();
   src.buffer = pack;
   const gain = c.createGain();
   src.connect(gain).connect(analyser);
   const name = kind === 'name';
-  src.start(when, name ? FILL_AT : RISE_AT, name ? FILL_S : RISE_S);
-  endAccent(c.currentTime);
+  const duration = name ? FILL_S : RISE_S;
+  const peak = name ? 1 : 0.8;
+  gain.gain.value = 0;
+  gain.gain.setValueAtTime(0, when);
+  gain.gain.linearRampToValueAtTime(peak, when + (name ? BEAT_S / 8 : BEAT_S / 2));
+  gain.gain.setValueAtTime(peak, when + duration - (name ? BEAT_S / 4 : BEAT_S));
+  gain.gain.linearRampToValueAtTime(0, when + duration);
+  src.start(when, name ? FILL_AT : RISE_AT, duration);
   accent = { source: src, gain };
   src.onended = () => { if (accent?.source === src) accent = null; };
 }
 
-function endAccent(now: number, end = now + FADE_OUT_S) {
+function endAccent(now: number, end: number) {
   if (!accent) return;
-  accent.gain.gain.setValueAtTime(1, now);
+  hold(accent.gain.gain, now);
   accent.gain.gain.linearRampToValueAtTime(0, end);
   accent.source.stop(end);
   accent = null;
@@ -444,12 +466,10 @@ function playTicketEdit(c: AudioContext, pack: AudioBuffer, at: number) {
 function finishBed(now: number, voiceAt: number) {
   parts.forEach((part, i) => {
     const g = part.gain;
-    const level = g.value;
+    const level = hold(g, now);
     const underVoice = i === 0 ? 0.15 : i === 2 ? 0.55 : 0;
     const tailBeats = i === 0 ? 0.5 : i === 2 ? 1.5 : 0;
     const end = voiceAt + tailBeats * BEAT_S;
-    g.cancelScheduledValues(now);
-    g.setValueAtTime(level, now);
     g.linearRampToValueAtTime(level * underVoice, voiceAt);
     if (tailBeats) g.linearRampToValueAtTime(0, end);
     sources[i].stop(end);
@@ -458,8 +478,7 @@ function finishBed(now: number, voiceAt: number) {
 }
 
 function scheduleTicket(c: AudioContext, stems: AudioBuffer, at: number) {
-  // The question, the two-bar answer, then the kick. Schedule everything
-  // on one clock so a busy Stripe teardown can't stretch either cut.
+  // Both lines fit in two bars. Use the same cut as the mobile pack.
   const hit = at + BUILD_S;
   const shot = (b: AudioBuffer, offset: number, when: number, duration: number) => {
     const src = c.createBufferSource();
@@ -472,12 +491,9 @@ function scheduleTicket(c: AudioContext, stems: AudioBuffer, at: number) {
     level.gain.linearRampToValueAtTime(0, when + duration);
     src.start(when, offset, duration);
   };
-  shot(stems, 3 * PART_S, at, SLAM_S);
-  // Keep the build's drums and bass, but replace the repeated question at
-  // the end of the build with the synth and vocal response from bar six.
   for (let i = 0; i < PARTS; i++) {
     const bar = i < 2 ? 14 : 6;
-    shot(stems, i * PART_S + SLAM_S + bar * BAR_S, at + SLAM_S, 2 * BAR_S);
+    shot(stems, i * PART_S + SLAM_S + bar * BAR_S, at, BUILD_S);
   }
   if (dropClip) shot(dropClip, 0, hit, DROP_BARS * BAR_S);
   finishBed(c.currentTime, at);

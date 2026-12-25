@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BAR_S, BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S, SLAM_S,
+  BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, QUESTION_AT, RISE_AT, RISE_S, SLAM_S,
 } from '../components/musicCuts';
 
 const dir = process.argv[2];
@@ -54,13 +54,11 @@ add(pack, FILL_AT, drums, bar(56) - FILL_S, FILL_S, 0.49);
 add(pack, RISE_AT, synth, bar(52), RISE_S, 1.35, 0.06, 0.12);
 add(pack, RISE_AT + BAR_S, drums, bar(55), BAR_S, 0.5, 0.12);
 
-// Take the original question once, then the answer over the rising drums.
-// The original build repeats the question, so leave its vocal out.
-add(pack, QUESTION_AT, voice, 0, SLAM_S, 1.05);
-const answer = QUESTION_AT + SLAM_S;
-add(pack, answer, voice, bar(6), 2 * BAR_S, 1.02);
-add(pack, answer, synth, bar(6), 2 * BAR_S, 0.66);
-add(pack, answer, drums, bar(54), 2 * BAR_S, 0.59);
+// Leave the old pickup slot silent. Start on the dialogue, with space for
+// the outgoing synth tail before the drums build into the drop.
+add(pack, QUESTION_AT, voice, bar(6), BUILD_S, 1.02);
+add(pack, QUESTION_AT, synth, bar(6), BUILD_S, 0.66, BAR_S / 4);
+add(pack, QUESTION_AT, drums, bar(54), BUILD_S, 0.59);
 for (const stem of [drums, bass, synth, voice])
   add(pack, DROP_AT, stem, bar(56), END_AT - DROP_AT, 0.7, 0.001);
 

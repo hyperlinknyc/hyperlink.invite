@@ -14,17 +14,23 @@ async function guest(mobile = false) {
   const requests: string[] = [];
   const stops: number[] = [];
   const ramps: number[] = [];
+  const fades: { from: number; to: number; start: number; end: number }[] = [];
   let cutAt = -1;
   class Node {
     loopStart?: number;
     loopEnd?: number;
     gain = {
       value: 1,
+      at: 0,
       cancelScheduledValues() {},
-      setValueAtTime() {},
-      linearRampToValueAtTime(value: number) {
-        ramps.push(value);
+      setValueAtTime(value: number, at: number) {
         this.value = value;
+        this.at = at;
+      },
+      linearRampToValueAtTime(value: number, at: number) {
+        fades.push({ from: this.value, to: value, start: this.at, end: at });
+        ramps.push(value);
+        this.setValueAtTime(value, at);
       },
     };
     connect(to: Node) { return to; }
@@ -75,11 +81,31 @@ async function guest(mobile = false) {
   await music.startSound();
   clock.currentTime = 8;
   music.settleSound();
-  return { music, clock, starts, stops, ramps, requests, cut: () => cutAt };
+  return { music, clock, starts, stops, ramps, fades, requests, cut: () => cutAt };
 }
 
+test('intro crossfades once, then unlocks take half, one and two beats without delaying the card', async () => {
+  const { music, clock, starts, stops, fades } = await guest(true);
+  const [incoming, outgoing] = fades;
+  near(incoming.start, starts[1].at);
+  near(outgoing.start, incoming.start);
+  near(incoming.end, outgoing.end);
+  near(outgoing.end, stops[0]);
+  near(incoming.end - incoming.start, beat);
+  assert.deepEqual([incoming.from, incoming.to, outgoing.from, outgoing.to], [0, 1, 1, 0]);
+  for (const n of [1, 2, 3]) {
+    music.setLayers(n);
+    const fade = fades.slice(-4)[n];
+    near(fade.from, 0);
+    near(fade.to, 1);
+    near(fade.end - fade.start, [0, 0.5, 1, 2][n] * beat);
+    assert.ok(fade.start >= clock.currentTime && fade.start - clock.currentTime < 0.24);
+    clock.currentTime += 2;
+  }
+});
+
 test('mobile: unlocks and both accents use the same preloaded edit, never the full song', async () => {
-  const { music, clock, starts, ramps, requests } = await guest(true);
+  const { music, clock, starts, ramps, fades, requests } = await guest(true);
   assert.deepEqual(ramps.slice(-4), [0.65, 0, 0, 0]);
   for (let i = 0; i < 3; i++) {
     near(starts[i + 1].loopStart!, i * BED_S);
@@ -92,18 +118,24 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   near(starts[5].offset, FILL_AT);
   near(starts[5].duration!, FILL_S);
   assert.ok(starts[5].at - clock.currentTime < 0.24);
+  near(fades.at(-1)!.end, starts[5].at + FILL_S);
+  assert.deepEqual(ramps.slice(-2), [1, 0]);
   clock.currentTime += 2;
   music.setLayers(2);
   assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
   music.playAccent('second-send');
   near(starts[6].offset, RISE_AT);
   near(starts[6].duration!, RISE_S);
+  near(fades.at(-1)!.end, starts[6].at + RISE_S);
+  assert.deepEqual(ramps.slice(-2), [0.8, 0]);
   music.warmTicketSound();
   const ms = music.ticketSound()!;
   near(starts[7].offset, QUESTION_AT);
+  near(starts[7].offset, RISE_AT + RISE_S + 1.92);
+  near(starts[7].loopStart! - starts[7].offset, 2 * bar);
   near(starts[7].loopStart!, DROP_AT);
   near(starts[7].loopEnd!, END_AT);
-  near(ms / 1000, starts[7].at - clock.currentTime + 1.92 + 2 * bar + clock.outputLatency);
+  near(ms / 1000, starts[7].at - clock.currentTime + 2 * bar + clock.outputLatency);
   music.setLayers(3);
   assert.equal(music.ticketSound(), null);
   assert.equal(starts.length, 8);
@@ -159,22 +191,20 @@ test('opening skips dialogue, then a paid ticket cuts to the same question, answ
   clock.currentTime = 83.27;
   const ms = music.ticketSound();
   assert.notEqual(ms, null);
-  const [question, drums, bass, mids, answer, drop, ...loop] = starts.slice(6);
-  const hit = question.at + 1.92 + 2 * bar;
+  const [drums, bass, mids, dialogue, drop, ...loop] = starts.slice(6);
+  const hit = dialogue.at + 2 * bar;
   near(ms! / 1000, hit - clock.currentTime + clock.outputLatency);
-  near(question.offset, 3 * part);
-  near(question.at + question.duration!, answer.at);
-  near(answer.offset, 3 * part + 1.92 + 6 * bar);
-  for (const s of [drums, bass, mids, answer]) near(s.at + s.duration!, hit);
+  near(dialogue.offset, 3 * part + 1.92 + 6 * bar);
+  for (const s of [drums, bass, mids, dialogue]) near(s.at + s.duration!, hit);
   near(drop.at, hit);
   assert.equal(loop.length, 4);
   loop.forEach((s, i) => {
     near(s.at, hit + 4 * bar);
     near(s.offset, i * part + 1.92 + 20 * bar);
-    near(stops[i + 1], question.at + [0.5, 0, 1.5, 0][i] * beat);
+    near(stops[i + 1], dialogue.at + [0.5, 0, 1.5, 0][i] * beat);
   });
   assert.equal(music.ticketSound(), null);
-  assert.equal(starts.length, 16);
+  assert.equal(starts.length, 15);
 });
 
 test('a late full mix uses the stems on the downbeat without waiting', async () => {
