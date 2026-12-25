@@ -2724,3 +2724,12 @@ a.ticket-btn:active {
 .line.pitch-head {
   font-weight: 800;
 }
+
+/* The trace's last line, for a guest invited by name: it waits for the trace
+   to be read, then glows in once, slowly. One fade, never a blink. */
+.line.welcome-late {
+  font-weight: 800;
+}
+.card .line.in.welcome-late {
+  animation: line-glow 800ms ease-out 1900ms backwards;
+}

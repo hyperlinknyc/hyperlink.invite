@@ -530,7 +530,10 @@ export function nodeRevealLines(
   network: number | null,
   /** The people above by first name, when the node sent them: the chain is
    *  drawn with names, which mean something, rather than seat numbers. */
-  names?: { above: { name: string }[]; more: boolean }
+  names?: { above: { name: string }[]; more: boolean },
+  /** Named by whoever sent it, so the recipient can tell at a glance whether
+   *  this was meant for them or reached them by accident. */
+  invitedName?: string | null
 ): Line[] {
   const chain =
     names && (names.above.length || lineage.length === 0)
@@ -549,6 +552,11 @@ export function nodeRevealLines(
     ...(network === null ? [] : [L(`  NETWORK      ${network} NODES ACTIVE`, 'dim')]),
     BLANK,
     L('> FIND THE OTHERS.'),
+    // Holds back until the trace has been read, then glows in on its own (see
+    // .welcome-late). Its row is there from the start, so nothing moves.
+    ...(invitedName
+      ? [L(`> WELCOME, ${invitedName.toUpperCase().slice(0, 20)}.`, 'welcome-late')]
+      : []),
   ];
 }
 
@@ -668,34 +676,11 @@ export function addressLines(a: { state: string; address?: string; at?: string }
   ];
 }
 
-/**
- * The invitation, as the cards it is read in. One screen used to carry all of
- * this, about forty lines that scrolled past before [ACCEPT]; nothing in it
- * changed, it was only cut where a reader would draw breath.
- *
- * Card 3: the invitation itself — who it is for. What the chain is waits for
- * the pitch, right after it, so it is said once. The event itself (edition, date, place) waits for
- * the decision card, so it is on screen when they answer.
- */
-export function invitationLines(invitedName?: string | null): Line[] {
-  return [
-    L('KEY ACCEPTED, DECRYPTING INVITATION ...', 'dim'),
-    BLANK,
-    // Named by whoever sent it, so the recipient can tell at a glance
-    // whether this was meant for them or reached them by accident.
-    ...(invitedName ? [L(`WELCOME, ${invitedName.toUpperCase()}`), BLANK] : []),
-    // A norm, not a rule, so it sits outside the numbered block. Matched
-    // construction so the pair reads as a single statement.
-    L('NOBODY CARES WHAT YOU DO OUT THERE'),
-    L('NOBODY CARES WHAT YOU DO IN HERE.'),
-  ];
-}
-
 /** Who a seed's invitation is from: seeds are sent by the host himself. */
 const SEED_SENDER = 'RYAN';
 
 /**
- * Card 3b: the pitch. Straight after the invitation, before any terms: who
+ * Card 3b: the pitch. The first card they read, before any terms: who
  * picked them, what the night is, and how the chain and the cameras work.
  * A person's words are in lowercase, the facts in caps. No price and no head
  * count: the cards after this say both. No date either, on purpose: it waits

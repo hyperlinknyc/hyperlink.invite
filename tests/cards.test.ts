@@ -147,6 +147,8 @@ const CHAIN_LINES = [
   'NOBODY CARES WHAT YOU DO OUT THERE',
   'NOBODY CARES WHAT YOU DO IN HERE.',
 ];
+/** The top of the card that is gone. */
+const OPENED = /^(KEY ACCEPTED, DECRYPTING INVITATION \.\.\.|WELCOME, JO)$/;
 function eventDown(lines: string[]): string[] {
   const rule = (t: string) => /^─+$/.test(t);
   const a = lines.findIndex(rule);
@@ -156,8 +158,8 @@ function eventDown(lines: string[]): string[] {
   const out = [...lines.slice(0, a), ...lines.slice(b + 1)];
   const chain = out.splice(out.indexOf(CHAIN_LINES[0]), CHAIN_LINES.length);
   assert.deepEqual(chain, CHAIN_LINES);
-  // Agreed since: the chain's first line is the pitch's now, said once.
-  out.splice(a, 0, ...chain.slice(1));
+  // Agreed since: the card those lines were on is gone. The pitch opens the
+  // invitation and says the chain itself; the welcome is on the trace.
   out.splice(out.indexOf('[ACCEPT] OR [DECLINE]'), 0, ...block);
   return out;
 }
@@ -241,12 +243,14 @@ for (const [key, s] of Object.entries(SETTINGS)) {
           const old = before[`reveal.${key}.${named ?? 'anon'}.${demo ? 'demo' : 'live'}.${spots}`];
           assert.ok(old, 'fixture present');
           const now = [
-            ...C.invitationLines(named),
             ...C.planLines(spots, 40, s),
             ...C.rulesLines(),
             ...C.acceptLines(s),
           ];
-          assert.deepEqual(words(text(now)), eventDown(agreed(old, tickets, C.emailAtCheckout(s))));
+          assert.deepEqual(
+            words(text(now)),
+            eventDown(agreed(old, tickets, C.emailAtCheckout(s))).filter((t) => !OPENED.test(t))
+          );
         }
       }
     }
@@ -390,9 +394,11 @@ const CARDS: [string, Line[], number][] = [
     }),
     BUDGET,
   ],
-  ['invitation', C.invitationLines(null), BUDGET],
-  ['invitation, named', C.invitationLines('Jo'), BUDGET],
-  ['invitation, named and sent by', C.invitationLines('Jo'), BUDGET],
+  [
+    'trace, to a guest by name',
+    C.nodeRevealLines([1, 4, 9], 3, 120, { above: [{ name: 'ALEXANDRIA' }], more: true }, 'A'.repeat(40)),
+    BUDGET,
+  ],
   ['pitch, sent by', C.pitchLines('ALEXANDRIA'), BUDGET],
   ['pitch, longest name', C.pitchLines('A'.repeat(30)), BUDGET],
   ['pitch', C.pitchLines(), BUDGET],
@@ -840,11 +846,11 @@ test('the decision card holds the night itself, above the answer', () => {
     const at = lines.indexOf(t);
     assert.ok(at >= 0 && at < answer, `${t} is above the answer`);
   }
-  // And the welcome says neither where or when, nor the pitch's chain line.
-  const welcome = C.invitationLines('Jo').map(lineText);
-  assert.ok(welcome.includes('NOBODY CARES WHAT YOU DO IN HERE.'));
-  assert.ok(!welcome.some((l) => /GUEST LIST/i.test(l)));
-  assert.ok(!welcome.includes(SETTINGS.off.hood));
+  // The trace welcomes a named guest, and says neither where nor when.
+  const trace = C.nodeRevealLines([], 0, null, undefined, 'Jo').map(lineText);
+  assert.ok(trace[trace.length - 1] === '> WELCOME, JO.');
+  assert.ok(!trace.includes(SETTINGS.off.hood));
+  assert.ok(!C.nodeRevealLines([], 0, null).map(lineText).some((l) => /WELCOME/.test(l)));
 });
 
 test('the calendar line says their code is in it only when it is', () => {

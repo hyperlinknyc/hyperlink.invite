@@ -64,7 +64,6 @@ import {
   ticketLines,
   guestTicketLines,
   addressLines,
-  invitationLines,
   pitchLines,
   planLines,
   rulesLines,
@@ -106,6 +105,8 @@ const KEYBOARD_DELAY_MS = 1000;
  *  type out first, which was most of its reading time; it lands whole now,
  *  so the hold carries all of it. */
 const TRACE_MS = 2800;
+/** Longer when it ends on the guest's name, which comes in late. */
+const TRACE_NAMED_MS = 3700;
 /** How long the chain card stays once its colour has landed. */
 const CHAIN_AUTO_MS = 2600;
 /** On the colour card's button: there is one more card, and it matters. */
@@ -489,7 +490,7 @@ export default function Home() {
 
     if (o.advance && !(o.tapAhead && earlyTapRef.current)) {
       await waitTap(
-        o.advance === 'auto' ? TRACE_MS : o.autoMs,
+        o.autoMs ?? (o.advance === 'auto' ? TRACE_MS : undefined),
         o.advance === 'tap'
       );
       if (stale()) return false;
@@ -1406,9 +1407,10 @@ export default function Home() {
         Array.isArray(res.lineage) ? res.lineage : [],
         Number(res.depth ?? 0),
         open === null ? null : Number(res.network ?? 0),
-        { above, more: !!res.more }
+        { above, more: !!res.more },
+        res.invitedName
       ),
-      { advance: 'auto' }
+      { advance: 'auto', autoMs: res.invitedName ? TRACE_NAMED_MS : undefined }
     );
     // Resolved from the response rather than the ref: this prints the agenda,
     // and a demo code's agenda has a ticket step in it when the live room's
@@ -1423,7 +1425,6 @@ export default function Home() {
       : settingsRef.current;
     await runDeck(
       [
-        invitationLines(res.invitedName),
         // Who picked them (the nearest name above) and what the night is,
         // before any terms.
         pitchLines(above[above.length - 1]?.name, res.depth === 0),
