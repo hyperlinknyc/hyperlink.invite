@@ -566,8 +566,8 @@ test('the pitch says who picked them, what it is, and how the chain works', () =
   const t = text(C.pitchLines('alex'));
   assert.deepEqual(t.filter(Boolean), [
     'ALEX PICKED YOU.',
-    'HYPERLINK. AN INVITE-ONLY PARTY.',
-    'SAT FEB 6, NYC.',
+    'HYPERLINK.',
+    'AN INVITE-ONLY PARTY IN NYC.',
     'the guest list is the chain.',
     "you're the next link.",
     'everyone gets invited, then invites',
@@ -575,8 +575,8 @@ test('the pitch says who picked them, what it is, and how the chain works', () =
     'phone cameras get covered at the door.',
     'make the memory on the dancefloor.',
   ]);
-  // Nothing on the DJ, the price or the head count.
-  assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b|COVER:|PAY WHAT|\$/.test(l)));
+  // Nothing on the DJ, the price, the head count or the date.
+  assert.ok(!t.some((l) => /INSTAGRAM|\bDJ\b|COVER:|PAY WHAT|\$|\d/.test(l)));
   // A seed: nobody to name.
   assert.equal(text(C.pitchLines())[0], 'SOMEONE PICKED YOU.');
 });

@@ -691,15 +691,12 @@ export function invitationLines(invitedName?: string | null): Line[] {
   ];
 }
 
-/** The night, as the pitch says it. Written out, not read from the settings:
- *  a new edition, or a new date, changes it here too. */
-const PITCH_WHEN = 'SAT FEB 6, NYC.';
-
 /**
  * Card 3b: the pitch. Straight after the invitation, before any terms: who
  * picked them, what the night is, and how the chain and the cameras work.
  * A person's words are in lowercase, the facts in caps. No price and no head
- * count: the cards after this say both.
+ * count: the cards after this say both. No date either, on purpose: it waits
+ * for the decision card, so nobody rules themselves out before the pitch.
  */
 export function pitchLines(
   /** The first name of whoever sent it, when known. */
@@ -708,8 +705,8 @@ export function pitchLines(
   return [
     // The card has 12 rows on a phone, and this fills them.
     L(`${sender ? sender.toUpperCase().slice(0, 20) : 'SOMEONE'} PICKED YOU.`, 'pitch-head'),
-    L('HYPERLINK. AN INVITE-ONLY PARTY.'),
-    L(PITCH_WHEN),
+    L('HYPERLINK.'),
+    L('AN INVITE-ONLY PARTY IN NYC.'),
     BLANK,
     L('the guest list is the chain.'),
     L("you're the next link."),
