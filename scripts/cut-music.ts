@@ -1,12 +1,14 @@
 // node --import tsx scripts/cut-music.ts <folder of four FLACs>
+// --pack-only leaves the intro alone; --versioned names files by their SHA-1.
 // Local mastering only. Needs ffmpeg; no source or rendered audio in Git.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  HOOK_FADE_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, ADLIB_AT, ADLIB_S, LEADIN_AT, LEADIN_S, LEAD_BAR,
-  PLAY_AT, PLAY_S, PLAY_FROM_BAR, HOOK_END,
+  HOOK_FADE_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, ADLIB_AT, ADLIB_BAR, ADLIB_S, LEADIN_AT, LEADIN_S,
+  LEAD_BAR, LIFT_AT, PLAY_AT, PLAY_S, PLAY_FROM_BAR, SEAM_S, SWELL_AT,
 } from '../components/musicCuts';
 
 const dir = process.argv[2];
@@ -20,6 +22,17 @@ function read(name: string) {
   const pcm = execFileSync('ffmpeg', [
     '-v', 'error', '-i', join(dir, files[0]), '-ac', '2', '-ar', String(rate), '-f', 'f32le', '-',
   ], { maxBuffer: 80 << 20 });
+  return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
+}
+/** A short window of one stem through an ffmpeg filter. */
+function filtered(name: string, filter: string, from: number, duration: number) {
+  const file = readdirSync(dir).find(f => f.endsWith(`(${name}).flac`))!;
+  const first = samples(from) / 2;
+  const pcm = execFileSync('ffmpeg', [
+    '-v', 'error', '-i', join(dir, file),
+    '-af', `aresample=${rate},${filter},atrim=start_sample=${first}:end_sample=${first + samples(duration) / 2}`,
+    '-ac', '2', '-ar', String(rate), '-f', 'f32le', '-',
+  ]);
   return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
 }
 const [drums, bass, synth, voice] = ['Drums', 'Bass', 'Other', 'Vocals'].map(read);
@@ -74,17 +87,34 @@ for (const { bar: start, at, end, instrumentalTail } of VOCAL_CUTS) {
     0.7, 0.004, instrumentalTail ? HOOK_FADE_S : 0.008);
 }
 
-// Preview-only tail. Production pack-7f73f3ec stops at HOOK_END.
-add(pack, ADLIB_AT, voice, bar(23), ADLIB_S, 1.02, 0.004, 0.02);
+// Tail after the end of production pack-7f73f3ec.
+// Rules: keep only the top of this roll, so it can't double the bed's kick.
+add(pack, LIFT_AT, filtered('Drums', 'highpass=f=350,highpass=f=350', bar(80) - FILL_S, FILL_S),
+  0, FILL_S, 0.7, 0.004, 0.01);
+add(pack, SWELL_AT, synth, bar(16) - FILL_S, FILL_S, 2.6, 0.02, 0.02);
+// The vocal stem carries a DC offset. The hit itself sits 0.2–0.46s in,
+// clear of both fades.
+add(pack, ADLIB_AT, filtered('Vocals', 'highpass=f=90', bar(ADLIB_BAR), ADLIB_S),
+  0, ADLIB_S, 1.05, 0.1, 0.15);
+
+// Calendar loop. Blend the backing's last moments into what precedes
+// bar 46, so wrapping from the end back to the start is continuous.
+const backing = new Float32Array(samples(LEADIN_S));
+for (const stem of [drums, bass, synth]) add(backing, 0, stem, bar(LEAD_BAR), LEADIN_S, 0.7, 0, 0);
+const wrap = samples(0.02);
+for (const stem of [drums, bass, synth]) {
+  const before = samples(bar(LEAD_BAR)) - wrap;
+  if (stem === drums) for (let i = 0; i < wrap; i++) backing[backing.length - wrap + i] *= 1 - (i >> 1) / (wrap / 2);
+  for (let i = 0; i < wrap; i++) backing[backing.length - wrap + i] += stem[before + i] * 0.7 * ((i >> 1) / (wrap / 2));
+}
+add(pack, LEADIN_AT, backing, 0, LEADIN_S, 1, 0, 0);
+// Trim the dialogue's pickup exactly as the receipt does.
+add(pack, LEADIN_AT, voice, bar(LEAD_BAR), LEADIN_S - BAR_S / 8, 0.7, 0.01, HOOK_FADE_S);
+
+// The stems stop at full level, so let the last half beat die away.
+if (samples(bar(PLAY_FROM_BAR) + PLAY_S) > drums.length) throw new Error('Stems end before the planned play-out');
 for (const stem of [drums, bass, synth, voice])
-  add(pack, LEADIN_AT, stem, bar(LEAD_BAR), LEADIN_S, 0.7, 0.004, 0.008);
-const songEnd = drums.length / 2 / rate;
-const play = Math.min(PLAY_S, Math.max(0, songEnd - bar(PLAY_FROM_BAR)));
-if (play < PLAY_S - 0.05) throw new Error('Stems end before the planned play-out');
-for (const stem of [drums, bass, synth, voice])
-  add(pack, PLAY_AT, stem, bar(PLAY_FROM_BAR), play, 0.7, 0.004, 0.02);
-if (Math.abs(HOOK_END + ADLIB_S + LEADIN_S + PLAY_S - PACK_END) > 1e-9)
-  throw new Error('Pack tail offsets drifted');
+  add(pack, PLAY_AT - SEAM_S, stem, bar(PLAY_FROM_BAR) - SEAM_S, SEAM_S + PLAY_S, 0.7, 0, BAR_S / 8);
 
 // For a self-contained preview, render into an ignored checkout of the
 // staging index. Neither mode writes to the repository's public directory.
@@ -105,5 +135,11 @@ for (const [name, pcm] of renders) {
     '-i', '-', '-c:a', 'libmp3lame', '-b:a', '128k', '-y', path], { input: pcm });
   const decoded = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-f', 'f32le', '-'], { maxBuffer: 80 << 20 });
   if (decoded.length !== pcm.byteLength) throw new Error(`Wrong decoded length: ${name}`);
-  console.log(name, pcm.length / (rate * 2), 'seconds,', statSync(path).size, 'bytes');
+  let saved = path;
+  if (process.argv.includes('--versioned')) {
+    const version = createHash('sha1').update(readFileSync(path)).digest('hex').slice(0, 8);
+    saved = join(output, `${name}-${version}.mp3`);
+    renameSync(path, saved);
+  }
+  console.log(resolve(saved), pcm.length / (rate * 2), 'seconds,', statSync(saved).size, 'bytes');
 }

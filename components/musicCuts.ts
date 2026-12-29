@@ -30,22 +30,30 @@ export const VOCAL_CUTS = [
   { bar: 52, at: SALE_LEAD_S, end: VOCAL_S, instrumentalTail: BAR_S / 8 },
 ] as const;
 export const VOCAL_AT = END_AT;
-/** Production pack-7f73f3ec ends here. Newer preview packs append after it. */
+/** Production pack-7f73f3ec ends here. Newer packs append after it. */
 export const HOOK_END = VOCAL_AT + VOCAL_S;
-// Isolated shout on bar 23 of the vocal stem: two beats, starting on
-// that bar's downbeat so the hit can land on a count. Not the dialogue,
-// not the checkout verse, and not the melatonin hook.
-export const ADLIB_S = 2 * (BAR_S / 4);
-export const ADLIB_AT = HOOK_END;
-// Bars 54–55: the breakdown and drum pickup that lead into the 1:41 drop.
-// The dialogue lives on bars 6–7, so this lead-in does not carry it.
-export const LEADIN_S = 2 * BAR_S;
+const BEAT_S = BAR_S / 4;
+// Each accent is two beats and ends on a downbeat, like the fill above.
+// Rules: percussion from the end of bar 79. Name: the synth pickup from
+// the end of bar 15.
+export const LIFT_AT = HOOK_END;
+export const SWELL_AT = LIFT_AT + FILL_S;
+// Isolated vocal hit on bar 23 (0:43.03), half a beat after the downbeat.
+// Stored from that downbeat so it keeps its place in the bar.
+export const ADLIB_BAR = 23;
+export const ADLIB_AT = SWELL_AT + FILL_S;
+export const ADLIB_S = 1.5 * BEAT_S;
+// The calendar card: the last eight bars of the melatonin build, ending
+// where the dialogue begins at bar 54.
+export const LEAD_BAR = 46;
 export const LEADIN_AT = ADLIB_AT + ADLIB_S;
-export const LEAD_BAR = 54;
-// After the sixteen drop bars already in the pack, play the rest of the
-// song through to the last sample of the stems (2:38.700).
+export const LEADIN_S = 8 * BAR_S;
+// After the sixteen drop bars, the rest of the song through the last
+// sample of the stems (2:38.700). The quarter beat before PLAY_AT holds
+// the same audio as the end of the drop, so the join can be crossfaded.
 export const SONG_S = 158.7;
 export const PLAY_FROM_BAR = 72;
+export const SEAM_S = BEAT_S / 4;
+export const PLAY_AT = LEADIN_AT + LEADIN_S + SEAM_S;
 export const PLAY_S = SONG_S - (SLAM_S + PLAY_FROM_BAR * BAR_S);
-export const PLAY_AT = LEADIN_AT + LEADIN_S;
 export const PACK_END = PLAY_AT + PLAY_S;
