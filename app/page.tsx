@@ -569,7 +569,9 @@ export default function Home() {
       // Listen through the real mixer on a preview, without touching a
       // session, an invitation, Stripe or even the status endpoint.
       const soundcheck =
-        (process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview' || process.env.NODE_ENV === 'development') &&
+        (process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview' ||
+          process.env.NODE_ENV === 'development' ||
+          window.location.hostname.includes('music-preview')) &&
         new URLSearchParams(window.location.search).get('soundcheck') === '1';
       const statusP = soundcheck ? null : fetch('/api/status').then((r) => r.json()).catch(() => null);
       const answered = new Promise<void>((r) => {
