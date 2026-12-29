@@ -719,7 +719,8 @@ export default function Home() {
           showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label, instant: true, onShown });
         // Walk the same cues as the invite: pitch drums, then a small
         // build on plan, rules, and the decision. Name is after ACCEPT
-        // and does not key the bass.
+        // and does not key the bass. The welcome card is gone, so the
+        // walk starts on the pitch.
         const reading: Line[][] = [
           pitchLines(),
           planLines(12, 40, FALLBACK),
