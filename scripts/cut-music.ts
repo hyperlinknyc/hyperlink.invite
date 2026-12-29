@@ -5,7 +5,8 @@ import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  HOOK_FADE_S, SLAM_S, VOCAL_AT, VOCAL_CUTS,
+  HOOK_FADE_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, ADLIB_AT, ADLIB_S, LEADIN_AT, LEADIN_S, LEAD_BAR,
+  PLAY_AT, PLAY_S, PLAY_FROM_BAR, HOOK_END,
 } from '../components/musicCuts';
 
 const dir = process.argv[2];
@@ -73,11 +74,26 @@ for (const { bar: start, at, end, instrumentalTail } of VOCAL_CUTS) {
     0.7, 0.004, instrumentalTail ? HOOK_FADE_S : 0.008);
 }
 
+// Preview-only tail. Production pack-7f73f3ec stops at HOOK_END.
+add(pack, ADLIB_AT, voice, bar(23), ADLIB_S, 1.02, 0.004, 0.02);
+for (const stem of [drums, bass, synth, voice])
+  add(pack, LEADIN_AT, stem, bar(LEAD_BAR), LEADIN_S, 0.7, 0.004, 0.008);
+const songEnd = drums.length / 2 / rate;
+const play = Math.min(PLAY_S, Math.max(0, songEnd - bar(PLAY_FROM_BAR)));
+if (play < PLAY_S - 0.05) throw new Error('Stems end before the planned play-out');
+for (const stem of [drums, bass, synth, voice])
+  add(pack, PLAY_AT, stem, bar(PLAY_FROM_BAR), play, 0.7, 0.004, 0.02);
+if (Math.abs(HOOK_END + ADLIB_S + LEADIN_S + PLAY_S - PACK_END) > 1e-9)
+  throw new Error('Pack tail offsets drifted');
+
 // For a self-contained preview, render into an ignored checkout of the
 // staging index. Neither mode writes to the repository's public directory.
 const output = process.argv.includes('--preview') ? '.data/music-preview/public' : '.data/music';
 mkdirSync(output, { recursive: true });
-for (const [name, pcm] of [['intro', intro], ['pack', pack]] as const) {
+const renders: [string, Float32Array][] = process.argv.includes('--pack-only')
+  ? [['pack', pack]]
+  : [['intro', intro], ['pack', pack]];
+for (const [name, pcm] of renders) {
   const path = join(output, `${name}.mp3`);
   for (let i = 0; i < pcm.length; i++) {
     const x = pcm[i];
@@ -87,7 +103,7 @@ for (const [name, pcm] of [['intro', intro], ['pack', pack]] as const) {
   // Seekable output so the encoder writes the gapless trim metadata.
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'f32le', '-ar', String(rate), '-ac', '2',
     '-i', '-', '-c:a', 'libmp3lame', '-b:a', '128k', '-y', path], { input: pcm });
-  const decoded = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-f', 'f32le', '-'], { maxBuffer: 40 << 20 });
+  const decoded = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-f', 'f32le', '-'], { maxBuffer: 80 << 20 });
   if (decoded.length !== pcm.byteLength) throw new Error(`Wrong decoded length: ${name}`);
   console.log(name, pcm.length / (rate * 2), 'seconds,', statSync(path).size, 'bytes');
 }

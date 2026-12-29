@@ -2,7 +2,8 @@
 
 import {
   BAR_S, BED_S, BUILD_S, DROP_AT, END_AT, FILL_AT, FILL_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S,
-  HOOK_FADE_S, HOOK_PHRASE_S, HOOK_S, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
+  HOOK_FADE_S, HOOK_PHRASE_S, HOOK_S, HOOK_END, SALE_LEAD_S, SLAM_S, VOCAL_AT, VOCAL_CUTS, VOCAL_S,
+  ADLIB_AT, ADLIB_S, LEADIN_AT, LEADIN_S, PLAY_AT, PLAY_S,
 } from './musicCuts';
 
 // The music under the invite: "Over the Bridge" (remix). It is unlocked by the
@@ -77,7 +78,7 @@ let sources: AudioBufferSourceNode[] = [];
 let bedStarts = 0;
 let accent: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
 let opener: AudioBufferSourceNode | null = null;
-type TicketStage = 'checkout' | 'receipt';
+type TicketStage = 'checkout' | 'receipt' | 'leadin';
 // The screen may change while the edit downloads or the phone is muted.
 let ticketStage: TicketStage | null = null;
 let vocal: { stage: TicketStage; source: AudioBufferSourceNode; gain: GainNode; at: number; echo?: AudioParam } | null = null;
@@ -90,6 +91,10 @@ let onTime = false;
 let layers = 0;
 /** Mid-reading win: drums join the bass before ACCEPT. */
 let reading = false;
+/** Drum bed through the reading cards: 0, quiet, plan lift, then full. */
+let drumsAt = 0;
+let adlibPlayed = false;
+let leadIn = false;
 let bins = new Float32Array(0);
 
 /** Fetch early, so the film does not wait on it. */
@@ -126,7 +131,8 @@ async function decode(c: BaseAudioContext) {
   // MP3 pre-echo can put a small click back at the start even when the
   // original cut starts on zero. Taper the actual decoded loop edges.
   const loop = receiptLoop(b);
-  const edges = new Set([0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT]);
+  const edges = new Set([0, BED_S, 2 * BED_S, FILL_AT, DROP_AT, END_AT, HOOK_END]);
+  if (packHasTail(b)) edges.add(ADLIB_AT).add(LEADIN_AT).add(PLAY_AT).add(PACK_END);
   if (loop) {
     edges.add(loop.start).add(loop.end);
     if (CHECKOUT_START < loop.start) edges.add(CHECKOUT_START).add(CHECKOUT_END);
@@ -391,12 +397,22 @@ function openingLevel(i: number) {
   return i === 1 ? 1 : 0;
 }
 
+function packSeconds(b: AudioBuffer) {
+  return b.duration || b.length / b.sampleRate;
+}
+
+function packHasTail(b: AudioBuffer) {
+  return Math.abs(packSeconds(b) - PACK_END) <= 0.08;
+}
+
 function levelFor(i: number) {
   if (PACK && layers === 3) return Number(i === 3);
   // Bass stays from the first count after the intro. Drums enter on the
-  // mid-reading win, then come up on ACCEPT. Later stems still follow layers.
+  // pitch card, lift through the later reading cards, and ACCEPT brings
+  // the synths. Later stems still follow layers.
   if (i === 1) return 1;
-  if (i === 0) return layers ? 1 : reading ? BED : 0;
+  if (i === 0) return layers ? 1 : drumsAt;
+  if (i === 2) return layers >= 1 ? 1 : 0;
   return Number(i <= layers);
 }
 
@@ -442,26 +458,52 @@ export function settleSound() {
   mix(BAR_S);
 }
 
-/** The middle reading card: drums join the bass. Only ever adds. */
+/** The pitch card: drums join the bass. Only ever adds. */
 export function unlockReading() {
-  if (reading) return;
+  readingCue('pitch');
+}
+
+/** Plan, rules, and the decision card each take a small step on the next count. */
+export function readingCue(step: 'pitch' | 'plan' | 'rules' | 'decision') {
+  if (step === 'pitch') {
+    if (reading) return;
+    reading = true;
+    drumsAt = Math.max(drumsAt, BED);
+    if (settled) mix(BEAT_S);
+    return;
+  }
+  if (step === 'plan') {
+    if (drumsAt >= 0.82) return;
+    reading = true;
+    drumsAt = 0.82;
+    if (settled) mix(BEAT_S);
+    return;
+  }
+  if (step === 'rules') {
+    playAccent('rules');
+    return;
+  }
+  if (drumsAt >= 1) return;
   reading = true;
+  drumsAt = 1;
   if (settled) mix(BEAT_S);
 }
 
-/** How far the guest has got: 1 said yes (drums up), 2 sent an invitation
- *  (mids and synths), 3 in, with their ticket (vocals: the whole track).
+/** How far the guest has got: 1 said yes (synths in), 2 sent an invitation,
+ *  3 in, with their ticket (vocals: the whole track).
  *  Bass is already in after the intro. Only ever adds. */
 export function setLayers(n: number) {
   if (n <= layers) return;
   layers = n;
-  // A quick bass lift, a longer synth swell, then a two-beat crossfade
-  // for the full mix on return or closing. Card navigation never waits.
+  if (n >= 1) drumsAt = 1;
+  // A quick synth swell on ACCEPT, then a two-beat crossfade for the
+  // full mix on return or closing. Card navigation never waits.
   if (n === 3) {
     ticketStage = null;
+    leadIn = false;
     endVocal(ctx?.currentTime ?? 0, (ctx?.currentTime ?? 0) + 2 * BEAT_S);
   }
-  if (settled) mix(n === 1 ? BEAT_S / 2 : n === 2 ? BEAT_S : 2 * BEAT_S);
+  if (settled) mix(n === 1 ? BEAT_S : n === 2 ? BEAT_S : 2 * BEAT_S);
 }
 
 function receiptLoop(b: AudioBuffer) {
@@ -476,8 +518,9 @@ function receiptLoop(b: AudioBuffer) {
   const previousEnd = oldEnd + SALE_LEAD_S;
   if (Math.abs(duration - previousEnd) <= 0.05)
     return { start: previousEnd - HOOK_S, end: Math.min(duration, previousEnd) };
-  if (Math.abs(duration - PACK_END) > 0.05) return null;
-  return { start: CHECKOUT_END, end: Math.min(duration, PACK_END) };
+  if (Math.abs(duration - PACK_END) <= 0.08 || Math.abs(duration - HOOK_END) <= 0.05)
+    return { start: CHECKOUT_END, end: HOOK_END };
+  return null;
 }
 
 /** Prime a single half-beat repeat while the receipt plays. Take it after
@@ -524,9 +567,16 @@ function endVocal(now: number, end: number, reveal = false) {
 /** Only a screen transition can request vocals. Warming the desk cannot
  *  advance checkout, and a late mount cannot undo a confirmed sale. */
 export function ticketBuild(stage: TicketStage) {
-  if (layers >= 3 || (stage === 'checkout' && ticketStage === 'receipt')) return false;
+  if (layers >= 3 || (stage === 'checkout' && (ticketStage === 'receipt' || ticketStage === 'leadin'))) return false;
+  if (stage === 'receipt' && ticketStage === 'leadin') return false;
+  const previous = ticketStage;
   ticketStage = stage;
   const started = syncTicketSound();
+  // Older packs have no calendar tail. Keep melatonin playing.
+  if (!started && stage === 'leadin') {
+    ticketStage = previous;
+    return false;
+  }
   // If confirmation arrived while muted or suspended, never wake back
   // into an unpaid verse. The current stage will retry on resume.
   if (vocal && vocal.stage !== stage) releaseTicketSound();
@@ -558,25 +608,27 @@ function syncTicketSound() {
   if (!clip) return false;
   const hook = receiptLoop(clip);
   if (!hook) return false;
-  const start = stage === 'receipt' ? hook.start : CHECKOUT_START;
-  const end = stage === 'receipt' ? hook.end : Math.min(CHECKOUT_END, hook.start);
+  const start = stage === 'leadin' ? LEADIN_AT : stage === 'receipt' ? hook.start : CHECKOUT_START;
+  const end = stage === 'leadin' ? LEADIN_AT + LEADIN_S : stage === 'receipt' ? hook.end : Math.min(CHECKOUT_END, hook.start);
+  if (stage === 'leadin' && !packHasTail(clip)) return false;
   if (end <= start) return false; // Older eight-bar packs have no checkout verse.
   // Current receipt loop is two bars. The sung hook starts on count 2,
   // so enter there instead of at the silent downbeat of the clip.
   const duration = clip.duration || clip.length / clip.sampleRate;
-  const laidOut = PACK ? Math.abs(duration - PACK_END) <= 0.05 : true;
+  const laidOut = PACK ? Math.abs(duration - PACK_END) <= 0.08 || Math.abs(duration - HOOK_END) <= 0.05 : true;
   const phrase = stage === 'receipt' && laidOut ? start + HOOK_PHRASE_S : start;
   if (end <= phrase) return false;
   try {
     const now = c.currentTime;
     // Checkout belongs on the downbeat. Melatonin belongs on count 2.
-    const at = nextCount(c, stage === 'receipt' && phrase > start ? 1 : 0);
+    // The calendar lead-in starts on the next count.
+    const at = stage === 'leadin' ? nextBeat(c) : nextCount(c, stage === 'receipt' && phrase > start ? 1 : 0);
     const src = c.createBufferSource();
     const gain = c.createGain();
     src.connect(gain).connect(analyser);
     // Open on the sung phrase. Crossfade the bed on that count instead
     // of fading through the first word.
-    const fadeIn = stage === 'checkout' || phrase > start ? 0.02 : vocal ? BEAT_S / 8 : BEAT_S / 2;
+    const fadeIn = stage === 'checkout' || stage === 'leadin' || phrase > start ? 0.02 : vocal ? BEAT_S / 8 : BEAT_S / 2;
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(1, at + fadeIn);
     src.buffer = clip;
@@ -597,6 +649,7 @@ function syncTicketSound() {
       });
     }
     vocal = { stage, source: src, gain, at, echo: stage === 'receipt' ? receiptEcho(c, gain) : undefined };
+    if (stage === 'leadin') leadIn = true;
     src.onended = () => { if (vocal?.source === src) vocal = null; };
     return true;
   } catch {
@@ -604,8 +657,37 @@ function syncTicketSound() {
   }
 }
 
+/** Calendar / done card: bars 54–55, looping if they linger. */
+export function ticketLeadIn() {
+  return ticketBuild('leadin');
+}
+
+/** Isolated bar-23 shout, once, on the next count, before checkout. */
+export function playAdlib() {
+  const c = ctx;
+  const pack = sources[0]?.buffer;
+  if (!PACK || !c || !pack || !analyser || muted || layers === 3 || document.hidden || adlibPlayed) return false;
+  if (!packHasTail(pack)) return false;
+  adlibPlayed = true;
+  const when = Math.max(bedStarts, nextBeat(c));
+  endAccent(c.currentTime, when);
+  const src = c.createBufferSource();
+  src.buffer = pack;
+  const gain = c.createGain();
+  src.connect(gain).connect(analyser);
+  gain.gain.value = 0;
+  gain.gain.setValueAtTime(0, when);
+  gain.gain.linearRampToValueAtTime(1, when + 0.02);
+  gain.gain.setValueAtTime(1, when + ADLIB_S - BEAT_S / 8);
+  gain.gain.linearRampToValueAtTime(0, when + ADLIB_S);
+  src.start(when, ADLIB_AT, ADLIB_S);
+  accent = { source: src, gain };
+  src.onended = () => { if (accent?.source === src) accent = null; };
+  return true;
+}
+
 /** Only live confirmations get a fill; restoring a session just sets layers. */
-export function playAccent(kind: 'name' | 'second-send') {
+export function playAccent(kind: 'name' | 'first-send' | 'second-send' | 'rules') {
   const c = ctx;
   const pack = sources[0]?.buffer;
   if (!PACK || !c || !pack || !analyser || muted || layers === 3 || document.hidden) return;
@@ -615,15 +697,15 @@ export function playAccent(kind: 'name' | 'second-send') {
   src.buffer = pack;
   const gain = c.createGain();
   src.connect(gain).connect(analyser);
-  const name = kind === 'name';
-  const duration = name ? FILL_S : RISE_S;
-  const peak = name ? 1 : 0.8;
+  const fill = kind !== 'second-send';
+  const duration = fill ? FILL_S : RISE_S;
+  const peak = fill ? 1 : 0.8;
   gain.gain.value = 0;
   gain.gain.setValueAtTime(0, when);
-  gain.gain.linearRampToValueAtTime(peak, when + (name ? BEAT_S / 8 : BEAT_S / 2));
-  gain.gain.setValueAtTime(peak, when + duration - (name ? BEAT_S / 4 : BEAT_S));
+  gain.gain.linearRampToValueAtTime(peak, when + (fill ? BEAT_S / 8 : BEAT_S / 2));
+  gain.gain.setValueAtTime(peak, when + duration - (fill ? BEAT_S / 4 : BEAT_S));
   gain.gain.linearRampToValueAtTime(0, when + duration);
-  src.start(when, name ? FILL_AT : RISE_AT, duration);
+  src.start(when, fill ? FILL_AT : RISE_AT, duration);
   accent = { source: src, gain };
   src.onended = () => { if (accent?.source === src) accent = null; };
 }
@@ -643,6 +725,7 @@ export function chainSound(): number | null {
   const stems = sources[0]?.buffer;
   if (layers >= 3) return null;
   ticketStage = null;
+  leadIn = false;
   if (c && stems && analyser && !muted && !document.hidden && c.state === 'running') {
     try {
       const now = c.currentTime;
@@ -674,11 +757,21 @@ export function msToDrop(): number | null {
 function playTicketEdit(c: AudioContext, pack: AudioBuffer, at: number) {
   const src = c.createBufferSource();
   src.buffer = pack;
-  src.loop = true;
-  src.loopStart = DROP_AT;
-  src.loopEnd = END_AT;
   src.connect(analyser!);
-  src.start(at, QUESTION_AT);
+  if (packHasTail(pack)) {
+    // Question, drop, then the rest of the song. Do not loop the drop.
+    const throughDrop = END_AT - QUESTION_AT;
+    src.start(at, QUESTION_AT, throughDrop);
+    const outro = c.createBufferSource();
+    outro.buffer = pack;
+    outro.connect(analyser!);
+    outro.start(at + throughDrop, PLAY_AT, PLAY_S);
+  } else {
+    src.loop = true;
+    src.loopStart = DROP_AT;
+    src.loopEnd = END_AT;
+    src.start(at, QUESTION_AT);
+  }
   endAccent(c.currentTime, at);
   if (opener && at < bedStarts) opener.stop(at);
   finishBed(c.currentTime, at);

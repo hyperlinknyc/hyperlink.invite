@@ -30,4 +30,22 @@ export const VOCAL_CUTS = [
   { bar: 52, at: SALE_LEAD_S, end: VOCAL_S, instrumentalTail: BAR_S / 8 },
 ] as const;
 export const VOCAL_AT = END_AT;
-export const PACK_END = VOCAL_AT + VOCAL_S;
+/** Production pack-7f73f3ec ends here. Newer preview packs append after it. */
+export const HOOK_END = VOCAL_AT + VOCAL_S;
+// Isolated shout on bar 23 of the vocal stem: two beats, starting on
+// that bar's downbeat so the hit can land on a count. Not the dialogue,
+// not the checkout verse, and not the melatonin hook.
+export const ADLIB_S = 2 * (BAR_S / 4);
+export const ADLIB_AT = HOOK_END;
+// Bars 54–55: the breakdown and drum pickup that lead into the 1:41 drop.
+// The dialogue lives on bars 6–7, so this lead-in does not carry it.
+export const LEADIN_S = 2 * BAR_S;
+export const LEADIN_AT = ADLIB_AT + ADLIB_S;
+export const LEAD_BAR = 54;
+// After the sixteen drop bars already in the pack, play the rest of the
+// song through to the last sample of the stems (2:38.700).
+export const SONG_S = 158.7;
+export const PLAY_FROM_BAR = 72;
+export const PLAY_S = SONG_S - (SLAM_S + PLAY_FROM_BAR * BAR_S);
+export const PLAY_AT = LEADIN_AT + LEADIN_S;
+export const PACK_END = PLAY_AT + PLAY_S;

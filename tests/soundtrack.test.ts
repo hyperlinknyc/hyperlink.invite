@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, HOOK_PHRASE_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S, VOCAL_AT } from '../components/musicCuts';
+import { ADLIB_AT, ADLIB_S, BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, HOOK_END, HOOK_PHRASE_S, LEADIN_AT, LEADIN_S, PACK_END, PLAY_AT, PLAY_S, QUESTION_AT, RISE_AT, RISE_S, VOCAL_AT } from '../components/musicCuts';
 
 const bar = 240 / 135;
 const beat = bar / 4;
@@ -126,10 +126,12 @@ test('intro crossfades once, then unlocks wait for the next count without delayi
   assert.deepEqual([incoming.from, incoming.to, outgoing.from, outgoing.to], [0, 1, 1, 0]);
   for (const n of [1, 2, 3]) {
     music.setLayers(n);
-    const fade = fades.slice(-4)[n === 1 ? 0 : n];
-    near(fade.from, 0);
-    near(fade.to, 1);
-    near(fade.end - fade.start, [0, 0.5, 1, 2][n] * beat);
+    const fade = fades.slice(-4)[n === 1 ? 2 : n];
+    if (n !== 2) {
+      near(fade.from, 0);
+      near(fade.to, 1);
+    }
+    near(fade.end - fade.start, [0, 1, 1, 2][n] * beat);
     assert.ok(fade.start >= clock.currentTime && fade.start - clock.currentTime < beat + 0.02);
     const phase = (fade.start - 1.92) / beat;
     near(phase, Math.round(phase));
@@ -151,7 +153,7 @@ test('opening hand-off waits until the original four-bar intro has played, then 
   assert.equal(playing[0].loop, true);
 });
 
-test('after the intro the bass is first, the reading win adds drums, and ACCEPT lifts them', async () => {
+test('after the intro the bass is first, the pitch card adds drums, and ACCEPT brings the synths', async () => {
   const { music, clock, ramps, fades } = await guest(true);
   assert.deepEqual(ramps.slice(-4), [0, 1, 0, 0]);
   clock.currentTime = 1.92 + 32.1 * beat;
@@ -163,7 +165,7 @@ test('after the intro the bass is first, the reading win adds drums, and ACCEPT 
   near(fade.to, 0.65);
   clock.currentTime = fade.start + 0.05;
   music.setLayers(1);
-  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
 });
 
 test('mobile: unlocks and both accents use the same preloaded edit, never the full song', async () => {
@@ -176,8 +178,8 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   }
   music.unlockReading();
   music.setLayers(1);
-  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
-  music.playAccent('name');
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
+  music.playAccent('first-send');
   near(starts[5].offset, FILL_AT);
   near(starts[5].duration!, FILL_S);
   assert.ok(starts[5].at - clock.currentTime < beat + 0.02);
@@ -195,13 +197,14 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
   const ms = music.chainSound()!;
   near(starts[7].offset, QUESTION_AT);
   near(starts[7].offset, RISE_AT + RISE_S + 1.92);
-  near(starts[7].loopStart! - starts[7].offset, 2 * bar);
-  near(starts[7].loopStart!, DROP_AT);
-  near(starts[7].loopEnd!, END_AT);
+  near(starts[7].duration!, END_AT - QUESTION_AT);
+  near(starts[8].offset, PLAY_AT);
+  near(starts[8].duration!, PLAY_S);
+  near(starts[8].at, starts[7].at + END_AT - QUESTION_AT);
   near(ms / 1000, starts[7].at - clock.currentTime + 2 * bar + clock.outputLatency);
   music.setLayers(3);
   assert.equal(music.chainSound(), null);
-  assert.equal(starts.length, 8);
+  assert.equal(starts.length, 9);
   assert.deepEqual(requests, ['intro', 'pack']);
 });
 
@@ -225,9 +228,9 @@ test('chain reveal ducks on the beat, then drums and synth trail under the first
 
 test('chain reveal never fades in an unearned synth', async () => {
   const { music, ramps } = await guest(true);
-  music.setLayers(1);
+  music.unlockReading();
   music.chainSound();
-  assert.deepEqual(ramps.slice(-6), [0.15, 0, 0, 0, 0, 0]);
+  assert.deepEqual(ramps.slice(-6), [0.65 * 0.15, 0, 0, 0, 0, 0]);
 });
 
 test('mobile: closing or restoring a ticket fades into the song without replaying the question', async () => {
@@ -245,7 +248,7 @@ test('opening keeps the vocal pickup, then the chain reveal cuts to the question
   near(starts[0].offset, 0);
   near(starts[0].at, 0);
   music.setLayers(1);
-  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
   music.setLayers(2);
   assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
   await music.warmTicketSound();
@@ -328,7 +331,7 @@ test('checkout skips the pickup on entry and every wrap; payment changes to the 
   near(stops[1], loop.at);
   near(loop.offset, verse.loopEnd! + HOOK_PHRASE_S);
   near(loop.loopStart!, verse.loopEnd!);
-  near(loop.loopEnd!, PACK_END);
+  near(loop.loopEnd!, HOOK_END);
   near(loop.loopEnd! - loop.loopStart!, 2 * bar);
   assert.equal(pcm[Math.round(loop.loopStart! * 1000)], 0);
   near(((loop.at - 1.92) / beat) % 4, 1);
@@ -340,13 +343,14 @@ test('checkout skips the pickup on entry and every wrap; payment changes to the 
   assert.equal(music.ticketBuild('receipt'), false);
   assert.equal(starts.length, 7);
   const ms = music.chainSound()!;
-  near(starts.at(-1)!.at, clock.currentTime + beat / 2);
-  near(stops[2], starts.at(-1)!.at);
-  near(stops[4], starts.at(-1)!.at);
-  near(clock.delays[0].outputs[0].gain.ramps[1].at, starts.at(-1)!.at);
-  near(starts.at(-1)!.offset, QUESTION_AT);
-  near(starts.at(-1)!.loopStart!, DROP_AT);
-  near(starts.at(-1)!.loopEnd!, END_AT);
+  near(starts.at(-2)!.at, clock.currentTime + beat / 2);
+  near(stops[2], starts.at(-2)!.at);
+  near(stops[4], starts.at(-2)!.at);
+  near(clock.delays[0].outputs[0].gain.ramps[1].at, starts.at(-2)!.at);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.duration!, END_AT - QUESTION_AT);
+  near(starts.at(-1)!.offset, PLAY_AT);
+  near(starts.at(-1)!.duration!, PLAY_S);
   near(ms / 1000, beat / 2 + 2 * bar + clock.outputLatency);
 });
 
@@ -363,7 +367,8 @@ test('instant settlement cancels the scheduled checkout before its first note', 
   assert.equal(music.ticketBuild('receipt'), false);
   assert.ok(music.chainSound()! > 0);
   assert.ok(stops[2] < verse.at);
-  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.offset, PLAY_AT);
 });
 
 test('a fast checkout takes over from the invite accent; a muted reveal retires the receipt', async () => {
@@ -541,9 +546,10 @@ test('unavailable delay leaves the dry loop and on-beat reveal intact', async ()
   assert.equal(music.ticketBuild('receipt'), true);
   clock.currentTime = 1.92 + 32.98 * beat;
   const ms = music.chainSound()!;
-  near(starts.at(-1)!.offset, QUESTION_AT);
-  near(starts.at(-1)!.at, 1.92 + 34 * beat);
-  near(ms / 1000, starts.at(-1)!.at + 2 * bar + clock.outputLatency - clock.currentTime);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.at, 1.92 + 34 * beat);
+  near(starts.at(-1)!.offset, PLAY_AT);
+  near(ms / 1000, starts.at(-2)!.at + 2 * bar + clock.outputLatency - clock.currentTime);
 });
 
 test('fast reveal before the loop starts skips the echo but not Why', async () => {
@@ -554,7 +560,8 @@ test('fast reveal before the loop starts skips the echo but not Why', async () =
   assert.ok(clock.currentTime < starts.at(-1)!.at);
   const ms = music.chainSound()!;
   assert.equal(clock.delays[0].outputs[0].gain.ramps.length, 0);
-  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.offset, PLAY_AT);
   assert.ok(ms > 0);
 });
 
@@ -616,4 +623,61 @@ test('mute and restored reveals never replay the cue or delay the cards', async 
     assert.deepEqual(ramps.slice(-4), [1, 1, 1, 1]);
     assert.equal(starts.length, 5);
   }
+});
+
+test('plan, rules, and the decision each move on the next count', async () => {
+  const { music, clock, ramps, starts, fades } = await guest(true);
+  music.readingCue('pitch');
+  clock.currentTime += 1;
+  music.readingCue('plan');
+  assert.deepEqual(ramps.slice(-4), [0.82, 1, 0, 0]);
+  const plan = fades.slice(-4)[0];
+  const phase = (plan.start - 1.92) / beat;
+  near(phase, Math.round(phase));
+  clock.currentTime = plan.start + 0.05;
+  music.readingCue('rules');
+  near(starts.at(-1)!.offset, FILL_AT);
+  near(starts.at(-1)!.duration!, FILL_S);
+  clock.currentTime += 1;
+  music.readingCue('decision');
+  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
+});
+
+test('the adlib, calendar lead-in, and play-out use the preview tail', async () => {
+  const { music, clock, starts } = await guest(true);
+  music.setLayers(2);
+  clock.currentTime = 1.92 + 32.1 * beat;
+  assert.equal(music.playAdlib(), true);
+  near(starts.at(-1)!.offset, ADLIB_AT);
+  near(starts.at(-1)!.duration!, ADLIB_S);
+  const adlibPhase = (starts.at(-1)!.at - 1.92) / beat;
+  near(adlibPhase, Math.round(adlibPhase));
+  assert.equal(music.playAdlib(), false);
+  clock.currentTime += 2;
+  assert.equal(music.ticketBuild('receipt'), true);
+  clock.currentTime += 1;
+  assert.equal(music.ticketLeadIn(), true);
+  near(starts.at(-1)!.loopStart!, LEADIN_AT);
+  near(starts.at(-1)!.loopEnd!, LEADIN_AT + LEADIN_S);
+  const leadPhase = (starts.at(-1)!.at - 1.92) / beat;
+  near(leadPhase, Math.round(leadPhase));
+  assert.equal(music.ticketBuild('receipt'), false);
+  const ms = music.chainSound()!;
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.offset, PLAY_AT);
+  near(starts.at(-1)!.at, starts.at(-2)!.at + END_AT - QUESTION_AT);
+  assert.ok(ms > 0);
+});
+
+test('production pack without the preview tail still loops the drop and skips the adlib', async () => {
+  const { music, starts } = await guest(true, HOOK_END);
+  music.setLayers(2);
+  assert.equal(music.playAdlib(), false);
+  assert.equal(music.ticketBuild('checkout'), true);
+  assert.equal(music.ticketLeadIn(), false);
+  const ms = music.chainSound()!;
+  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.loopStart!, DROP_AT);
+  near(starts.at(-1)!.loopEnd!, END_AT);
+  assert.ok(ms > 0);
 });
