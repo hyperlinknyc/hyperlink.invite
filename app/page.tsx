@@ -24,13 +24,16 @@ import {
   leaveTicket,
   msToBeat,
   playAccent,
+  playAdlib,
   preloadSound,
+  READING,
+  readingCue,
   setLayers,
   settleSound,
   soundReady,
   startSound,
   ticketBuild,
-  unlockReading,
+  ticketLeadIn,
   unlockSound,
   warmTicketSound,
 } from '@/components/soundtrack';
@@ -566,8 +569,11 @@ export default function Home() {
     (async () => {
       // Listen through the real mixer on a preview, without touching a
       // session, an invitation, Stripe or even the status endpoint.
+      // NEXT_PUBLIC_SOUNDCHECK is set only for the separate preview host.
       const soundcheck =
-        (process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview' || process.env.NODE_ENV === 'development') &&
+        (process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview' ||
+          process.env.NEXT_PUBLIC_SOUNDCHECK === '1' ||
+          process.env.NODE_ENV === 'development') &&
         new URLSearchParams(window.location.search).get('soundcheck') === '1';
       const statusP = soundcheck ? null : fetch('/api/status').then((r) => r.json()).catch(() => null);
       const answered = new Promise<void>((r) => {
@@ -713,35 +719,38 @@ export default function Home() {
         void warmTicketSound();
         const check = (text: string, label: string, onShown?: () => void) =>
           showCard([L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, L(text)], { advance: 'tap', label, instant: true, onShown });
-        // Walk the reading cards so the bass-first handoff and the
-        // mid-reading win can be heard. Later mixer steps stay as they were.
-        // The welcome card is gone, so the walk starts on the pitch. Plan is
-        // the second reading card now.
+        // The same cues, in the same order, as the invite. In the invite
+        // the Trace card gives the bass a few seconds to itself.
+        await check('TRACE · INTRO, THEN BASS ALONE', 'PICKED YOU');
         const reading: Line[][] = [
           pitchLines(),
           planLines(12, 40, FALLBACK),
           rulesLines(),
           acceptLines(FALLBACK).filter((line) => !line.spans.some((span) => span.act)),
         ];
+        const next = ['PLAN', 'RULES', 'DECISION', 'ACCEPT'];
         for (let i = 0; i < reading.length; i++) {
-          if (i === 1) unlockReading();
-          const last = i === reading.length - 1;
+          readingCue(READING[i]);
           await showCard(
             [L('// SOUND CHECK · PREVIEW', 'dim'), BLANK, ...reading[i]],
-            { advance: 'tap', label: last ? 'ACCEPT' : 'CONTINUE', instant: true }
+            { advance: 'tap', label: next[i], instant: true }
           );
         }
         setLayers(1);
-        await check('DRUMS + BASS', 'CONFIRM NAME');
+        await check('ACCEPT · SYNTHS IN', 'CONFIRM NAME');
         playAccent('name');
-        await check('NAME CONFIRMED', 'I SENT IT');
+        await check('NAME CONFIRMED · SYNTH ACCENT', 'I SENT IT');
+        playAccent('first-send');
         setLayers(2);
-        await check('DRUMS + BASS + SYNTHS', 'SEND SECOND INVITE');
+        await check('FIRST INVITE · DRUM FILL', 'SEND SECOND INVITE');
         playAccent('second-send');
-        await check('BOTH INVITES SENT', 'OPEN CHECKOUT');
+        await check('SECOND INVITE · VOCAL ADLIB', 'OPEN CHECKOUT');
+        playAdlib();
         await check('PAY SCREEN · VOCAL LOOP', 'SIMULATE PAYMENT', () => ticketBuild('checkout'));
         ticketBuild('receipt');
-        await check('PAYMENT CONFIRMED · MELATONIN', 'REVEAL CHAIN');
+        await check('PAYMENT CONFIRMED · MELATONIN', 'CALENDAR');
+        ticketLeadIn(true, true);
+        await check('CALENDAR · LAST 8 MELATONIN BARS', 'REVEAL CHAIN');
         const { chainColor } = await import('@/lib/config');
         const chain = chainColor('BLUE');
         setProgress({ step: 6, total: 6 });
@@ -775,8 +784,8 @@ export default function Home() {
               setLitHex(chain.hex);
             };
           }
-          if (!(await showCard(sign, { advance: 'tap', tapAhead: true, label: 'REPLAY' }))) return;
-          print([BLANK, L(fullDrop ? 'CHAIN REVEAL · 1:41' : 'CHAIN REVEAL · STEM FALLBACK')]);
+          const end = L(fullDrop ? 'CHAIN REVEAL · 1:41 · PLAYS OUT TO 2:38, THEN SILENCE' : 'CHAIN REVEAL · STEM FALLBACK', 'dim');
+          if (!(await showCard([...sign, BLANK, end], { advance: 'tap', tapAhead: true, label: 'REPLAY' }))) return;
         }
         window.location.reload();
         return;
@@ -1094,6 +1103,8 @@ export default function Home() {
       setDemoWorld(!!res.demo);
       addressAfterPayRef.current = true;
       warmDesk();
+      // Already heard on the second invite unless they never sent one.
+      playAdlib();
       if (!(await showCard(unpaidTicketLines(cfgNow())))) return;
       setPhase('ticket');
       return;
@@ -1453,9 +1464,9 @@ export default function Home() {
       ],
       (i) => {
         setBanner(!!res.demo && i === 0);
-        // Plan is the second reading card. Drums join the bass there so
-        // the stretch is not one unchanging bed. No extra visual hit.
-        if (i === 1) unlockReading();
+        // Drums from the pitch card on, and one more musical step on each
+        // card after it. No extra visual hit.
+        readingCue(READING[i]);
       }
     );
   }
@@ -1971,8 +1982,10 @@ export default function Home() {
     inv.shared = true;
     sess.inviteSent = true;
     saveSession();
-    if (first) setLayers(2);
-    else if (
+    if (first) {
+      playAccent('first-send');
+      setLayers(2);
+    } else if (
       !inv.returned && !isExtraInvite(inv) && !nudgeRef.current &&
       sess.invites.some(i => i !== inv && !isExtraInvite(i) && (i.shared || i.status === 'accepted'))
     ) {
@@ -2430,6 +2443,8 @@ export default function Home() {
       // The desk's request and Stripe's script start now, while this card
       // types; the form itself still mounts only once the card is up.
       warmDesk();
+      // Already heard on the second invite unless they never sent one.
+      playAdlib();
       if (!(await showCard([...lead, ...ticketLines(cfgNow())]))) return true;
       // After the card is up, not before: the form lives inside the card, and
       // mounting it on the card that is leaving would start it twice.
@@ -2554,6 +2569,13 @@ export default function Home() {
     // The ticket is fetched while the Done card is read, so it is in hand by
     // the time the colour lands.
     const ticketP = ticketShownRef.current ? null : fetchTicket(code);
+    const guest = sessionRef.current;
+    // Only a paid guest whose colour is still to come hears the build.
+    ticketLeadIn(
+      (paidRef.current || !!guest?.ticketPaid) && ticketsOn() &&
+        cfgNow().ticketMode !== 'link' && !addressAfterPayRef.current,
+      !!guest?.chain && !guest.chainRevealed
+    );
     if (!(await showCard([...(o.lead ?? []), ...done], { advance: 'tap' }))) return true;
     const ticket = await Promise.race([ticketP, sleep(TICKET_WAIT_MS).then(() => null)]);
     const animate = claimChainReveal();
@@ -2775,7 +2797,7 @@ export default function Home() {
   }, [phase]);
 
   // Use the form's actual mount for both initial and returning checkouts.
-  // Neither warming the desk nor a failed attempt changes the music.
+  // Neither warming the desk nor a failed attempt starts the verse.
   const checkoutOpen = phase === 'ticket' && cfgNow().ticketMode !== 'link';
   useEffect(() => {
     if (!checkoutOpen || paidRef.current) return;

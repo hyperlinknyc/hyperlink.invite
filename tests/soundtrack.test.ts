@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, HOOK_PHRASE_S, PACK_END, QUESTION_AT, RISE_AT, RISE_S, VOCAL_AT } from '../components/musicCuts';
+import { ADLIB_AT, ADLIB_S, BED_S, DROP_AT, END_AT, FILL_AT, FILL_S, HOOK_END, HOOK_PHRASE_S, LEAD_BAR, LEADIN_AT, LEADIN_S, LIFT_AT, PACK_END, PLAY_AT, PLAY_S, QUESTION_AT, RISE_AT, RISE_S, SEAM_S, SWELL_AT, VOCAL_AT } from '../components/musicCuts';
 
 const bar = 240 / 135;
 const beat = bar / 4;
@@ -23,6 +23,7 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236, settle =
   let cutAt = -1;
   let receipt: Float32Array;
   const playing: Node[] = [];
+  const events: Record<string, (e?: object) => void> = {};
   class Node {
     buffer?: { getChannelData(ch: number): Float32Array };
     loop = false;
@@ -31,7 +32,18 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236, settle =
     loopEnd?: number;
     outputs: Node[] = [];
     type = '';
-    frequency = { value: 0 };
+    frequency = {
+      value: 0,
+      sweeps: [] as number[],
+      cancelScheduledValues() {},
+      setValueAtTime(value: number) { this.value = value; },
+      exponentialRampToValueAtTime(value: number, at: number) {
+        assert.ok(value > 0 && at > 0);
+        this.sweeps.push(value);
+        this.value = value;
+      },
+    };
+    Q = { value: 1 };
     delayTime = { value: 0 };
     gain = {
       value: 1,
@@ -89,7 +101,7 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236, settle =
   const clock = new Clock();
   if (typeof navigator === 'undefined') Object.assign(globalThis, { navigator: {} });
   Object.assign(globalThis, {
-    window: { addEventListener() {}, matchMedia: () => ({ matches: true }) },
+    window: { addEventListener(type: string, f: (e?: object) => void) { events[type] = f; }, matchMedia: () => ({ matches: true }) },
     document: { addEventListener() {}, hidden: false },
     AudioContext: class { constructor() { return clock; } },
     OfflineAudioContext: Clock,
@@ -112,7 +124,7 @@ async function guest(mobile = false, seconds = mobile ? PACK_END : 236, settle =
     clock.currentTime = 12;
     music.settleSound();
   }
-  return { music, clock, starts, stops, ramps, fades, playing, requests, cut: () => cutAt, receipt: () => receipt };
+  return { music, events, clock, starts, stops, ramps, fades, playing, requests, cut: () => cutAt, receipt: () => receipt };
 }
 
 test('intro crossfades once, then unlocks wait for the next count without delaying the card', async () => {
@@ -126,10 +138,12 @@ test('intro crossfades once, then unlocks wait for the next count without delayi
   assert.deepEqual([incoming.from, incoming.to, outgoing.from, outgoing.to], [0, 1, 1, 0]);
   for (const n of [1, 2, 3]) {
     music.setLayers(n);
-    const fade = fades.slice(-4)[n === 1 ? 0 : n];
-    near(fade.from, 0);
-    near(fade.to, 1);
-    near(fade.end - fade.start, [0, 0.5, 1, 2][n] * beat);
+    const fade = fades.slice(-4)[n === 1 ? 2 : n];
+    if (n !== 2) {
+      near(fade.from, 0);
+      near(fade.to, 1);
+    }
+    near(fade.end - fade.start, [0, 1, 1, 2][n] * beat);
     assert.ok(fade.start >= clock.currentTime && fade.start - clock.currentTime < beat + 0.02);
     const phase = (fade.start - 1.92) / beat;
     near(phase, Math.round(phase));
@@ -151,19 +165,19 @@ test('opening hand-off waits until the original four-bar intro has played, then 
   assert.equal(playing[0].loop, true);
 });
 
-test('after the intro the bass is first, the reading win adds drums, and ACCEPT lifts them', async () => {
+test('after the intro the bass is first, the pitch card adds drums, and ACCEPT brings the synths', async () => {
   const { music, clock, ramps, fades } = await guest(true);
   assert.deepEqual(ramps.slice(-4), [0, 1, 0, 0]);
   clock.currentTime = 1.92 + 32.1 * beat;
-  music.unlockReading();
-  assert.deepEqual(ramps.slice(-4), [0.65, 1, 0, 0]);
+  music.readingCue('pitch');
+  assert.deepEqual(ramps.slice(-4), [0.6, 1, 0, 0]);
   const fade = fades.slice(-4)[0];
   near(fade.start, 1.92 + 33 * beat);
   near(fade.from, 0);
-  near(fade.to, 0.65);
+  near(fade.to, 0.6);
   clock.currentTime = fade.start + 0.05;
   music.setLayers(1);
-  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
 });
 
 test('mobile: unlocks and both accents use the same preloaded edit, never the full song', async () => {
@@ -174,34 +188,35 @@ test('mobile: unlocks and both accents use the same preloaded edit, never the fu
     near(starts[i + 1].loopEnd!, (i + 1) * BED_S);
     near(starts[i + 1].offset - i * BED_S, 4 * bar);
   }
-  music.unlockReading();
+  music.readingCue('pitch');
   music.setLayers(1);
-  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
-  music.playAccent('name');
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
+  music.playAccent('first-send');
   near(starts[5].offset, FILL_AT);
   near(starts[5].duration!, FILL_S);
-  assert.ok(starts[5].at - clock.currentTime < beat + 0.02);
+  near(starts[5].at, nextCountAt(clock.currentTime, 2));
   near(fades.at(-1)!.end, starts[5].at + FILL_S);
   assert.deepEqual(ramps.slice(-2), [1, 0]);
   clock.currentTime += 2;
   music.setLayers(2);
   assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
   music.playAccent('second-send');
-  near(starts[6].offset, RISE_AT);
-  near(starts[6].duration!, RISE_S);
-  near(fades.at(-1)!.end, starts[6].at + RISE_S);
-  assert.deepEqual(ramps.slice(-2), [0.8, 0]);
+  near(starts[6].offset, ADLIB_AT);
+  near(starts[6].duration!, ADLIB_S);
+  near(fades.at(-1)!.end, starts[6].at + ADLIB_S);
+  assert.deepEqual(ramps.slice(-2), [1, 0]);
   music.warmTicketSound();
   const ms = music.chainSound()!;
   near(starts[7].offset, QUESTION_AT);
   near(starts[7].offset, RISE_AT + RISE_S + 1.92);
-  near(starts[7].loopStart! - starts[7].offset, 2 * bar);
-  near(starts[7].loopStart!, DROP_AT);
-  near(starts[7].loopEnd!, END_AT);
+  near(starts[7].duration!, END_AT - QUESTION_AT);
+  near(starts[8].offset, PLAY_AT - SEAM_S);
+  near(starts[8].duration!, SEAM_S + PLAY_S);
+  near(starts[8].at, starts[7].at + END_AT - QUESTION_AT - SEAM_S);
   near(ms / 1000, starts[7].at - clock.currentTime + 2 * bar + clock.outputLatency);
   music.setLayers(3);
   assert.equal(music.chainSound(), null);
-  assert.equal(starts.length, 8);
+  assert.equal(starts.length, 9);
   assert.deepEqual(requests, ['intro', 'pack']);
 });
 
@@ -225,9 +240,9 @@ test('chain reveal ducks on the beat, then drums and synth trail under the first
 
 test('chain reveal never fades in an unearned synth', async () => {
   const { music, ramps } = await guest(true);
-  music.setLayers(1);
+  music.readingCue('pitch');
   music.chainSound();
-  assert.deepEqual(ramps.slice(-6), [0.15, 0, 0, 0, 0, 0]);
+  assert.deepEqual(ramps.slice(-6), [0.6 * 0.15, 0, 0, 0, 0, 0]);
 });
 
 test('mobile: closing or restoring a ticket fades into the song without replaying the question', async () => {
@@ -245,7 +260,7 @@ test('opening keeps the vocal pickup, then the chain reveal cuts to the question
   near(starts[0].offset, 0);
   near(starts[0].at, 0);
   music.setLayers(1);
-  assert.deepEqual(ramps.slice(-4), [1, 1, 0, 0]);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
   music.setLayers(2);
   assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
   await music.warmTicketSound();
@@ -328,7 +343,7 @@ test('checkout skips the pickup on entry and every wrap; payment changes to the 
   near(stops[1], loop.at);
   near(loop.offset, verse.loopEnd! + HOOK_PHRASE_S);
   near(loop.loopStart!, verse.loopEnd!);
-  near(loop.loopEnd!, PACK_END);
+  near(loop.loopEnd!, HOOK_END);
   near(loop.loopEnd! - loop.loopStart!, 2 * bar);
   assert.equal(pcm[Math.round(loop.loopStart! * 1000)], 0);
   near(((loop.at - 1.92) / beat) % 4, 1);
@@ -340,13 +355,14 @@ test('checkout skips the pickup on entry and every wrap; payment changes to the 
   assert.equal(music.ticketBuild('receipt'), false);
   assert.equal(starts.length, 7);
   const ms = music.chainSound()!;
-  near(starts.at(-1)!.at, clock.currentTime + beat / 2);
-  near(stops[2], starts.at(-1)!.at);
-  near(stops[4], starts.at(-1)!.at);
-  near(clock.delays[0].outputs[0].gain.ramps[1].at, starts.at(-1)!.at);
-  near(starts.at(-1)!.offset, QUESTION_AT);
-  near(starts.at(-1)!.loopStart!, DROP_AT);
-  near(starts.at(-1)!.loopEnd!, END_AT);
+  near(starts.at(-2)!.at, clock.currentTime + beat / 2);
+  near(stops[2], starts.at(-2)!.at);
+  near(stops[4], starts.at(-2)!.at);
+  near(clock.delays[0].outputs[0].gain.ramps[1].at, starts.at(-2)!.at);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.duration!, END_AT - QUESTION_AT);
+  near(starts.at(-1)!.offset, PLAY_AT - SEAM_S);
+  near(starts.at(-1)!.duration!, SEAM_S + PLAY_S);
   near(ms / 1000, beat / 2 + 2 * bar + clock.outputLatency);
 });
 
@@ -363,13 +379,15 @@ test('instant settlement cancels the scheduled checkout before its first note', 
   assert.equal(music.ticketBuild('receipt'), false);
   assert.ok(music.chainSound()! > 0);
   assert.ok(stops[2] < verse.at);
-  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.offset, PLAY_AT - SEAM_S);
 });
 
 test('a fast checkout takes over from the invite accent; a muted reveal retires the receipt', async () => {
-  const { music, clock, starts, stops } = await guest(true);
+  const { music, clock, starts, stops } = await guest(true, HOOK_END);
   music.setLayers(2);
   music.playAccent('second-send');
+  clock.currentTime = starts.at(-1)!.at + 0.1;
   music.ticketBuild('checkout');
   near(stops[1], starts.at(-1)!.at);
   clock.currentTime += 1;
@@ -541,9 +559,10 @@ test('unavailable delay leaves the dry loop and on-beat reveal intact', async ()
   assert.equal(music.ticketBuild('receipt'), true);
   clock.currentTime = 1.92 + 32.98 * beat;
   const ms = music.chainSound()!;
-  near(starts.at(-1)!.offset, QUESTION_AT);
-  near(starts.at(-1)!.at, 1.92 + 34 * beat);
-  near(ms / 1000, starts.at(-1)!.at + 2 * bar + clock.outputLatency - clock.currentTime);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.at, 1.92 + 34 * beat);
+  near(starts.at(-1)!.offset, PLAY_AT - SEAM_S);
+  near(ms / 1000, starts.at(-2)!.at + 2 * bar + clock.outputLatency - clock.currentTime);
 });
 
 test('fast reveal before the loop starts skips the echo but not Why', async () => {
@@ -554,7 +573,8 @@ test('fast reveal before the loop starts skips the echo but not Why', async () =
   assert.ok(clock.currentTime < starts.at(-1)!.at);
   const ms = music.chainSound()!;
   assert.equal(clock.delays[0].outputs[0].gain.ramps.length, 0);
-  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-2)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.offset, PLAY_AT - SEAM_S);
   assert.ok(ms > 0);
 });
 
@@ -616,4 +636,191 @@ test('mute and restored reveals never replay the cue or delay the cards', async 
     assert.deepEqual(ramps.slice(-4), [1, 1, 1, 1]);
     assert.equal(starts.length, 5);
   }
+});
+
+const countAt = (t: number) => ((t - 1.92) / beat + 1e-6) % 4;
+
+test('every reading card takes its own step on the next count and going back keeps it', async () => {
+  const { music, clock, ramps, starts, fades, playing } = await guest(true);
+  const [drums, , synth] = playing.slice(1, 4).map(s => s.outputs[0]);
+  assert.equal(drums.type, 'lowpass');
+  assert.equal(playing[4].outputs[0].type, '');
+  const seen = new Set<string>();
+  let open = 0;
+  for (const card of music.READING) {
+    clock.currentTime += 2.1;
+    const before = fades.length;
+    music.readingCue(card);
+    const fade = fades[before];
+    const phase = (fade.start - 1.92) / beat;
+    near(phase, Math.round(phase));
+    assert.ok(fade.start - clock.currentTime < beat + 0.02 && fade.end > fade.start);
+    seen.add(`${ramps.slice(-4)} ${drums.frequency.value}`);
+    assert.ok(drums.frequency.value >= open);
+    open = drums.frequency.value;
+  }
+  assert.equal(seen.size, 4);
+  assert.equal(starts.length, 6);
+  near(starts[5].offset, LIFT_AT); // Rules, not the first invite's fill.
+  near(countAt(starts[5].at), 2);
+  const hint = ramps.at(-2)!;
+  assert.ok(hint > 0 && hint < 0.5);
+  assert.ok(synth.frequency.value < open);
+  const settledAt = fades.length;
+  music.readingCue('rules');
+  assert.equal(fades.length, settledAt);
+  music.setLayers(1);
+  assert.deepEqual(ramps.slice(-4), [1, 1, 1, 0]);
+  assert.equal(synth.frequency.value, open);
+});
+
+test('accents differ from one another and always end on a downbeat', async () => {
+  for (const offset of [0.1, 1.3, 2.2, 3.6]) {
+    const { music, clock, starts } = await guest(true);
+    music.setLayers(1);
+    for (const [kind, clip] of [['name', SWELL_AT], ['first-send', FILL_AT]] as const) {
+      clock.currentTime += 4 * bar;
+      clock.currentTime = nextCountAt(clock.currentTime, 0) + offset * beat;
+      music.playAccent(kind);
+      const s = starts.at(-1)!;
+      near(s.offset, clip);
+      near(s.at, nextCountAt(clock.currentTime, 2));
+      near(countAt(s.at + s.duration! + 1e-9), 0);
+    }
+  }
+});
+
+test('checkout waits for a scheduled or playing adlib, then takes its downbeat', async () => {
+  for (const into of [-0.1, 0.3]) {
+    const { music, clock, starts, stops } = await guest(true);
+    music.setLayers(2);
+    clock.currentTime = 1.92 + 32.5 * beat;
+    music.playAccent('second-send');
+    const adlib = starts.at(-1)!;
+    near(adlib.offset, ADLIB_AT);
+    near(adlib.at, 1.92 + 36 * beat);
+    assert.equal(music.playAdlib(), false);
+    clock.currentTime = adlib.at + into;
+    assert.equal(music.ticketBuild('checkout'), true);
+    assert.equal(stops.length, 1); // Only the intro has been stopped.
+    const verse = starts.at(-1)!;
+    near(verse.offset, VOCAL_AT + bar);
+    near(verse.at, adlib.at + bar);
+    assert.equal(music.playAdlib(), false);
+  }
+});
+
+test('without a second invite the way into checkout plays the adlib, even after a late resume', async () => {
+  const direct = await guest(true);
+  assert.equal(direct.music.playAdlib(), true);
+  near(direct.starts.at(-1)!.offset, ADLIB_AT);
+
+  const { music, starts } = await guest(true);
+  music.setLayers(2);
+  const page = document as { hidden: boolean };
+  page.hidden = true;
+  music.playAccent('second-send');
+  music.playAdlib();
+  assert.equal(music.ticketBuild('checkout'), false);
+  page.hidden = false;
+  music.setMuted(false);
+  const [adlib, verse] = starts.slice(5);
+  near(adlib.offset, ADLIB_AT);
+  near(verse.offset, VOCAL_AT + bar);
+  assert.ok(verse.at >= adlib.at + ADLIB_S);
+  near(countAt(verse.at), 0);
+});
+
+test('the calendar build is eight aligned bars and only for paid guests before the reveal', async () => {
+  assert.equal(LEAD_BAR + LEADIN_S / bar, 54);
+  const { music, clock, starts, stops, fades } = await guest(true);
+  music.setLayers(2);
+  assert.equal(music.ticketLeadIn(false, true), false);
+  assert.equal(music.ticketLeadIn(true, false), false);
+  music.setMuted(true);
+  music.setMuted(false);
+  assert.equal(starts.length, 5);
+  music.ticketBuild('receipt');
+  clock.currentTime += 4;
+  assert.equal(music.ticketLeadIn(true, true), true);
+  const loop = starts.at(-1)!;
+  near(loop.offset, LEADIN_AT);
+  near(loop.loopStart!, LEADIN_AT);
+  near(loop.loopEnd! - loop.loopStart!, 8 * bar);
+  near(loop.at, nextCountAt(clock.currentTime, 0));
+  near(stops[1], loop.at);
+  near(fades.at(-1)!.start, loop.at - beat / 8);
+  assert.equal(music.ticketBuild('receipt'), false);
+  assert.equal(starts.length, 7);
+});
+
+test('a calendar build asked for while muted or hidden starts on resume', async () => {
+  for (const how of ['muted', 'hidden']) {
+    const { music, starts, events } = await guest(true);
+    const page = document as { hidden: boolean };
+    if (how === 'muted') music.setMuted(true);
+    else page.hidden = true;
+    assert.equal(music.ticketLeadIn(true, true), false);
+    assert.equal(music.ticketBuild('receipt'), false);
+    page.hidden = false;
+    if (how === 'muted') music.setMuted(false);
+    else events.focus();
+    near(starts.at(-1)!.offset, LEADIN_AT);
+  }
+});
+
+test('older packs stay on melatonin for the calendar card and keep the old accents', async () => {
+  const { music, clock, starts } = await guest(true, HOOK_END);
+  music.readingCue('rules');
+  assert.equal(starts.length, 5);
+  music.setLayers(1);
+  music.playAccent('name');
+  near(starts.at(-1)!.offset, FILL_AT);
+  clock.currentTime += 4;
+  music.playAccent('second-send');
+  near(starts.at(-1)!.offset, RISE_AT);
+  near(countAt(starts.at(-1)!.at), 0);
+  assert.equal(music.playAdlib(), false);
+  music.ticketBuild('receipt');
+  clock.currentTime += 4;
+  const heard = starts.length;
+  music.ticketLeadIn(true, true);
+  assert.equal(starts.length, heard);
+  music.chainSound();
+  near(starts.at(-1)!.offset, QUESTION_AT);
+  near(starts.at(-1)!.loopStart!, DROP_AT);
+  near(starts.at(-1)!.loopEnd!, END_AT);
+
+  const late = await guest(true, HOOK_END);
+  late.music.setMuted(true);
+  late.music.ticketLeadIn(true, true);
+  late.music.setMuted(false);
+  near(late.starts.at(-1)!.offset, VOCAL_AT + 9 * bar + HOOK_PHRASE_S);
+});
+
+test('the drop crossfades into a tracked outro that plays once and follows mute and teardown', async () => {
+  const { music, clock, starts, stops, playing, events, fades } = await guest(true);
+  music.setLayers(2);
+  music.chainSound();
+  const [drop, outro] = playing.slice(-2);
+  const [a, b] = starts.slice(-2);
+  assert.ok(!drop.loop && !outro.loop);
+  // Both sources sit on the same moment of the song across the overlap.
+  near(a.at + END_AT - a.offset, b.at + PLAY_AT - b.offset);
+  const [out, into] = fades.slice(-8, -6);
+  near(out.start, into.start);
+  near(out.end, into.end);
+  assert.deepEqual([out.from, out.to, into.from, into.to], [1, 0, 0, 1]);
+  assert.ok(out.start >= b.at - 1e-9 && out.end < a.at + a.duration!);
+  const master = outro.outputs[0].outputs[0].outputs[0];
+  assert.equal(master, drop.outputs[0].outputs[0].outputs[0]);
+  music.setMuted(true);
+  assert.equal(master.gain.value, 0);
+  music.setMuted(false);
+  clock.currentTime += 40;
+  drop.onended!();
+  const before = stops.length;
+  events.pagehide({ persisted: false });
+  await new Promise(r => setTimeout(r, 150));
+  assert.deepEqual(stops.slice(before), [clock.currentTime]);
 });
